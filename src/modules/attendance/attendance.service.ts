@@ -1,0 +1,103 @@
+import { Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { Attendance, AttendanceDocument } from './entities/attendance.entity';
+import { CreateAttendanceDto } from './dto/create-attendance.dto';
+import { BulkCreateAttendanceDto } from './dto/bulk-create-attendance.dto';
+
+@Injectable()
+export class AttendanceService {
+  constructor(
+    @InjectModel(Attendance.name) private attendanceModel: Model<AttendanceDocument>,
+  ) {}
+
+  // Create single attendance record
+  async create(createAttendanceDto: CreateAttendanceDto): Promise<Attendance> {
+    // Check if record with same id exists, update if exists
+    const existing = await this.attendanceModel.findOne({ id: createAttendanceDto.id });
+    if (existing) {
+      const updated = await this.attendanceModel.findByIdAndUpdate(existing._id, createAttendanceDto, {
+        new: true,
+      });
+      if (!updated) {
+        throw new Error('Failed to update attendance record');
+      }
+      return updated;
+    }
+    return this.attendanceModel.create(createAttendanceDto);
+  }
+
+  // Bulk create attendance records
+  async bulkCreate(bulkCreateDto: BulkCreateAttendanceDto) {
+    const results = {
+      created: 0,
+      updated: 0,
+      errors: [] as string[],
+    };
+
+    for (const attendanceData of bulkCreateDto.rows) {
+      try {
+        const existing = await this.attendanceModel.findOne({ id: attendanceData.id });
+        if (existing) {
+          await this.attendanceModel.findByIdAndUpdate(existing._id, attendanceData, {
+            new: true,
+          });
+          results.updated++;
+        } else {
+          await this.attendanceModel.create(attendanceData);
+          results.created++;
+        }
+      } catch (error) {
+        results.errors.push(`Error processing record ID ${attendanceData.id}: ${error.message}`);
+      }
+    }
+
+    return {
+      message: 'Attendance records processed successfully',
+      results,
+    };
+  }
+
+  // Get all attendance records with pagination
+  async findAll(page: number = 1, limit: number = 10) {
+    const skip = (page - 1) * limit;
+    const [rows, total] = await Promise.all([
+      this.attendanceModel.find().sort({ arriveTimeStr: -1 }).skip(skip).limit(limit).exec(),
+      this.attendanceModel.countDocuments().exec(),
+    ]);
+
+    return {
+      total,
+      rows,
+    };
+  }
+
+  // Get attendance by staff ID
+  async findByStaffId(staffId: number) {
+    return this.attendanceModel.find({ staffId }).sort({ arriveTimeStr: -1 }).exec();
+  }
+
+  // Get attendance by staff number
+  async findByStaffNumber(staffNumber: string) {
+    return this.attendanceModel.find({ staffNumber }).sort({ arriveTimeStr: -1 }).exec();
+  }
+
+  // Get attendance by date range
+  async findByDateRange(startDate: string, endDate: string) {
+    return this.attendanceModel
+      .find({
+        arriveTimeStr: {
+          $gte: startDate,
+          $lte: endDate,
+        },
+      })
+      .sort({ arriveTimeStr: -1 })
+      .exec();
+  }
+
+  // Get attendance by customer ID
+  async findByCustomerId(customerId: number) {
+    return this.attendanceModel.find({ customerId }).sort({ arriveTimeStr: -1 }).exec();
+  }
+}
+

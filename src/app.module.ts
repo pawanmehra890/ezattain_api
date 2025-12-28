@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
+import { ScheduleModule } from '@nestjs/schedule';
 import { APP_GUARD } from '@nestjs/core';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -9,6 +10,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { ClientsModule } from './modules/clients/clients.module';
 import { RoomsModule } from './modules/rooms/rooms.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
+import { DepartmentsModule } from './modules/departments/departments.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
 @Module({
@@ -17,6 +19,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
       isGlobal: true,
       envFilePath: '.env',
     }),
+    ScheduleModule.forRoot(),
     MongooseModule.forRootAsync({
       useFactory: getDatabaseConfig,
     }),
@@ -24,7 +27,10 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     ClientsModule,
     RoomsModule,
     AttendanceModule,
+    DepartmentsModule,
   ],
+
+
   controllers: [AppController],
   providers: [
     AppService,

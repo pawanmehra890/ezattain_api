@@ -2,19 +2,23 @@ import {
   Controller,
   Post,
   Get,
-  Body,
   Param,
   Query,
   HttpCode,
   HttpStatus,
+  Body,
 } from '@nestjs/common';
 import { AttendanceService } from './attendance.service';
+import { AttendanceCronService } from './attendance-cron.service';
 import { CreateAttendanceDto } from './dto/create-attendance.dto';
 import { BulkCreateAttendanceDto } from './dto/bulk-create-attendance.dto';
 
 @Controller('attendance')
 export class AttendanceController {
-  constructor(private readonly attendanceService: AttendanceService) { }
+  constructor(
+    private readonly attendanceService: AttendanceService,
+    private readonly attendanceCronService: AttendanceCronService,
+  ) { }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -72,6 +76,13 @@ export class AttendanceController {
     @Query('endDate') endDate: string,
   ) {
     return this.attendanceService.findByDateRange(startDate, endDate);
+  }
+
+  @Post('sync-now')
+  @HttpCode(HttpStatus.OK)
+  async syncNow() {
+    await this.attendanceCronService.triggerSync();
+    return { message: 'Sync triggered successfully' };
   }
 }
 

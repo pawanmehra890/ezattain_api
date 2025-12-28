@@ -9,7 +9,9 @@ import { BulkCreateAttendanceDto } from './dto/bulk-create-attendance.dto';
 export class AttendanceService {
   constructor(
     @InjectModel(Attendance.name) private attendanceModel: Model<AttendanceDocument>,
-  ) {}
+  ) { }
+
+
 
   // Create single attendance record
   async create(createAttendanceDto: CreateAttendanceDto): Promise<Attendance> {
@@ -37,13 +39,16 @@ export class AttendanceService {
 
     for (const attendanceData of bulkCreateDto.rows) {
       try {
+        // Check if record with same ID already exists (duplicate check)
         const existing = await this.attendanceModel.findOne({ id: attendanceData.id });
         if (existing) {
+          // Duplicate found - UPDATE existing record instead of creating new one
           await this.attendanceModel.findByIdAndUpdate(existing._id, attendanceData, {
             new: true,
           });
           results.updated++;
         } else {
+          // New record - CREATE it
           await this.attendanceModel.create(attendanceData);
           results.created++;
         }

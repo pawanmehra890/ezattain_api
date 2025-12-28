@@ -1,9 +1,11 @@
 import { AttendanceService } from './attendance.service';
+import { AttendanceCronService } from './attendance-cron.service';
 import { CreateAttendanceDto } from './dto/create-attendance.dto';
 import { BulkCreateAttendanceDto } from './dto/bulk-create-attendance.dto';
 export declare class AttendanceController {
     private readonly attendanceService;
-    constructor(attendanceService: AttendanceService);
+    private readonly attendanceCronService;
+    constructor(attendanceService: AttendanceService, attendanceCronService: AttendanceCronService);
     create(createAttendanceDto: CreateAttendanceDto): Promise<import("./entities/attendance.entity").Attendance>;
     bulkCreate(bulkCreateDto: BulkCreateAttendanceDto): Promise<{
         message: string;
@@ -59,4 +61,7 @@ export declare class AttendanceController {
     }> & {
         __v: number;
     })[]>;
+    syncNow(): Promise<{
+        message: string;
+    }>;
 }

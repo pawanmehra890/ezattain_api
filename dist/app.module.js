@@ -10,6 +10,7 @@ exports.AppModule = void 0;
 const common_1 = require("@nestjs/common");
 const config_1 = require("@nestjs/config");
 const mongoose_1 = require("@nestjs/mongoose");
+const schedule_1 = require("@nestjs/schedule");
 const core_1 = require("@nestjs/core");
 const app_controller_1 = require("./app.controller");
 const app_service_1 = require("./app.service");
@@ -18,6 +19,7 @@ const auth_module_1 = require("./modules/auth/auth.module");
 const clients_module_1 = require("./modules/clients/clients.module");
 const rooms_module_1 = require("./modules/rooms/rooms.module");
 const attendance_module_1 = require("./modules/attendance/attendance.module");
+const departments_module_1 = require("./modules/departments/departments.module");
 const jwt_auth_guard_1 = require("./common/guards/jwt-auth.guard");
 let AppModule = class AppModule {
 };
@@ -29,6 +31,7 @@ exports.AppModule = AppModule = __decorate([
                 isGlobal: true,
                 envFilePath: '.env',
             }),
+            schedule_1.ScheduleModule.forRoot(),
             mongoose_1.MongooseModule.forRootAsync({
                 useFactory: database_config_1.getDatabaseConfig,
             }),
@@ -36,6 +39,7 @@ exports.AppModule = AppModule = __decorate([
             clients_module_1.ClientsModule,
             rooms_module_1.RoomsModule,
             attendance_module_1.AttendanceModule,
+            departments_module_1.DepartmentsModule,
         ],
         controllers: [app_controller_1.AppController],
         providers: [

@@ -15,12 +15,15 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.AttendanceController = void 0;
 const common_1 = require("@nestjs/common");
 const attendance_service_1 = require("./attendance.service");
+const attendance_cron_service_1 = require("./attendance-cron.service");
 const create_attendance_dto_1 = require("./dto/create-attendance.dto");
 const bulk_create_attendance_dto_1 = require("./dto/bulk-create-attendance.dto");
 let AttendanceController = class AttendanceController {
     attendanceService;
-    constructor(attendanceService) {
+    attendanceCronService;
+    constructor(attendanceService, attendanceCronService) {
         this.attendanceService = attendanceService;
+        this.attendanceCronService = attendanceCronService;
     }
     async create(createAttendanceDto) {
         return this.attendanceService.create(createAttendanceDto);
@@ -53,6 +56,10 @@ let AttendanceController = class AttendanceController {
     }
     async findByDateRange(startDate, endDate) {
         return this.attendanceService.findByDateRange(startDate, endDate);
+    }
+    async syncNow() {
+        await this.attendanceCronService.triggerSync();
+        return { message: 'Sync triggered successfully' };
     }
 };
 exports.AttendanceController = AttendanceController;
@@ -117,8 +124,16 @@ __decorate([
     __metadata("design:paramtypes", [String, String]),
     __metadata("design:returntype", Promise)
 ], AttendanceController.prototype, "findByDateRange", null);
+__decorate([
+    (0, common_1.Post)('sync-now'),
+    (0, common_1.HttpCode)(common_1.HttpStatus.OK),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", []),
+    __metadata("design:returntype", Promise)
+], AttendanceController.prototype, "syncNow", null);
 exports.AttendanceController = AttendanceController = __decorate([
     (0, common_1.Controller)('attendance'),
-    __metadata("design:paramtypes", [attendance_service_1.AttendanceService])
+    __metadata("design:paramtypes", [attendance_service_1.AttendanceService,
+        attendance_cron_service_1.AttendanceCronService])
 ], AttendanceController);
 //# sourceMappingURL=attendance.controller.js.map

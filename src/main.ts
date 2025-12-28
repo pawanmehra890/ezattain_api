@@ -6,85 +6,109 @@ import { TransformInterceptor } from './common/interceptors/transform.intercepto
 import { getConnectionToken } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
 
+// Handle unhandled promise rejections
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('❌ Unhandled Rejection at:', promise, 'reason:', reason);
+  process.exit(1);
+});
+
+// Handle uncaught exceptions
+process.on('uncaughtException', (error) => {
+  console.error('❌ Uncaught Exception:', error);
+  process.exit(1);
+});
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-
-  // Set global API prefix
-  app.setGlobalPrefix('api');
-
-  // Enable CORS for all routes and origins
-  app.enableCors({
-    origin: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-    credentials: true,
-  });
-
-  // Global validation pipe
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-    }),
-  );
-
-  // Global exception filter
-  app.useGlobalFilters(new HttpExceptionFilter());
-
-  // Global response interceptor
-  app.useGlobalInterceptors(new TransformInterceptor());
-
-  // Check MongoDB connection
   try {
-    const connection = app.get<Connection>(getConnectionToken());
+    console.log('🚀 Starting NestJS application...');
+    const app = await NestFactory.create(AppModule);
+    console.log('✅ App module created successfully');
 
-    // Set up connection event listeners
-    connection.on('connected', () => {
-      console.log('✅ MongoDB connected successfully!');
-      console.log(`📊 Database: ShelterApp`);
-      console.log(`🔗 Connection state: connected`);
-      console.log(`🌐 Host: ${connection.host}`);
-      console.log(`📦 Database name: ${connection.name}`);
+    // Set global API prefix
+    app.setGlobalPrefix('api');
+
+    // Enable CORS for all routes and origins
+    app.enableCors({
+      origin: true,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization'],
+      credentials: true,
     });
 
-    connection.on('error', (err) => {
-      console.error('❌ MongoDB connection error:', err.message);
-    });
+    // Global validation pipe
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
 
-    connection.on('disconnected', () => {
-      console.log('⚠️  MongoDB disconnected');
-    });
+    // Global exception filter
+    app.useGlobalFilters(new HttpExceptionFilter());
 
-    // Check initial connection state
-    setTimeout(() => {
-      const state = connection.readyState;
-      const states = {
-        0: 'disconnected',
-        1: 'connected',
-        2: 'connecting',
-        3: 'disconnecting',
-      };
+    // Global response interceptor
+    app.useGlobalInterceptors(new TransformInterceptor());
 
-      if (state === 1) {
+    // Check MongoDB connection
+    try {
+      const connection = app.get<Connection>(getConnectionToken());
+
+      // Set up connection event listeners
+      connection.on('connected', () => {
         console.log('✅ MongoDB connected successfully!');
         console.log(`📊 Database: ShelterApp`);
-        console.log(`🔗 Connection state: ${states[state]}`);
+        console.log(`🔗 Connection state: connected`);
         console.log(`🌐 Host: ${connection.host}`);
         console.log(`📦 Database name: ${connection.name}`);
-      } else {
-        console.log(`⏳ MongoDB connection state: ${states[state] || 'unknown'}`);
-      }
-    }, 2000);
-  } catch (error) {
-    console.error('❌ Error checking MongoDB connection:', error);
-  }
+      });
 
-  const port = process.env.PORT || 3000;
-  await app.listen(port);
-  console.log(`🚀 Backend server running on http://localhost:${port}`);
-  console.log(`📡 API Base URL: http://localhost:${port}/api`);
-  console.log(`🔐 Login endpoint: http://localhost:${port}/api/auth/login`);
+      connection.on('error', (err) => {
+        console.error('❌ MongoDB connection error:', err.message);
+      });
+
+      connection.on('disconnected', () => {
+        console.log('⚠️  MongoDB disconnected');
+      });
+
+      // Check initial connection state
+      setTimeout(() => {
+        const state = connection.readyState;
+        const states = {
+          0: 'disconnected',
+          1: 'connected',
+          2: 'connecting',
+          3: 'disconnecting',
+        };
+
+        if (state === 1) {
+          console.log('✅ MongoDB connected successfully!');
+          console.log(`📊 Database: ShelterApp`);
+          console.log(`🔗 Connection state: ${states[state]}`);
+          console.log(`🌐 Host: ${connection.host}`);
+          console.log(`📦 Database name: ${connection.name}`);
+        } else {
+          console.log(`⏳ MongoDB connection state: ${states[state] || 'unknown'}`);
+        }
+      }, 2000);
+    } catch (error) {
+      console.error('❌ Error checking MongoDB connection:', error);
+    }
+
+    const port = process.env.PORT || 3003;
+    console.log(`🌐 Starting server on port ${port}...`);
+    await app.listen(port);
+    console.log(`🚀 Backend server running on http://localhost:${port}`);
+    console.log(`📡 API Base URL: http://localhost:${port}/api`);
+    console.log(`🔐 Login endpoint: http://localhost:${port}/api/auth/login`);
+  } catch (error) {
+    console.error('❌ Fatal error during bootstrap:', error);
+    console.error('Error stack:', error.stack);
+    process.exit(1);
+  }
 }
-bootstrap();
+
+bootstrap().catch((error) => {
+  console.error('❌ Unhandled error in bootstrap:', error);
+  process.exit(1);
+});

@@ -9,8 +9,10 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.AttendanceModule = void 0;
 const common_1 = require("@nestjs/common");
 const mongoose_1 = require("@nestjs/mongoose");
+const axios_1 = require("@nestjs/axios");
 const attendance_controller_1 = require("./attendance.controller");
 const attendance_service_1 = require("./attendance.service");
+const attendance_cron_service_1 = require("./attendance-cron.service");
 const attendance_entity_1 = require("./entities/attendance.entity");
 let AttendanceModule = class AttendanceModule {
 };
@@ -19,9 +21,13 @@ exports.AttendanceModule = AttendanceModule = __decorate([
     (0, common_1.Module)({
         imports: [
             mongoose_1.MongooseModule.forFeature([{ name: attendance_entity_1.Attendance.name, schema: attendance_entity_1.AttendanceSchema }]),
+            axios_1.HttpModule.register({
+                timeout: 5000,
+                maxRedirects: 5,
+            }),
         ],
         controllers: [attendance_controller_1.AttendanceController],
-        providers: [attendance_service_1.AttendanceService],
+        providers: [attendance_service_1.AttendanceService, attendance_cron_service_1.AttendanceCronService],
         exports: [attendance_service_1.AttendanceService],
     })
 ], AttendanceModule);

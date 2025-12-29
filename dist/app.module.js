@@ -16,10 +16,13 @@ const app_controller_1 = require("./app.controller");
 const app_service_1 = require("./app.service");
 const database_config_1 = require("./config/database.config");
 const auth_module_1 = require("./modules/auth/auth.module");
-const clients_module_1 = require("./modules/clients/clients.module");
 const rooms_module_1 = require("./modules/rooms/rooms.module");
 const attendance_module_1 = require("./modules/attendance/attendance.module");
 const departments_module_1 = require("./modules/departments/departments.module");
+const users_module_1 = require("./modules/users/users.module");
+const day_reports_module_1 = require("./modules/day-reports/day-reports.module");
+const month_reports_module_1 = require("./modules/month-reports/month-reports.module");
+const leave_records_module_1 = require("./modules/leave-records/leave-records.module");
 const jwt_auth_guard_1 = require("./common/guards/jwt-auth.guard");
 let AppModule = class AppModule {
 };
@@ -36,10 +39,13 @@ exports.AppModule = AppModule = __decorate([
                 useFactory: database_config_1.getDatabaseConfig,
             }),
             auth_module_1.AuthModule,
-            clients_module_1.ClientsModule,
             rooms_module_1.RoomsModule,
             attendance_module_1.AttendanceModule,
             departments_module_1.DepartmentsModule,
+            users_module_1.UsersModule,
+            day_reports_module_1.DayReportsModule,
+            month_reports_module_1.MonthReportsModule,
+            leave_records_module_1.LeaveRecordsModule,
         ],
         controllers: [app_controller_1.AppController],
         providers: [

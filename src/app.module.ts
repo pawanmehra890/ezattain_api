@@ -7,10 +7,13 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { getDatabaseConfig } from './config/database.config';
 import { AuthModule } from './modules/auth/auth.module';
-import { ClientsModule } from './modules/clients/clients.module';
 import { RoomsModule } from './modules/rooms/rooms.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
 import { DepartmentsModule } from './modules/departments/departments.module';
+import { UsersModule } from './modules/users/users.module';
+import { DayReportsModule } from './modules/day-reports/day-reports.module';
+import { MonthReportsModule } from './modules/month-reports/month-reports.module';
+import { LeaveRecordsModule } from './modules/leave-records/leave-records.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
 @Module({
@@ -24,10 +27,13 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
       useFactory: getDatabaseConfig,
     }),
     AuthModule,
-    ClientsModule,
     RoomsModule,
     AttendanceModule,
     DepartmentsModule,
+    UsersModule,
+    DayReportsModule,
+    MonthReportsModule,
+    LeaveRecordsModule,
   ],
 
 

@@ -1,28 +1,117 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 
-export type UserDocument = User & Document;
+export type StaffUserDocument = StaffUser & Document;
 
-@Schema({ timestamps: true, collection: 'users' })
-export class User {
-  @Prop({ required: true, unique: true })
-  email: string;
+@Schema({ timestamps: true, collection: 'staff_users' })
+export class StaffUser {
+  @Prop({ required: true })
+  id: number;
+
+  @Prop()
+  enrollId?: string;
+
+  @Prop()
+  staffNumber?: string;
 
   @Prop({ required: true })
-  password: string;
+  name: string;
 
-  @Prop({ default: 'user' })
-  role: string; // 'admin' or 'user'
+  @Prop()
+  idNumber?: string;
 
-  @Prop({ default: true })
-  isActive: boolean;
+  @Prop()
+  icCard?: string;
+
+  @Prop()
+  mobile?: string;
+
+  @Prop()
+  punchPwd?: string;
+
+  @Prop({ type: Number, required: false })
+  departmentId?: number;
+
+  @Prop()
+  staffTypeId?: string;
+
+  @Prop()
+  staffType?: string;
+
+  @Prop()
+  staffDate?: string;
+
+  @Prop()
+  staffDateStr?: string;
+
+  @Prop({ type: Number, required: false })
+  staffStatus?: number;
+
+  @Prop()
+  sex?: string;
+
+  @Prop()
+  stationId?: string;
+
+  @Prop()
+  station?: string;
+
+  @Prop()
+  address?: string;
+
+  @Prop()
+  degreeId?: string;
+
+  @Prop()
+  degree?: string;
+
+  @Prop()
+  email?: string;
+
+  @Prop()
+  phone?: string;
+
+  @Prop({ type: Boolean, required: false })
+  appLogin?: boolean;
+
+  @Prop({ type: Boolean, required: false })
+  punch?: boolean;
+
+  @Prop({ type: Boolean, required: false })
+  senior?: boolean;
+
+  @Prop({ type: Boolean, required: false })
+  admin?: boolean;
+
+  @Prop({ type: Boolean, required: false })
+  superAdmin?: boolean;
+
+  @Prop()
+  adminRemark?: string;
+
+  @Prop({ type: Boolean, required: false })
+  leave?: boolean;
+
+  @Prop()
+  leaveType?: string;
+
+  @Prop()
+  leaveDate?: string;
+
+  @Prop()
+  leaveDateStr?: string;
+
+  @Prop()
+  leaveReason?: string;
+
+  @Prop()
+  photo?: string;
+
+  @Prop({ type: Number, required: false })
+  customerId?: number;
+
+  @Prop()
+  remark?: string;
 }
 
-export const UserSchema = SchemaFactory.createForClass(User);
-
-
-
-
-
-
-
+export const StaffUserSchema = SchemaFactory.createForClass(StaffUser);

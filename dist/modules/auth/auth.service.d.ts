@@ -1,11 +1,11 @@
 import { JwtService } from '@nestjs/jwt';
 import { Model } from 'mongoose';
-import { UserDocument } from '../users/entities/user.entity';
+import { AuthUserDocument } from './entities/auth-user.entity';
 import { LoginDto } from './dto/login.dto';
 export declare class AuthService {
     private userModel;
     private jwtService;
-    constructor(userModel: Model<UserDocument>, jwtService: JwtService);
+    constructor(userModel: Model<AuthUserDocument>, jwtService: JwtService);
     initializeAdmin(): Promise<void>;
     validateUser(email: string, password: string): Promise<any>;
     login(loginDto: LoginDto): Promise<{

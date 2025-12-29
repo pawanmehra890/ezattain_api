@@ -3,13 +3,13 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as bcrypt from 'bcrypt';
-import { User, UserDocument } from '../users/entities/user.entity';
+import { AuthUser, AuthUserDocument } from './entities/auth-user.entity';
 import { LoginDto } from './dto/login.dto';
 
 @Injectable()
 export class AuthService {
     constructor(
-        @InjectModel(User.name) private userModel: Model<UserDocument>,
+        @InjectModel(AuthUser.name) private userModel: Model<AuthUserDocument>,
         private jwtService: JwtService,
     ) {
         // Initialize admin user on service creation

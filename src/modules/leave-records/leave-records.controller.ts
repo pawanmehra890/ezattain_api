@@ -1,0 +1,75 @@
+import {
+  Controller,
+  Post,
+  Get,
+  Body,
+  Param,
+  Query,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
+import { LeaveRecordsService } from './leave-records.service';
+import { LeaveRecordsCronService } from './leave-records-cron.service';
+import { CreateLeaveRecordDto } from './dto/create-leave-record.dto';
+import { BulkCreateLeaveRecordDto } from './dto/bulk-create-leave-record.dto';
+
+@Controller('leave-records')
+export class LeaveRecordsController {
+  constructor(
+    private readonly leaveRecordsService: LeaveRecordsService,
+    private readonly leaveRecordsCronService: LeaveRecordsCronService,
+  ) { }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  async create(@Body() createLeaveRecordDto: CreateLeaveRecordDto) {
+    return this.leaveRecordsService.create(createLeaveRecordDto);
+  }
+
+  @Post('bulk')
+  @HttpCode(HttpStatus.OK)
+  async bulkCreate(@Body() bulkCreateDto: BulkCreateLeaveRecordDto) {
+    return this.leaveRecordsService.bulkCreate(bulkCreateDto);
+  }
+
+  @Get()
+  async findAll() {
+    return this.leaveRecordsService.findAll();
+  }
+
+  @Get(':id')
+  async findById(@Param('id') id: string) {
+    return this.leaveRecordsService.findById(parseInt(id, 10));
+  }
+
+  @Get('customer/:customerId')
+  async findByCustomerId(@Param('customerId') customerId: string) {
+    return this.leaveRecordsService.findByCustomerId(parseInt(customerId, 10));
+  }
+
+  @Get('staff/:staffId')
+  async findByStaffId(@Param('staffId') staffId: string) {
+    return this.leaveRecordsService.findByStaffId(parseInt(staffId, 10));
+  }
+
+  @Get('passed/:passed')
+  async findByPassedStatus(@Param('passed') passed: string) {
+    return this.leaveRecordsService.findByPassedStatus(parseInt(passed, 10));
+  }
+
+  @Get('date-range')
+  async findByDateRange(
+    @Query('startDate') startDate: string,
+    @Query('endDate') endDate: string,
+  ) {
+    return this.leaveRecordsService.findByDateRange(startDate, endDate);
+  }
+
+  @Post('sync-now')
+  @HttpCode(HttpStatus.OK)
+  async syncNow() {
+    await this.leaveRecordsCronService.triggerSync();
+    return { message: 'Sync triggered successfully' };
+  }
+}
+

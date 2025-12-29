@@ -6,7 +6,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
-import { User, UserSchema } from '../users/entities/user.entity';
+import { AuthUser, AuthUserSchema } from './entities/auth-user.entity';
 
 @Module({
     imports: [
@@ -19,7 +19,7 @@ import { User, UserSchema } from '../users/entities/user.entity';
             }),
             inject: [ConfigService],
         }),
-        MongooseModule.forFeature([{ name: User.name, schema: UserSchema }]),
+        MongooseModule.forFeature([{ name: AuthUser.name, schema: AuthUserSchema }]),
     ],
     controllers: [AuthController],
     providers: [AuthService, JwtStrategy],

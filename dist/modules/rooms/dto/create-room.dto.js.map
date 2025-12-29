@@ -1,1 +1,0 @@
-{"version":3,"file":"create-room.dto.js","sourceRoot":"","sources":["../../../../src/modules/rooms/dto/create-room.dto.ts"],"names":[],"mappings":";;;;;;;;;;;;AAAA,qDAAiE;AAEjE,MAAa,aAAa;IAGtB,UAAU,CAAS;IAInB,KAAK,CAAS;CACjB;AARD,sCAQC;AALG;IAFC,IAAA,0BAAQ,GAAE;IACV,IAAA,4BAAU,GAAE;;iDACM;AAInB;IAFC,IAAA,0BAAQ,GAAE;IACV,IAAA,4BAAU,GAAE;;4CACC"}

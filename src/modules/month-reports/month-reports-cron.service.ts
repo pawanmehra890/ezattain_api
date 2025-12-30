@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Interval } from '@nestjs/schedule';
+import { Cron } from '@nestjs/schedule';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
@@ -52,16 +52,17 @@ export class MonthReportsCronService {
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
     private readonly monthReportsService: MonthReportsService,
-  ) {}
+  ) { }
 
-  @Interval(3000) // Every 3 seconds for testing
-  async handleCron() {
-    try {
-      await this.syncMonthReportData();
-    } catch (error) {
-      this.logger.error(`Error syncing month report data: ${error.message}`, error.stack);
-    }
-  }
+  // Cron job removed - use manual sync only
+  // @Cron('*/5 * * * *')
+  // async handleCron() {
+  //   try {
+  //     await this.syncMonthReportData();
+  //   } catch (error) {
+  //     this.logger.error(`Error syncing month report data: ${error.message}`, error.stack);
+  //   }
+  // }
 
   async syncMonthReportData() {
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
@@ -87,11 +88,13 @@ export class MonthReportsCronService {
         );
 
         if (response.data.result !== 200) {
-          // If rate limited, wait and retry
+          // Any error - wait 10 seconds then stop
           if (response.data.errCode === 400005) {
-            await new Promise(resolve => setTimeout(resolve, 30000));
-            continue;
+            this.logger.error(`Rate limit error (too many requests) detected. Waiting 10 seconds then stopping.`);
+          } else {
+            this.logger.error(`API error: ${response.data.msg} (errCode: ${response.data.errCode}). Waiting 10 seconds then stopping.`);
           }
+          await new Promise(resolve => setTimeout(resolve, 10000));
           break;
         }
 
@@ -169,6 +172,16 @@ export class MonthReportsCronService {
   // Manual trigger method for testing
   async triggerSync() {
     this.logger.log('Manual sync triggered');
+    const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
+    const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+    const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+    const pageLimit = parseInt(this.configService.get<string>('YUNATT_PAGE_LIMIT') || '50', 10);
+
+    const now = new Date();
+    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+    const url = `${baseUrl}/getMonthReport?apiToken=${apiToken}&cusId=${customerId}&month=${currentMonth}&pageNum=1&limit=${pageLimit}`;
+    this.logger.log(`🔗 Calling API URL: ${url}`);
     await this.syncMonthReportData();
   }
 }

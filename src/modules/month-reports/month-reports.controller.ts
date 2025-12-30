@@ -17,7 +17,7 @@ export class MonthReportsController {
   constructor(
     private readonly monthReportsService: MonthReportsService,
     private readonly monthReportsCronService: MonthReportsCronService,
-  ) {}
+  ) { }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)

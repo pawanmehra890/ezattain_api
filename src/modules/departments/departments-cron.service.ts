@@ -35,14 +35,15 @@ export class DepartmentCronService {
         private readonly departmentsService: DepartmentsService,
     ) { }
 
-    @Cron('*/5 * * * *') // Every 5 minutes - calls API each time
-    async handleCron() {
-        try {
-            await this.syncDepartmentData();
-        } catch (error) {
-            this.logger.error(`Error syncing department data: ${error.message}`, error.stack);
-        }
-    }
+    // Cron job removed - use manual sync only
+    // @Cron('*/11 * * * *')
+    // async handleCron() {
+    //     try {
+    //         await this.syncDepartmentData();
+    //     } catch (error) {
+    //         this.logger.error(`Error syncing department data: ${error.message}`, error.stack);
+    //     }
+    // }
 
     async syncDepartmentData() {
         const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
@@ -70,11 +71,13 @@ export class DepartmentCronService {
                 );
 
                 if (response.data.result !== 200) {
-                    // If rate limited, wait and retry
+                    // Any error - wait 10 seconds then stop
                     if (response.data.errCode === 400005) {
-                        await new Promise(resolve => setTimeout(resolve, 30000));
-                        continue;
+                        this.logger.error(`Rate limit error (too many requests) detected. Waiting 10 seconds then stopping.`);
+                    } else {
+                        this.logger.error(`API error: ${response.data.msg} (errCode: ${response.data.errCode}). Waiting 10 seconds then stopping.`);
                     }
+                    await new Promise(resolve => setTimeout(resolve, 10000));
                     break;
                 }
 
@@ -124,6 +127,18 @@ export class DepartmentCronService {
     // Manual trigger method for testing
     async triggerSync() {
         this.logger.log('Manual sync triggered');
+        const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
+        const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+        const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+        const pageLimit = parseInt(this.configService.get<string>('YUNATT_PAGE_LIMIT') || '50', 10);
+
+        const now = new Date();
+        const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const startDate = currentDate;
+        const endDate = currentDate;
+
+        const url = `${baseUrl}/getDepartment?apiToken=${apiToken}&cusId=${customerId}&startDate=${startDate}&endDate=${endDate}&pageNum=1&limit=${pageLimit}`;
+        this.logger.log(`🔗 Calling API URL: ${url}`);
         await this.syncDepartmentData();
     }
 }

@@ -58,7 +58,7 @@ export class AttendanceCronService {
         private readonly attendanceService: AttendanceService,
     ) { }
 
-    @Cron('*/10 * * * *') // Every 10 minutes - calls API each time
+    @Cron('*/5 * * * *') // Every 5 minutes
     async handleCron() {
         try {
             await this.syncAttendanceData();
@@ -68,6 +68,9 @@ export class AttendanceCronService {
     }
 
     async syncAttendanceData() {
+        const startTime = Date.now();
+        this.logger.log(`Starting attendance sync at ${new Date().toISOString()}`);
+
         const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
         const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
         const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
@@ -90,26 +93,35 @@ export class AttendanceCronService {
 
         while (hasMore) {
             try {
+                const pageStartTime = Date.now();
                 // Build URL with query parameters directly (using lowercase startdate and enddate, and queryPic=0)
                 const url = `${baseUrl}/getCardRecord?apiToken=${apiToken}&cusId=${customerId}&startdate=${startDate}&enddate=${endDate}&pageNum=${pageNum}&limit=${pageLimit}&queryPic=0`;
 
+                this.logger.log(`Fetching page ${pageNum} from API...`);
                 const response = await firstValueFrom(
                     this.httpService.get<YunattApiResponse>(url)
                 );
+                const pageFetchTime = Date.now() - pageStartTime;
+                this.logger.log(`Page ${pageNum} fetched in ${pageFetchTime}ms. Result: ${response.data.result}, ErrCode: ${response.data.errCode}`);
 
                 if (response.data.result !== 200) {
-                    // If rate limited, wait and retry
+                    // Any error - wait 10 seconds then stop
                     if (response.data.errCode === 400005) {
-                        await new Promise(resolve => setTimeout(resolve, 30000));
-                        continue;
+                        this.logger.error(`Rate limit error (too many requests) detected. Waiting 10 seconds then stopping.`);
+                    } else {
+                        this.logger.error(`API error: ${response.data.msg} (errCode: ${response.data.errCode}). Waiting 10 seconds then stopping.`);
                     }
+                    await new Promise(resolve => setTimeout(resolve, 10000));
                     break;
                 }
 
                 if (!response.data.data || !response.data.data.rows || response.data.data.rows.length === 0) {
+                    this.logger.log(`No records found on page ${pageNum}. Total records in response: ${response.data.data?.total || 0}`);
                     hasMore = false;
                     break;
                 }
+
+                this.logger.log(`Processing ${response.data.data.rows.length} records from page ${pageNum}...`);
 
                 // Transform Yunatt records to attendance DTOs
                 const attendanceRecords: CreateAttendanceDto[] = response.data.data.rows.map((record) => {
@@ -155,8 +167,11 @@ export class AttendanceCronService {
                 });
 
                 // Sync to local database using bulk create
+                const dbStartTime = Date.now();
                 const result = await this.attendanceService.bulkCreate({ rows: attendanceRecords });
+                const dbTime = Date.now() - dbStartTime;
                 totalSynced += result.results.created + result.results.updated;
+                this.logger.log(`Page ${pageNum} saved to DB in ${dbTime}ms. Created: ${result.results.created}, Updated: ${result.results.updated}`);
 
                 // Check if there are more pages
                 const totalRecords = response.data.data.total;
@@ -177,12 +192,28 @@ export class AttendanceCronService {
             }
         }
 
+        const totalTime = Date.now() - startTime;
+        this.logger.log(`[CRON] Attendance sync completed in ${totalTime}ms (${(totalTime / 1000).toFixed(2)}s). Total records synced: ${totalSynced}`);
         console.log(`[CRON] Attendance sync completed. Total records synced: ${totalSynced}`);
     }
 
     // Manual trigger method for testing
     async triggerSync() {
         this.logger.log('Manual sync triggered');
+        const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
+        const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+        const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+        const pageLimit = parseInt(this.configService.get<string>('YUNATT_PAGE_LIMIT') || '50', 10);
+
+        const now = new Date();
+        const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const nextDate = new Date(now);
+        nextDate.setDate(nextDate.getDate() + 1);
+        const endDate = `${nextDate.getFullYear()}-${String(nextDate.getMonth() + 1).padStart(2, '0')}-${String(nextDate.getDate()).padStart(2, '0')}`;
+        const startDate = currentDate;
+
+        const url = `${baseUrl}/getCardRecord?apiToken=${apiToken}&cusId=${customerId}&startdate=${startDate}&enddate=${endDate}&pageNum=1&limit=${pageLimit}&queryPic=0`;
+        this.logger.log(`🔗 Calling API URL: ${url}`);
         await this.syncAttendanceData();
     }
 }

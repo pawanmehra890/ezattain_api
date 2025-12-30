@@ -11,13 +11,15 @@ import { UsersService } from './users.service';
 import { UsersCronService } from './users-cron.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { BulkCreateUserDto } from './dto/bulk-create-user.dto';
+import { AddUserDto } from './dto/add-user.dto';
+import { RemoveUserDto } from './dto/remove-user.dto';
 
 @Controller('users')
 export class UsersController {
   constructor(
     private readonly usersService: UsersService,
     private readonly usersCronService: UsersCronService,
-  ) {}
+  ) { }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -61,6 +63,18 @@ export class UsersController {
   async syncNow() {
     await this.usersCronService.triggerSync();
     return { message: 'Sync triggered successfully' };
+  }
+
+  @Post('add')
+  @HttpCode(HttpStatus.CREATED)
+  async addUser(@Body() addUserDto: AddUserDto) {
+    return this.usersService.addUser(addUserDto);
+  }
+
+  @Post('remove')
+  @HttpCode(HttpStatus.OK)
+  async removeUser(@Body() removeUserDto: RemoveUserDto) {
+    return this.usersService.removeUser(removeUserDto);
   }
 }
 

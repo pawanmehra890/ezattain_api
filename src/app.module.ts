@@ -14,6 +14,7 @@ import { UsersModule } from './modules/users/users.module';
 import { DayReportsModule } from './modules/day-reports/day-reports.module';
 import { MonthReportsModule } from './modules/month-reports/month-reports.module';
 import { LeaveRecordsModule } from './modules/leave-records/leave-records.module';
+import { DevicesModule } from './modules/devices/devices.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
 @Module({
@@ -34,6 +35,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     DayReportsModule,
     MonthReportsModule,
     LeaveRecordsModule,
+    DevicesModule,
   ],
 
 

@@ -24,13 +24,31 @@ export class HttpExceptionFilter implements ExceptionFilter {
                 ? exception.getResponse()
                 : 'Internal server error';
 
-        const errorResponse = {
+        // Extract message and error details
+        let errorMessage = typeof message === 'string' ? message : (message as any).message || message;
+        let errorDetails = typeof message === 'object' && (message as any).error ? (message as any).error : undefined;
+
+        const errorResponse: any = {
             statusCode: status,
             timestamp: new Date().toISOString(),
             path: request.url,
             method: request.method,
-            message: typeof message === 'string' ? message : (message as any).message || message,
+            message: errorMessage,
         };
+
+        // Include error details if available
+        if (errorDetails) {
+            errorResponse.error = errorDetails;
+        }
+
+        // Include full error object if it's an object
+        if (typeof message === 'object' && !Array.isArray(message)) {
+            Object.keys(message).forEach(key => {
+                if (key !== 'message' && key !== 'error') {
+                    errorResponse[key] = (message as any)[key];
+                }
+            });
+        }
 
         console.error('Error:', errorResponse);
 

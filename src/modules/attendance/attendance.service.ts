@@ -63,12 +63,16 @@ export class AttendanceService {
     };
   }
 
-  // Get all attendance records with pagination
-  async findAll(page: number = 1, limit: number = 10) {
+  // Get all attendance records with pagination (filtered by shelterId if provided)
+  async findAll(page: number = 1, limit: number = 10, shelterId?: string) {
     const skip = (page - 1) * limit;
+    const query: any = {};
+    if (shelterId) {
+      query.shelterId = shelterId;
+    }
     const [rows, total] = await Promise.all([
-      this.attendanceModel.find().sort({ arriveTimeStr: -1 }).skip(skip).limit(limit).exec(),
-      this.attendanceModel.countDocuments().exec(),
+      this.attendanceModel.find(query).sort({ arriveTimeStr: -1 }).skip(skip).limit(limit).exec(),
+      this.attendanceModel.countDocuments(query).exec(),
     ]);
 
     return {
@@ -77,32 +81,48 @@ export class AttendanceService {
     };
   }
 
-  // Get attendance by staff ID
-  async findByStaffId(staffId: number) {
-    return this.attendanceModel.find({ staffId }).sort({ arriveTimeStr: -1 }).exec();
+  // Get attendance by staff ID (filtered by shelterId if provided)
+  async findByStaffId(staffId: number, shelterId?: string) {
+    const query: any = { staffId };
+    if (shelterId) {
+      query.shelterId = shelterId;
+    }
+    return this.attendanceModel.find(query).sort({ arriveTimeStr: -1 }).exec();
   }
 
-  // Get attendance by staff number
-  async findByStaffNumber(staffNumber: string) {
-    return this.attendanceModel.find({ staffNumber }).sort({ arriveTimeStr: -1 }).exec();
+  // Get attendance by staff number (filtered by shelterId if provided)
+  async findByStaffNumber(staffNumber: string, shelterId?: string) {
+    const query: any = { staffNumber };
+    if (shelterId) {
+      query.shelterId = shelterId;
+    }
+    return this.attendanceModel.find(query).sort({ arriveTimeStr: -1 }).exec();
   }
 
-  // Get attendance by date range
-  async findByDateRange(startDate: string, endDate: string) {
+  // Get attendance by date range (filtered by shelterId if provided)
+  async findByDateRange(startDate: string, endDate: string, shelterId?: string) {
+    const query: any = {
+      arriveTimeStr: {
+        $gte: startDate,
+        $lte: endDate,
+      },
+    };
+    if (shelterId) {
+      query.shelterId = shelterId;
+    }
     return this.attendanceModel
-      .find({
-        arriveTimeStr: {
-          $gte: startDate,
-          $lte: endDate,
-        },
-      })
+      .find(query)
       .sort({ arriveTimeStr: -1 })
       .exec();
   }
 
-  // Get attendance by customer ID
-  async findByCustomerId(customerId: number) {
-    return this.attendanceModel.find({ customerId }).sort({ arriveTimeStr: -1 }).exec();
+  // Get attendance by customer ID (filtered by shelterId if provided)
+  async findByCustomerId(customerId: number, shelterId?: string) {
+    const query: any = { customerId };
+    if (shelterId) {
+      query.shelterId = shelterId;
+    }
+    return this.attendanceModel.find(query).sort({ arriveTimeStr: -1 }).exec();
   }
 }
 

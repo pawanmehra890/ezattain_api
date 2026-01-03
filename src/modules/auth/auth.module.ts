@@ -7,6 +7,8 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { AuthUser, AuthUserSchema } from './entities/auth-user.entity';
+import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
+import { Employee, EmployeeSchema } from '../employees/entities/employee.entity';
 
 @Module({
     imports: [
@@ -19,11 +21,15 @@ import { AuthUser, AuthUserSchema } from './entities/auth-user.entity';
             }),
             inject: [ConfigService],
         }),
-        MongooseModule.forFeature([{ name: AuthUser.name, schema: AuthUserSchema }]),
+        MongooseModule.forFeature([
+            { name: AuthUser.name, schema: AuthUserSchema },
+            { name: Shelter.name, schema: ShelterSchema },
+            { name: Employee.name, schema: EmployeeSchema },
+        ]),
     ],
     controllers: [AuthController],
     providers: [AuthService, JwtStrategy],
-    exports: [AuthService],
+    exports: [AuthService, MongooseModule],
 })
 export class AuthModule { }
 

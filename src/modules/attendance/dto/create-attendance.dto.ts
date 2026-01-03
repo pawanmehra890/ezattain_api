@@ -96,5 +96,9 @@ export class CreateAttendanceDto {
   @IsString()
   @IsOptional()
   deptName?: string;
+
+  @IsString()
+  @IsOptional()
+  shelterId?: string;
 }
 

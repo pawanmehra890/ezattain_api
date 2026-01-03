@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { HttpService } from '@nestjs/axios';
@@ -15,10 +15,13 @@ export class DevicesService {
     @InjectModel(Device.name) private deviceModel: Model<DeviceDocument>,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
-  ) {}
+  ) { }
 
   // Add device to external API and local database
-  async addDevice(addDeviceDto: AddDeviceDto) {
+  async addDevice(addDeviceDto: AddDeviceDto, shelterId: string) {
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID is required to create a device');
+    }
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
     const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
     const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
@@ -49,18 +52,23 @@ export class DevicesService {
 
       this.logger.log(`Device successfully added to external API: ${response.data.msg || 'Success'}`);
 
-      // Save to local database
+      // Save to local database (location is only for local DB, not sent to external API)
       const deviceData = {
         series: addDeviceDto.series,
         type: addDeviceDto.type,
         name: addDeviceDto.name,
         departmentIds: addDeviceDto.departmentIds,
         modelname: addDeviceDto.modelname,
+        location: addDeviceDto.location, // Only stored in local database
         customerId: parseInt(customerId, 10),
+        shelterId: shelterId, // Set shelterId from token
       };
 
-      // Check if device already exists
-      const existing = await this.deviceModel.findOne({ series: deviceData.series });
+      // Check if device already exists within the same shelter
+      const existing = await this.deviceModel.findOne({ 
+        series: deviceData.series,
+        shelterId: shelterId,
+      });
       if (existing) {
         // Update existing device
         const updated = await this.deviceModel.findByIdAndUpdate(existing._id, deviceData, {
@@ -93,9 +101,63 @@ export class DevicesService {
     return this.deviceModel.find().sort({ name: 1 }).exec();
   }
 
-  // Get device by series
-  async findBySeries(series: string) {
-    return this.deviceModel.findOne({ series }).exec();
+  // Get all devices for a shelter
+  async findByShelter(shelterId: string) {
+    return this.deviceModel.find({ shelterId }).sort({ name: 1 }).exec();
+  }
+
+  // Get device by series (within shelter)
+  async findBySeries(series: string, shelterId?: string) {
+    const query: any = { series };
+    if (shelterId) {
+      query.shelterId = shelterId; // Filter by shelter if provided
+    }
+    return this.deviceModel.findOne(query).exec();
+  }
+
+  // Check device online status
+  async checkDeviceStatus(series: string) {
+    const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
+    const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+    const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+
+    // Validate customer ID
+    const cusIdValue = parseInt(customerId, 10);
+    if (isNaN(cusIdValue) || cusIdValue <= 0) {
+      throw new Error(`Invalid customer ID: ${customerId}. Please check YUNATT_CUSTOMER_ID configuration.`);
+    }
+
+    // Build URL with query parameters
+    const url = `${baseUrl}/getDeviceOnlineStatus?apiToken=${apiToken}&cusId=${cusIdValue}&series=${series}`;
+
+    this.logger.log(`Checking device online status: ${series}`);
+    this.logger.log(`🔗 Calling API URL: ${url}`);
+
+    try {
+      const response = await firstValueFrom(
+        this.httpService.get(url)
+      );
+
+      if (response.data.result !== 200) {
+        throw new Error(`External API error: ${response.data.msg || 'Unknown error'} (errCode: ${response.data.errCode})`);
+      }
+
+      this.logger.log(`Device status retrieved: ${response.data.data?.name || series} - ${response.data.data?.status === 1 ? 'Online' : 'Offline'}`);
+
+      return {
+        message: 'Device status retrieved successfully',
+        data: {
+          series: response.data.data?.series || series,
+          name: response.data.data?.name || 'Unknown',
+          status: response.data.data?.status || 0,
+          statusText: response.data.data?.status === 1 ? 'Online' : 'Offline',
+        },
+        externalApiResponse: response.data,
+      };
+    } catch (error) {
+      this.logger.error(`Error checking device status: ${error.message}`, error.stack);
+      throw error;
+    }
   }
 }
 

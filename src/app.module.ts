@@ -15,6 +15,11 @@ import { DayReportsModule } from './modules/day-reports/day-reports.module';
 import { MonthReportsModule } from './modules/month-reports/month-reports.module';
 import { LeaveRecordsModule } from './modules/leave-records/leave-records.module';
 import { DevicesModule } from './modules/devices/devices.module';
+import { SheltersModule } from './modules/shelters/shelters.module';
+import { EmployeesModule } from './modules/employees/employees.module';
+import { CheckInCheckOutModule } from './modules/check-in-check-out/check-in-check-out.module';
+import { ClientsModule } from './modules/clients/clients.module';
+import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
 @Module({
@@ -36,6 +41,11 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     MonthReportsModule,
     LeaveRecordsModule,
     DevicesModule,
+    SheltersModule,
+    EmployeesModule,
+    CheckInCheckOutModule,
+    ClientsModule,
+    DashboardModule,
   ],
 
 

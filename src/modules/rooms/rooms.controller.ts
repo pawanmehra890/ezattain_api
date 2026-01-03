@@ -6,12 +6,18 @@ import {
     Param,
     Delete,
     Patch,
+    Request,
     HttpCode,
     HttpStatus,
+    BadRequestException,
 } from '@nestjs/common';
 import { RoomsService } from './rooms.service';
 import { CreateRoomDto } from './dto/create-room.dto';
+import { CreateRoomWithBedDto } from './dto/create-room-with-bed.dto';
+import { AddBedToRoomDto } from './dto/add-bed-to-room.dto';
+import { UpdateBedStatusDto } from './dto/update-bed-status.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
+import { AssignUserToBedDto } from './dto/assign-user-to-bed.dto';
 
 @Controller('rooms')
 export class RoomsController {
@@ -19,35 +25,156 @@ export class RoomsController {
 
     @Post('upload-excel')
     @HttpCode(HttpStatus.OK)
-    async uploadExcel(@Body() uploadExcelDto: UploadExcelDto) {
-        return this.roomsService.uploadExcel(uploadExcelDto);
+    async uploadExcel(@Body() uploadExcelDto: UploadExcelDto, @Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        if (!shelterId) {
+            throw new BadRequestException('Shelter ID not found in token. Only shelter users can upload rooms.');
+        }
+        return this.roomsService.uploadExcel(uploadExcelDto, shelterId);
     }
 
     @Post()
     @HttpCode(HttpStatus.CREATED)
-    async create(@Body() createRoomDto: CreateRoomDto) {
-        return this.roomsService.create(createRoomDto);
+    async create(@Body() createRoomDto: CreateRoomDto, @Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        if (!shelterId) {
+            throw new BadRequestException('Shelter ID not found in token. Only shelter users can create rooms.');
+        }
+        return this.roomsService.create(createRoomDto, shelterId);
     }
 
     @Get()
-    async findAll() {
-        return this.roomsService.findAll();
+    async findAll(@Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        if (!shelterId) {
+            // Admin can see all rooms
+            return this.roomsService.findAll();
+        }
+        // Shelter users can only see their own rooms
+        return this.roomsService.findByShelter(shelterId);
     }
 
     @Get('room-number/:roomNumber')
-    async findByRoomNumber(@Param('roomNumber') roomNumber: string) {
-        return this.roomsService.findByRoomNumber(roomNumber);
+    async findByRoomNumber(@Param('roomNumber') roomNumber: string, @Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.findByRoomNumber(roomNumber, shelterId);
     }
 
     @Patch(':id')
-    async update(@Param('id') id: string, @Body() updateData: Partial<CreateRoomDto>) {
-        return this.roomsService.update(id, updateData);
+    async update(@Param('id') id: string, @Body() updateData: Partial<CreateRoomDto>, @Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.update(id, updateData, shelterId);
     }
 
     @Delete(':id')
     @HttpCode(HttpStatus.OK)
-    async remove(@Param('id') id: string) {
-        return this.roomsService.remove(id);
+    async remove(@Param('id') id: string, @Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.remove(id, shelterId);
+    }
+
+    // Delete individual bed - Check if active first
+    @Delete(':roomId/beds/:bedNumber')
+    @HttpCode(HttpStatus.OK)
+    async deleteBed(
+        @Param('roomId') roomId: string,
+        @Param('bedNumber') bedNumber: string,
+        @Request() req: any,
+    ) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.deleteBed(roomId, bedNumber, shelterId);
+    }
+
+    // Delete room (group delete) - Check if any bed is active first
+    @Delete(':roomId/room')
+    @HttpCode(HttpStatus.OK)
+    async deleteRoom(@Param('roomId') roomId: string, @Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.deleteRoom(roomId, shelterId);
+    }
+
+    // API 1: Create room with bed(s)
+    @Post('with-bed')
+    @HttpCode(HttpStatus.CREATED)
+    async createRoomWithBed(@Body() createRoomWithBedDto: CreateRoomWithBedDto, @Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        if (!shelterId) {
+            throw new BadRequestException('Shelter ID not found in token. Only shelter users can create rooms.');
+        }
+        return this.roomsService.createRoomWithBed(createRoomWithBedDto, shelterId);
+    }
+
+    // API 2: Add bed to existing room
+    @Post(':id/beds')
+    @HttpCode(HttpStatus.OK)
+    async addBedToRoom(
+        @Param('id') id: string,
+        @Body() addBedToRoomDto: AddBedToRoomDto,
+        @Request() req: any,
+    ) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.addBedToRoom(id, addBedToRoomDto, shelterId);
+    }
+
+    // API 3: Update bed status (active/inactive)
+    @Patch(':id/beds/status')
+    @HttpCode(HttpStatus.OK)
+    async updateBedStatus(
+        @Param('id') id: string,
+        @Body() updateBedStatusDto: UpdateBedStatusDto,
+        @Request() req: any,
+    ) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.updateBedStatus(id, updateBedStatusDto, shelterId);
+    }
+
+    // API 4: Assign user to bed
+    @Post(':roomId/beds/:bedNumber/assign')
+    @HttpCode(HttpStatus.OK)
+    async assignUserToBed(
+        @Param('roomId') roomId: string,
+        @Param('bedNumber') bedNumber: string,
+        @Body() assignUserToBedDto: AssignUserToBedDto,
+        @Request() req: any,
+    ) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.assignUserToBed(roomId, bedNumber, assignUserToBedDto, shelterId);
+    }
+
+    // API 5: Unassign user from bed
+    @Delete(':roomId/beds/:bedNumber/assign')
+    @HttpCode(HttpStatus.OK)
+    async unassignUserFromBed(
+        @Param('roomId') roomId: string,
+        @Param('bedNumber') bedNumber: string,
+        @Request() req: any,
+    ) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.unassignUserFromBed(roomId, bedNumber, shelterId);
+    }
+
+    // API 6: Get all bed assignments with user details
+    @Get('assignments')
+    @HttpCode(HttpStatus.OK)
+    async getAllBedAssignments(@Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.getAllBedAssignments(shelterId);
+    }
+
+    // API 7: Get all rooms with beds and their user assignments
+    @Get('rooms-with-assignments')
+    @HttpCode(HttpStatus.OK)
+    async getAllRoomsWithBedAssignments(@Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.getAllRoomsWithBedAssignments(shelterId);
+    }
+
+    // API 8: Get complete data - all rooms, all beds, and all user connections
+    @Get('complete-data')
+    @HttpCode(HttpStatus.OK)
+    async getCompleteRoomBedUserData(@Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.getCompleteRoomBedUserData(shelterId);
     }
 }
 

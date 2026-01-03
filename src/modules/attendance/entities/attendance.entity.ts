@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document } from 'mongoose';
+import { Document, Types } from 'mongoose';
 
 export type AttendanceDocument = Attendance & Document;
 
@@ -76,6 +76,10 @@ export class Attendance {
 
   @Prop()
   deptName?: string;
+
+  // Multi-tenant: Connect attendance to shelter via device series
+  @Prop({ type: Types.ObjectId, ref: 'Shelter', required: false })
+  shelterId?: Types.ObjectId;
 }
 
 export const AttendanceSchema = SchemaFactory.createForClass(Attendance);

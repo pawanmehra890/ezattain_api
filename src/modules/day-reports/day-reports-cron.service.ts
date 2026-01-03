@@ -103,15 +103,16 @@ export class DayReportsCronService {
         );
 
         if (response.data.result !== 200) {
-          // Any error - wait 10 seconds then stop
+          // Any error - wait 10 seconds then throw error
           if (response.data.errCode === 400005) {
             this.logger.error(`Rate limit error (too many requests) detected. Waiting 10 seconds then stopping.`);
+            await new Promise(resolve => setTimeout(resolve, 10000));
+            throw new Error('Rate limit error (too many requests): Too many requests, please try again later.');
           } else {
             this.logger.error(`API error: ${response.data.msg || 'Unknown error'} (errCode: ${response.data.errCode}). Waiting 10 seconds then stopping.`);
+            await new Promise(resolve => setTimeout(resolve, 10000));
+            throw new Error(`API error: ${response.data.msg || 'Unknown error'} (errCode: ${response.data.errCode})`);
           }
-          await new Promise(resolve => setTimeout(resolve, 10000));
-          hasMore = false;
-          break;
         }
 
         if (!response.data.data || !response.data.data.rows || response.data.data.rows.length === 0) {
@@ -179,9 +180,18 @@ export class DayReportsCronService {
         await new Promise(resolve => setTimeout(resolve, 1000));
 
       } catch (error) {
+        // Re-throw API errors
+        if (error.message?.includes('Rate limit') || error.message?.includes('API error')) {
+          throw error;
+        }
+        // Network errors - wait 10 seconds then throw
         this.logger.error(`Error fetching page ${pageNum}: ${error.message}`, error.stack);
-        console.error(`[CRON] Day report error: ${error.message}`);
-        hasMore = false;
+        await new Promise(resolve => setTimeout(resolve, 10000));
+        if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
+          throw new Error('Request timeout: The API request took longer than 5 seconds');
+        } else {
+          throw new Error(`Network error: ${error.message || 'Failed to connect to the API server'}`);
+        }
       }
     }
 

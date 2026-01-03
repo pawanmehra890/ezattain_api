@@ -1,14 +1,16 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
+import * as XLSX from 'xlsx';
 import { StaffUser, StaffUserDocument } from './entities/user.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { BulkCreateUserDto } from './dto/bulk-create-user.dto';
 import { AddUserDto } from './dto/add-user.dto';
 import { RemoveUserDto } from './dto/remove-user.dto';
+import { UploadExcelDto } from './dto/upload-excel.dto';
 
 @Injectable()
 export class UsersService {
@@ -69,9 +71,22 @@ export class UsersService {
     };
   }
 
-  // Get all users
+  // Get all users (admin only)
   async findAll() {
     return this.userModel.find().sort({ name: 1 }).exec();
+  }
+
+  // Get users by shelter
+  async findByShelter(shelterId: string) {
+    return this.userModel.find({ shelterId }).sort({ name: 1 }).exec();
+  }
+
+  // Get users created by an employee
+  async findByEmployee(employeeId: string, shelterId: string) {
+    return this.userModel.find({
+      createdByEmployeeId: employeeId,
+      shelterId: shelterId
+    }).sort({ name: 1 }).exec();
   }
 
   // Get user by ID
@@ -95,12 +110,13 @@ export class UsersService {
   }
 
   // Add user to external API and local database
-  async addUser(addUserDto: AddUserDto) {
+  async addUser(addUserDto: AddUserDto, shelterId: string, employeeId?: string) {
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
     const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
     const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
 
     // Prepare request body for external API
+    // NOTE: Do NOT include shelterId or createdByEmployeeId - these are only for our local database
     const requestBody = {
       apiToken,
       cusId: parseInt(customerId, 10),
@@ -113,6 +129,7 @@ export class UsersService {
 
     this.logger.log(`Adding user to external API: ${addUserDto.name} (${addUserDto.staffNumber})`);
     this.logger.log(`🔗 Calling API URL: ${baseUrl}/addUser`);
+    this.logger.log(`📤 Request body: ${JSON.stringify(requestBody, null, 2)}`);
 
     try {
       // Call external API
@@ -120,13 +137,20 @@ export class UsersService {
         this.httpService.post(`${baseUrl}/addUser`, requestBody)
       );
 
+      this.logger.log(`📥 External API response: ${JSON.stringify(response.data, null, 2)}`);
+
       if (response.data.result !== 200) {
-        throw new Error(`External API error: ${response.data.msg || 'Unknown error'} (errCode: ${response.data.errCode})`);
+        const errorMsg = response.data.msg || 'Unknown error';
+        const errorCode = response.data.errCode || 'N/A';
+        this.logger.error(`External API error: ${errorMsg} (errCode: ${errorCode})`);
+        this.logger.error(`Full response: ${JSON.stringify(response.data, null, 2)}`);
+        throw new Error(`External API error: ${errorMsg} (errCode: ${errorCode})`);
       }
 
       this.logger.log(`User successfully added to external API: ${response.data.msg || 'Success'}`);
 
       // Save to local database
+      // NOTE: shelterId and createdByEmployeeId are ONLY for our local database, NOT sent to external API
       const userData: CreateUserDto = {
         id: addUserDto.enrollId, // Use enrollId as id
         enrollId: addUserDto.enrollId.toString(),
@@ -135,6 +159,8 @@ export class UsersService {
         departmentId: addUserDto.departmentId,
         punchPwd: addUserDto.punchPwd,
         customerId: parseInt(customerId, 10),
+        shelterId: shelterId, // Only for our local database - NOT sent to external API
+        createdByEmployeeId: employeeId, // Only for our local database - NOT sent to external API
       };
 
       // Check if user already exists
@@ -170,35 +196,57 @@ export class UsersService {
   async removeUser(removeUserDto: RemoveUserDto) {
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
     const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+    const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+
+    // Validate and parse customer ID
+    const cusIdValue = parseInt(customerId, 10);
+    if (isNaN(cusIdValue) || cusIdValue <= 0) {
+      throw new Error(`Invalid customer ID: ${customerId}. Please check YUNATT_CUSTOMER_ID configuration.`);
+    }
 
     // Prepare request body for external API
     const requestBody = {
       apiToken,
+      cusId: cusIdValue,
       enrollId: removeUserDto.enrollId,
     };
 
     this.logger.log(`Removing users from external API: ${removeUserDto.enrollId.join(', ')}`);
     this.logger.log(`🔗 Calling API URL: ${baseUrl}/removeUser`);
+    this.logger.log(`Request payload: ${JSON.stringify(requestBody)}`);
+    this.logger.log(`cusId value: ${cusIdValue}, type: ${typeof cusIdValue}`);
 
+    let externalApiSuccess = false;
+    let externalApiResponse: any = null;
+    let externalApiError: string | null = null;
+
+    // Try to remove from external API first
     try {
-      // Call external API to remove users
       const response = await firstValueFrom(
         this.httpService.post(`${baseUrl}/removeUser`, requestBody)
       );
 
       if (response.data.result !== 200) {
-        throw new Error(`External API error: ${response.data.msg || 'Unknown error'} (errCode: ${response.data.errCode})`);
+        externalApiError = `External API error: ${response.data.msg || 'Unknown error'} (errCode: ${response.data.errCode})`;
+        this.logger.warn(externalApiError);
+      } else {
+        externalApiSuccess = true;
+        externalApiResponse = response.data;
+        this.logger.log(`Users successfully removed from external API: ${response.data.msg || 'Success'}`);
       }
+    } catch (error) {
+      externalApiError = error.message || 'Failed to connect to external API';
+      this.logger.warn(`External API call failed: ${externalApiError}. Will still remove from local database.`);
+    }
 
-      this.logger.log(`Users successfully removed from external API: ${response.data.msg || 'Success'}`);
+    // Always remove from local database regardless of external API result
+    const removedUsers: number[] = [];
+    const notFoundUsers: number[] = [];
 
-      // Remove from local database
-      const removedUsers: number[] = [];
-      const notFoundUsers: number[] = [];
-
-      for (const enrollId of removeUserDto.enrollId) {
+    for (const enrollId of removeUserDto.enrollId) {
+      try {
         // Find user by enrollId (convert to string for comparison)
-        const user = await this.userModel.findOne({ 
+        const user = await this.userModel.findOne({
           $or: [
             { enrollId: enrollId.toString() },
             { id: enrollId }
@@ -213,23 +261,161 @@ export class UsersService {
           notFoundUsers.push(enrollId);
           this.logger.warn(`User not found in local database: enrollId ${enrollId}`);
         }
+      } catch (error) {
+        this.logger.error(`Error removing user ${enrollId} from local database: ${error.message}`);
+        notFoundUsers.push(enrollId);
+      }
+    }
+
+    // Return result with status of both operations
+    const result: any = {
+      message: externalApiSuccess
+        ? 'Users removed from external API and local database'
+        : 'Users removed from local database (external API failed)',
+      localDatabase: {
+        removed: removedUsers,
+        notFound: notFoundUsers,
+        totalRequested: removeUserDto.enrollId.length,
+        totalRemoved: removedUsers.length,
+        totalNotFound: notFoundUsers.length,
+      },
+    };
+
+    if (externalApiSuccess) {
+      result.externalApiResponse = externalApiResponse;
+    } else {
+      result.externalApiError = externalApiError;
+    }
+
+    // If external API failed but we removed from local DB, still return success
+    // If external API failed and we couldn't remove from local DB, throw error
+    if (!externalApiSuccess && removedUsers.length === 0) {
+      throw new Error(`Failed to remove users: External API error - ${externalApiError}`);
+    }
+
+    return result;
+  }
+
+  async bulkUpload(uploadExcelDto: UploadExcelDto, shelterId: string, employeeId?: string) {
+    try {
+      // Convert Base64 to buffer - handle different Base64 formats
+      let base64Data = uploadExcelDto.file;
+
+      // Remove data URL prefix if present
+      if (base64Data.includes(',')) {
+        base64Data = base64Data.split(',')[1];
+      } else {
+        // Remove any data URL prefixes
+        base64Data = base64Data.replace(
+          /^data:application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet;base64,/,
+          '',
+        );
+        base64Data = base64Data.replace(
+          /^data:application\/vnd\.ms-excel;base64,/,
+          '',
+        );
+        base64Data = base64Data.replace(/^data:.*;base64,/, '');
+      }
+
+      const buffer = Buffer.from(base64Data, 'base64');
+
+      // Parse Excel file
+      const workbook = XLSX.read(buffer, { type: 'buffer' });
+      const sheetName = workbook.SheetNames[0];
+      const worksheet = workbook.Sheets[sheetName];
+
+      // Convert to JSON
+      const data = XLSX.utils.sheet_to_json(worksheet);
+
+      if (!data || data.length === 0) {
+        throw new BadRequestException('Excel file is empty');
+      }
+
+      // Process each row
+      const results = {
+        created: 0,
+        skipped: 0,
+        errors: [] as string[],
+      };
+
+      for (let i = 0; i < data.length; i++) {
+        const row = data[i] as any;
+        const rowNumber = i + 2; // +2 because Excel rows start at 1 and we have header
+
+        try {
+          // Map Excel columns to AddUserDto fields (only 5 fields)
+          // User-friendly Excel headers: Enroll ID, Staff Number, Name, Department ID, Punch Password
+          const enrollId = this.getFieldValue(row, ['Enroll ID', 'enrollId', 'EnrollId', 'enroll ID', 'EnrollId']);
+          const staffNumber = this.getFieldValue(row, ['Staff Number', 'staffNumber', 'StaffNumber', 'staff Number', 'StaffNumber']);
+          const name = this.getFieldValue(row, ['Name', 'name', 'Full Name', 'fullName', 'FullName']);
+          const departmentId = this.getFieldValue(row, ['Department ID', 'departmentId', 'DepartmentId', 'department ID', 'DepartmentId']);
+          const punchPwd = this.getFieldValue(row, ['Punch Password', 'punchPwd', 'PunchPwd', 'punch Pwd', 'Punch Pwd']);
+
+          // Validate required fields
+          if (!enrollId || !staffNumber || !name || !departmentId || !punchPwd) {
+            results.errors.push(`Row ${rowNumber}: Missing required fields. Required: enrollId, staffNumber, name, departmentId, punchPwd`);
+            results.skipped++;
+            continue;
+          }
+
+          // Validate enrollId and departmentId are numbers
+          const enrollIdNum = parseInt(enrollId, 10);
+          const departmentIdNum = parseInt(departmentId, 10);
+
+          if (isNaN(enrollIdNum)) {
+            results.errors.push(`Row ${rowNumber}: enrollId must be a number`);
+            results.skipped++;
+            continue;
+          }
+
+          if (isNaN(departmentIdNum)) {
+            results.errors.push(`Row ${rowNumber}: departmentId must be a number`);
+            results.skipped++;
+            continue;
+          }
+
+          // Create AddUserDto and call addUser method
+          const addUserDto: AddUserDto = {
+            enrollId: enrollIdNum,
+            staffNumber: staffNumber,
+            name: name,
+            departmentId: departmentIdNum,
+            punchPwd: punchPwd,
+          };
+
+          // Call addUser which adds to both external API and local DB
+          await this.addUser(addUserDto, shelterId, employeeId);
+          results.created++;
+          this.logger.log(`User created via bulk upload: ${name} (enrollId: ${enrollIdNum})`);
+
+        } catch (error) {
+          results.errors.push(`Row ${rowNumber}: ${error.message || 'Unknown error'}`);
+          results.skipped++;
+        }
       }
 
       return {
-        message: 'Users removed from external API and local database',
-        externalApiResponse: response.data,
-        localDatabase: {
-          removed: removedUsers,
-          notFound: notFoundUsers,
-          totalRequested: removeUserDto.enrollId.length,
-          totalRemoved: removedUsers.length,
-          totalNotFound: notFoundUsers.length,
+        message: 'Bulk upload completed',
+        results: {
+          total: data.length,
+          created: results.created,
+          skipped: results.skipped,
+          errors: results.errors,
         },
       };
     } catch (error) {
-      this.logger.error(`Error removing users: ${error.message}`, error.stack);
-      throw error;
+      this.logger.error(`Error processing bulk upload: ${error.message}`, error.stack);
+      throw new BadRequestException(`Failed to process Excel file: ${error.message}`);
     }
+  }
+
+  private getFieldValue(row: any, possibleKeys: string[]): string | undefined {
+    for (const key of possibleKeys) {
+      if (row[key] !== undefined && row[key] !== null && row[key] !== '') {
+        return String(row[key]).trim();
+      }
+    }
+    return undefined;
   }
 }
 

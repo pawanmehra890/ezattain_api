@@ -11,6 +11,7 @@ import { DepartmentsService } from './departments.service';
 import { DepartmentCronService } from './departments-cron.service';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { BulkCreateDepartmentDto } from './dto/bulk-create-department.dto';
+import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
 @Controller('departments')
 export class DepartmentsController {
@@ -49,8 +50,12 @@ export class DepartmentsController {
     @Post('sync-now')
     @HttpCode(HttpStatus.OK)
     async syncNow() {
-        await this.departmentCronService.triggerSync();
-        return { message: 'Sync triggered successfully' };
+        try {
+            await this.departmentCronService.triggerSync();
+            return { message: 'Sync triggered successfully' };
+        } catch (error) {
+            throw ApiErrorHandler.handleSyncError(error);
+        }
     }
 }
 

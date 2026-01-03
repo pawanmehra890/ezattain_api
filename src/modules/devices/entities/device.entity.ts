@@ -1,11 +1,11 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document } from 'mongoose';
+import { Document, Types } from 'mongoose';
 
 export type DeviceDocument = Device & Document;
 
 @Schema({ timestamps: true, collection: 'devices' })
 export class Device {
-  @Prop({ required: true, unique: true })
+  @Prop({ required: true })
   series: string;
 
   @Prop({ required: true })
@@ -34,7 +34,17 @@ export class Device {
 
   @Prop({ type: Number, required: false })
   customerId?: number;
+
+  @Prop()
+  location?: string;
+
+  // Multi-tenant: Connect device to shelter
+  @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })
+  shelterId: Types.ObjectId;
 }
 
 export const DeviceSchema = SchemaFactory.createForClass(Device);
+
+// Compound unique index: series must be unique per shelter
+DeviceSchema.index({ series: 1, shelterId: 1 }, { unique: true });
 

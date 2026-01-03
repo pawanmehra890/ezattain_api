@@ -112,6 +112,14 @@ export class StaffUser {
 
   @Prop()
   remark?: string;
+
+  // Multi-tenant: Connect user/client to shelter (for synced users from external API)
+  @Prop({ type: String, required: false })
+  shelterId?: string; // Can be ObjectId or string depending on sync source
+
+  // Track which employee created this user (for manual additions)
+  @Prop({ type: String, required: false })
+  createdByEmployeeId?: string; // Employee ID who created this user
 }
 
 export const StaffUserSchema = SchemaFactory.createForClass(StaffUser);

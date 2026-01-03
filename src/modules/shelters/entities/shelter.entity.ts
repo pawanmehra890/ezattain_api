@@ -1,0 +1,37 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Document } from 'mongoose';
+
+export type ShelterDocument = Shelter & Document;
+
+@Schema({ timestamps: true, collection: 'shelters' })
+export class Shelter {
+  @Prop({ required: true })
+  name: string;
+
+  @Prop({ required: true, unique: true })
+  code: string;
+
+  @Prop()
+  address?: string;
+
+  @Prop()
+  city?: string;
+
+  @Prop()
+  phone?: string;
+
+  @Prop({ unique: true, sparse: true })
+  email?: string;
+
+  @Prop()
+  password?: string; // Hashed password
+
+  @Prop({ default: 'shelter' })
+  role: string; // 'admin', 'shelter', or 'staff'
+
+  @Prop({ default: true })
+  isActive: boolean;
+}
+
+export const ShelterSchema = SchemaFactory.createForClass(Shelter);
+

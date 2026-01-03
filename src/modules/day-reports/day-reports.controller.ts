@@ -12,6 +12,7 @@ import { DayReportsService } from './day-reports.service';
 import { DayReportsCronService } from './day-reports-cron.service';
 import { CreateDayReportDto } from './dto/create-day-report.dto';
 import { BulkCreateDayReportDto } from './dto/bulk-create-day-report.dto';
+import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
 @Controller('day-reports')
 export class DayReportsController {
@@ -68,8 +69,12 @@ export class DayReportsController {
   @Post('sync-now')
   @HttpCode(HttpStatus.OK)
   async syncNow() {
-    await this.dayReportsCronService.triggerSync();
-    return { message: 'Sync triggered successfully' };
+    try {
+      await this.dayReportsCronService.triggerSync();
+      return { message: 'Sync triggered successfully' };
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
   }
 }
 

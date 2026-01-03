@@ -12,10 +12,14 @@ export class AuthUser {
   password: string;
 
   @Prop({ default: 'user' })
-  role: string; // 'admin' or 'user'
+  role: string; // 'admin', 'shelter', or 'staff'
 
   @Prop({ default: true })
   isActive: boolean;
+
+  // Multi-tenant: Connect auth user to shelter (for shelter and staff roles)
+  @Prop({ type: String, required: false })
+  shelterId?: string; // Shelter ID for shelter and staff users
 }
 
 export const AuthUserSchema = SchemaFactory.createForClass(AuthUser);

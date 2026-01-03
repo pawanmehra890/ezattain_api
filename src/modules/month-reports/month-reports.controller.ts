@@ -11,6 +11,7 @@ import { MonthReportsService } from './month-reports.service';
 import { MonthReportsCronService } from './month-reports-cron.service';
 import { CreateMonthReportDto } from './dto/create-month-report.dto';
 import { BulkCreateMonthReportDto } from './dto/bulk-create-month-report.dto';
+import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
 @Controller('month-reports')
 export class MonthReportsController {
@@ -64,8 +65,12 @@ export class MonthReportsController {
   @Post('sync-now')
   @HttpCode(HttpStatus.OK)
   async syncNow() {
-    await this.monthReportsCronService.triggerSync();
-    return { message: 'Sync triggered successfully' };
+    try {
+      await this.monthReportsCronService.triggerSync();
+      return { message: 'Sync triggered successfully' };
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
   }
 }
 

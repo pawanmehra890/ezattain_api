@@ -12,6 +12,7 @@ import { LeaveRecordsService } from './leave-records.service';
 import { LeaveRecordsCronService } from './leave-records-cron.service';
 import { CreateLeaveRecordDto } from './dto/create-leave-record.dto';
 import { BulkCreateLeaveRecordDto } from './dto/bulk-create-leave-record.dto';
+import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
 @Controller('leave-records')
 export class LeaveRecordsController {
@@ -68,8 +69,12 @@ export class LeaveRecordsController {
   @Post('sync-now')
   @HttpCode(HttpStatus.OK)
   async syncNow() {
-    await this.leaveRecordsCronService.triggerSync();
-    return { message: 'Sync triggered successfully' };
+    try {
+      await this.leaveRecordsCronService.triggerSync();
+      return { message: 'Sync triggered successfully' };
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
   }
 }
 

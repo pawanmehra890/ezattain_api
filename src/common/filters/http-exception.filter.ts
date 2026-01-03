@@ -36,8 +36,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
             message: errorMessage,
         };
 
-        // Include error details if available
-        if (errorDetails) {
+        // Only include error details if it's not the default "Bad Request" or "Not Found" etc.
+        // This prevents showing generic error messages when we have a custom message
+        if (errorDetails && errorDetails !== 'Bad Request' && errorDetails !== 'Not Found' && errorDetails !== 'Internal Server Error') {
             errorResponse.error = errorDetails;
         }
 

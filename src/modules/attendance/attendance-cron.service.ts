@@ -3,8 +3,11 @@ import { Cron } from '@nestjs/schedule';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
 import { AttendanceService } from './attendance.service';
 import { CreateAttendanceDto } from './dto/create-attendance.dto';
+import { Device, DeviceDocument } from '../devices/entities/device.entity';
 
 interface YunattApiResponse {
     result: number;
@@ -19,31 +22,53 @@ interface YunattApiResponse {
 
 
 interface YunattRecord {
-    departmentName: string;
-    staffName: string;
-    staffNumber: string;
+    id?: number;
     staffId: number;
-    totalShould: number;
-    totalOnTime: number;
-    totalLeave: number;
-    totalLeaveHour: number;
-    totalHoliday: number;
-    totalHolidayHour: number;
-    totalVacation: number;
-    totalVacationHour: number;
-    totalAbsent: number;
-    totalLate: number;
-    totalLateMinute: number;
-    totalLv: number;
-    totalLvMinute: number;
-    totalNormalOvertimeHour: number;
-    totalWeekendOvertimeHour: number;
-    totalHolidayOvertimeHour: number;
-    totalTrip: number;
-    totalTripHour: number;
-    totalAbsentHour: number;
-    totalWorkHour: number;
-    totalOvertimeHour: number;
+    staffNumber: string;
+    enrollId?: string | number;
+    staffName: string;
+    type?: number;
+    supplementId?: string | number;
+    arriveTime?: string;
+    arriveTimeStr?: string;
+    series?: string;
+    mode?: string | number;
+    inout?: string | number;
+    event?: string | number;
+    checkpointId?: string;
+    longitude?: string;
+    latitude?: string;
+    address?: string;
+    remark?: string;
+    customerId?: number;
+    logimage?: string;
+    temperature?: string | number;
+    temperatureFah?: string;
+    deptId?: number;
+    deptName?: string;
+    // Legacy fields (may still be present in some responses)
+    departmentName?: string;
+    totalShould?: number;
+    totalOnTime?: number;
+    totalLeave?: number;
+    totalLeaveHour?: number;
+    totalHoliday?: number;
+    totalHolidayHour?: number;
+    totalVacation?: number;
+    totalVacationHour?: number;
+    totalAbsent?: number;
+    totalLate?: number;
+    totalLateMinute?: number;
+    totalLv?: number;
+    totalLvMinute?: number;
+    totalNormalOvertimeHour?: number;
+    totalWeekendOvertimeHour?: number;
+    totalHolidayOvertimeHour?: number;
+    totalTrip?: number;
+    totalTripHour?: number;
+    totalAbsentHour?: number;
+    totalWorkHour?: number;
+    totalOvertimeHour?: number;
 }
 
 
@@ -56,6 +81,7 @@ export class AttendanceCronService {
         private readonly httpService: HttpService,
         private readonly configService: ConfigService,
         private readonly attendanceService: AttendanceService,
+        @InjectModel(Device.name) private deviceModel: Model<DeviceDocument>,
     ) { }
 
     @Cron('*/5 * * * *') // Every 5 minutes
@@ -70,6 +96,16 @@ export class AttendanceCronService {
     async syncAttendanceData() {
         const startTime = Date.now();
         this.logger.log(`Starting attendance sync at ${new Date().toISOString()}`);
+
+        // Get all devices and create a map of series -> shelterId
+        const devices = await this.deviceModel.find({}).exec();
+        const seriesToShelterMap = new Map<string, string>();
+        devices.forEach(device => {
+            if (device.series && device.shelterId) {
+                seriesToShelterMap.set(device.series, device.shelterId.toString());
+            }
+        });
+        this.logger.log(`Found ${seriesToShelterMap.size} devices mapped to shelters`);
 
         const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
         const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
@@ -105,14 +141,16 @@ export class AttendanceCronService {
                 this.logger.log(`Page ${pageNum} fetched in ${pageFetchTime}ms. Result: ${response.data.result}, ErrCode: ${response.data.errCode}`);
 
                 if (response.data.result !== 200) {
-                    // Any error - wait 10 seconds then stop
+                    // Any error - wait 10 seconds then throw error
                     if (response.data.errCode === 400005) {
                         this.logger.error(`Rate limit error (too many requests) detected. Waiting 10 seconds then stopping.`);
+                        await new Promise(resolve => setTimeout(resolve, 10000));
+                        throw new Error('Rate limit error (too many requests): Too many requests, please try again later.');
                     } else {
                         this.logger.error(`API error: ${response.data.msg} (errCode: ${response.data.errCode}). Waiting 10 seconds then stopping.`);
+                        await new Promise(resolve => setTimeout(resolve, 10000));
+                        throw new Error(`API error: ${response.data.msg} (errCode: ${response.data.errCode})`);
                     }
-                    await new Promise(resolve => setTimeout(resolve, 10000));
-                    break;
                 }
 
                 if (!response.data.data || !response.data.data.rows || response.data.data.rows.length === 0) {
@@ -124,47 +162,75 @@ export class AttendanceCronService {
                 this.logger.log(`Processing ${response.data.data.rows.length} records from page ${pageNum}...`);
 
                 // Transform Yunatt records to attendance DTOs
-                const attendanceRecords: CreateAttendanceDto[] = response.data.data.rows.map((record) => {
-                    // Generate a stable unique ID for each record (using staffId + startDate + endDate)
-                    const dateRangeStr = `${startDate.replace(/-/g, '')}${endDate.replace(/-/g, '')}`;
-                    const uniqueId = parseInt(`${record.staffId}${dateRangeStr}`, 10);
+                // Only include records where series matches a device belonging to a shelter
+                const totalRecordsFromApi = response.data.data.rows.length;
+                const attendanceRecords: CreateAttendanceDto[] = response.data.data.rows
+                    .filter((record) => {
+                        // Only sync records that have a series matching a device
+                        const series = record.series && record.series.trim() !== '' ? record.series.trim() : null;
+                        return series && seriesToShelterMap.has(series);
+                    })
+                    .map((record) => {
+                        // Use the API's id if available, otherwise generate a unique ID
+                        const recordId = record.id || parseInt(`${record.staffId}${Date.now()}`, 10);
 
-                    return {
-                        id: uniqueId,
-                        staffId: record.staffId,
-                        staffNumber: record.staffNumber,
-                        enrollId: record.staffId,
-                        staffName: record.staffName,
-                        deptName: record.departmentName,
-                        remark: JSON.stringify({
-                            totalShould: record.totalShould,
-                            totalOnTime: record.totalOnTime,
-                            totalLeave: record.totalLeave,
-                            totalLeaveHour: record.totalLeaveHour,
-                            totalHoliday: record.totalHoliday,
-                            totalHolidayHour: record.totalHolidayHour,
-                            totalVacation: record.totalVacation,
-                            totalVacationHour: record.totalVacationHour,
-                            totalAbsent: record.totalAbsent,
-                            totalLate: record.totalLate,
-                            totalLateMinute: record.totalLateMinute,
-                            totalLv: record.totalLv,
-                            totalLvMinute: record.totalLvMinute,
-                            totalNormalOvertimeHour: record.totalNormalOvertimeHour,
-                            totalWeekendOvertimeHour: record.totalWeekendOvertimeHour,
-                            totalHolidayOvertimeHour: record.totalHolidayOvertimeHour,
-                            totalTrip: record.totalTrip,
-                            totalTripHour: record.totalTripHour,
-                            totalAbsentHour: record.totalAbsentHour,
-                            totalWorkHour: record.totalWorkHour,
-                            totalOvertimeHour: record.totalOvertimeHour,
-                            syncedAt: new Date().toISOString(),
-                            date: currentDate,
-                        }),
-                        customerId: parseInt(customerId, 10),
-                        arriveTimeStr: currentDate,
-                    } as CreateAttendanceDto;
-                });
+                        // Get series and find matching shelterId
+                        const series = record.series && record.series.trim() !== '' ? record.series.trim() : undefined;
+                        const shelterId = series ? seriesToShelterMap.get(series) : undefined;
+
+                        // Handle enrollId - convert to number if it's a string
+                        let enrollIdValue: number;
+                        if (record.enrollId !== undefined && record.enrollId !== null && record.enrollId !== '') {
+                            enrollIdValue = typeof record.enrollId === 'string' ? parseInt(record.enrollId, 10) || record.staffId : record.enrollId;
+                        } else {
+                            enrollIdValue = record.staffId; // Fallback to staffId
+                        }
+
+                        // Handle numeric fields that might come as strings
+                        const typeValue = typeof record.type === 'string' ? parseInt(record.type, 10) || 0 : (record.type ?? 0);
+                        const modeValue = typeof record.mode === 'string' ? parseInt(record.mode, 10) || 1 : (record.mode ?? 1);
+                        const inoutValue = typeof record.inout === 'string' ? parseInt(record.inout, 10) || 0 : (record.inout ?? 0);
+                        const eventValue = typeof record.event === 'string' ? parseInt(record.event, 10) || 0 : (record.event ?? 0);
+                        const temperatureValue = typeof record.temperature === 'string' ? parseFloat(record.temperature) || 0 : (record.temperature ?? 0);
+
+                        // Handle supplementId - convert to string if it's a number
+                        const supplementIdValue = record.supplementId !== undefined && record.supplementId !== null
+                            ? String(record.supplementId)
+                            : undefined;
+
+                        return {
+                            id: recordId,
+                            staffId: record.staffId,
+                            staffNumber: record.staffNumber,
+                            enrollId: enrollIdValue,
+                            staffName: record.staffName,
+                            type: typeValue,
+                            supplementId: supplementIdValue,
+                            arriveTime: record.arriveTime || undefined,
+                            arriveTimeStr: record.arriveTimeStr || currentDate,
+                            series: series,
+                            mode: modeValue,
+                            inout: inoutValue,
+                            event: eventValue,
+                            checkpointId: record.checkpointId || undefined,
+                            longitude: record.longitude || undefined,
+                            latitude: record.latitude || undefined,
+                            address: record.address || undefined,
+                            remark: record.remark || undefined,
+                            customerId: record.customerId || parseInt(customerId, 10),
+                            logimage: record.logimage || undefined,
+                            temperature: temperatureValue,
+                            temperatureFah: record.temperatureFah || undefined,
+                            deptId: record.deptId || undefined,
+                            deptName: record.deptName || record.departmentName || undefined,
+                            shelterId: shelterId, // Set shelterId based on device series match
+                        } as CreateAttendanceDto;
+                    });
+
+                const filteredCount = totalRecordsFromApi - attendanceRecords.length;
+                if (filteredCount > 0) {
+                    this.logger.log(`Filtered out ${filteredCount} records (no matching device series). Keeping ${attendanceRecords.length} records for sync.`);
+                }
 
                 // Sync to local database using bulk create
                 const dbStartTime = Date.now();
@@ -187,8 +253,18 @@ export class AttendanceCronService {
                 await new Promise(resolve => setTimeout(resolve, 1000));
 
             } catch (error) {
+                // Re-throw API errors
+                if (error.message?.includes('Rate limit') || error.message?.includes('API error')) {
+                    throw error;
+                }
+                // Network errors - wait 10 seconds then throw
                 this.logger.error(`Error fetching page ${pageNum}: ${error.message}`, error.stack);
-                hasMore = false;
+                await new Promise(resolve => setTimeout(resolve, 10000));
+                if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
+                    throw new Error('Request timeout: The API request took longer than 2 minutes');
+                } else {
+                    throw new Error(`Network error: ${error.message || 'Failed to connect to the API server'}`);
+                }
             }
         }
 

@@ -21,5 +21,9 @@ export class AddDeviceDto {
   @IsString()
   @IsOptional()
   modelname?: string;
+
+  @IsString()
+  @IsOptional()
+  location?: string;
 }
 

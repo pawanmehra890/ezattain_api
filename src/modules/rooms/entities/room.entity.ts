@@ -1,16 +1,40 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document } from 'mongoose';
+import { Document, Types } from 'mongoose';
 
 export type RoomDocument = Room & Document;
 
+// Bed subdocument schema
+@Schema({ _id: false })
+export class Bed {
+    @Prop({ required: true })
+    bedNumber: string;
+
+    @Prop({ default: true })
+    isActive: boolean;
+
+    @Prop({ required: false })
+    assignedUserId?: number; // enrollId of the assigned user/client
+}
+
+export const BedSchema = SchemaFactory.createForClass(Bed);
+
 @Schema({ timestamps: true, collection: 'rooms' })
 export class Room {
-    @Prop({ required: true, unique: true })
-    roomNumber: string;
+    @Prop({ required: true })
+    roomNumber: string; // Unique per shelter (not globally unique)
 
     @Prop({ required: true })
     floor: number;
+
+    @Prop({ type: [BedSchema], default: [] })
+    beds: Bed[];
+
+    // Multi-tenant: Connect room to shelter
+    @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })
+    shelterId: Types.ObjectId;
 }
 
 export const RoomSchema = SchemaFactory.createForClass(Room);
 
+// Create compound index for roomNumber + shelterId uniqueness (after schema creation)
+RoomSchema.index({ roomNumber: 1, shelterId: 1 }, { unique: true });

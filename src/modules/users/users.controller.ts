@@ -4,8 +4,10 @@ import {
   Get,
   Body,
   Param,
+  Request,
   HttpCode,
   HttpStatus,
+  BadRequestException,
 } from '@nestjs/common';
 import { UsersService } from './users.service';
 import { UsersCronService } from './users-cron.service';
@@ -13,6 +15,8 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { BulkCreateUserDto } from './dto/bulk-create-user.dto';
 import { AddUserDto } from './dto/add-user.dto';
 import { RemoveUserDto } from './dto/remove-user.dto';
+import { UploadExcelDto } from './dto/upload-excel.dto';
+import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
 @Controller('users')
 export class UsersController {
@@ -34,8 +38,32 @@ export class UsersController {
   }
 
   @Get()
-  async findAll() {
-    return this.usersService.findAll();
+  async findAll(@Request() req: any) {
+    const userRole = req.user?.role;
+    const shelterId = req.user?.shelterId;
+    const employeeId = req.user?.employeeId;
+
+    if (userRole === 'admin') {
+      // Admin can see all users
+      return this.usersService.findAll();
+    }
+
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID not found in token');
+    }
+
+    if (userRole === 'staff') {
+      // Employee: see only users they created
+      if (!employeeId) {
+        throw new BadRequestException('Employee ID not found in token');
+      }
+      return this.usersService.findByEmployee(employeeId, shelterId);
+    } else if (userRole === 'shelter') {
+      // Shelter: see all users in their shelter
+      return this.usersService.findByShelter(shelterId);
+    }
+
+    throw new BadRequestException('Invalid user role');
   }
 
   @Get(':id')
@@ -61,20 +89,70 @@ export class UsersController {
   @Post('sync-now')
   @HttpCode(HttpStatus.OK)
   async syncNow() {
-    await this.usersCronService.triggerSync();
-    return { message: 'Sync triggered successfully' };
+    try {
+      await this.usersCronService.triggerSync();
+      return { message: 'Sync triggered successfully' };
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
   }
 
   @Post('add')
   @HttpCode(HttpStatus.CREATED)
-  async addUser(@Body() addUserDto: AddUserDto) {
-    return this.usersService.addUser(addUserDto);
+  async addUser(@Body() addUserDto: AddUserDto, @Request() req: any) {
+    try {
+      // Get shelterId and employeeId from token
+      const shelterId = req.user?.shelterId;
+      const employeeId = req.user?.employeeId;
+      const userRole = req.user?.role;
+
+      // Only shelter and staff users can add users
+      if (userRole !== 'shelter' && userRole !== 'staff') {
+        throw new BadRequestException('Only shelter and staff users can add users');
+      }
+
+      if (!shelterId) {
+        throw new BadRequestException('Shelter ID not found in token');
+      }
+
+      return await this.usersService.addUser(addUserDto, shelterId, employeeId);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
   }
 
   @Post('remove')
   @HttpCode(HttpStatus.OK)
   async removeUser(@Body() removeUserDto: RemoveUserDto) {
-    return this.usersService.removeUser(removeUserDto);
+    try {
+      return await this.usersService.removeUser(removeUserDto);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
+  }
+
+  @Post('bulk-upload')
+  @HttpCode(HttpStatus.OK)
+  async bulkUpload(@Body() uploadExcelDto: UploadExcelDto, @Request() req: any) {
+    try {
+      // Get shelterId and employeeId from token
+      const shelterId = req.user?.shelterId;
+      const employeeId = req.user?.employeeId;
+      const userRole = req.user?.role;
+
+      // Only shelter and staff users can upload users
+      if (userRole !== 'shelter' && userRole !== 'staff') {
+        throw new BadRequestException('Only shelter and staff users can upload users');
+      }
+
+      if (!shelterId) {
+        throw new BadRequestException('Shelter ID not found in token');
+      }
+
+      return await this.usersService.bulkUpload(uploadExcelDto, shelterId, employeeId);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
   }
 }
 

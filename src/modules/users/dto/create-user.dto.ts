@@ -144,5 +144,13 @@ export class CreateUserDto {
   @IsString()
   @IsOptional()
   remark?: string;
+
+  @IsString()
+  @IsOptional()
+  shelterId?: string;
+
+  @IsString()
+  @IsOptional()
+  createdByEmployeeId?: string;
 }
 

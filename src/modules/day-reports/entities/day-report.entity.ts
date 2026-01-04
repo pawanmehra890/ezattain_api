@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document } from 'mongoose';
+import { Document, Types } from 'mongoose';
 
 export type DayReportDocument = DayReport & Document;
 
@@ -97,6 +97,10 @@ export class DayReport {
 
     @Prop()
     remark?: string;
+
+    // Multi-tenant: Connect day report to shelter via staffId -> user -> shelterId
+    @Prop({ type: Types.ObjectId, ref: 'Shelter', required: false })
+    shelterId?: Types.ObjectId;
 }
 
 export const DayReportSchema = SchemaFactory.createForClass(DayReport);

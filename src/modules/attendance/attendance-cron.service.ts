@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
+// import { Cron } from '@nestjs/schedule'; // REMOVED: No longer using automatic cron
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
@@ -84,14 +84,15 @@ export class AttendanceCronService {
         @InjectModel(Device.name) private deviceModel: Model<DeviceDocument>,
     ) { }
 
-    @Cron('*/5 * * * *') // Every 5 minutes
-    async handleCron() {
-        try {
-            await this.syncAttendanceData();
-        } catch (error) {
-            this.logger.error(`Error syncing attendance data: ${error.message}`, error.stack);
-        }
-    }
+    // REMOVED: Automatic cron job - attendance sync is now manual only via /sync-now endpoint
+    // @Cron('*/5 * * * *') // Every 5 minutes
+    // async handleCron() {
+    //     try {
+    //         await this.syncAttendanceData();
+    //     } catch (error) {
+    //         this.logger.error(`Error syncing attendance data: ${error.message}`, error.stack);
+    //     }
+    // }
 
     async syncAttendanceData() {
         const startTime = Date.now();

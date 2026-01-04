@@ -38,6 +38,12 @@ export class Device {
   @Prop()
   location?: string;
 
+  @Prop()
+  machineType?: string; // Type/category of machine (e.g., "entry", "exit", "main")
+
+  @Prop()
+  machineFor?: string; // What the machine is used for (e.g., "client", "staff", "visitor")
+
   // Multi-tenant: Connect device to shelter
   @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })
   shelterId: Types.ObjectId;

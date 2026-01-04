@@ -25,5 +25,13 @@ export class AddDeviceDto {
   @IsString()
   @IsOptional()
   location?: string;
+
+  @IsString()
+  @IsOptional()
+  machineType?: string; // Type/category of machine (e.g., "entry", "exit", "main")
+
+  @IsString()
+  @IsOptional()
+  machineFor?: string; // What the machine is used for (e.g., "client", "staff", "visitor")
 }
 

@@ -52,7 +52,7 @@ export class DevicesService {
 
       this.logger.log(`Device successfully added to external API: ${response.data.msg || 'Success'}`);
 
-      // Save to local database (location is only for local DB, not sent to external API)
+      // Save to local database (location, machineType, and machineFor are only for local DB, not sent to external API)
       const deviceData = {
         series: addDeviceDto.series,
         type: addDeviceDto.type,
@@ -60,6 +60,8 @@ export class DevicesService {
         departmentIds: addDeviceDto.departmentIds,
         modelname: addDeviceDto.modelname,
         location: addDeviceDto.location, // Only stored in local database
+        machineType: addDeviceDto.machineType, // Only stored in local database
+        machineFor: addDeviceDto.machineFor, // Only stored in local database
         customerId: parseInt(customerId, 10),
         shelterId: shelterId, // Set shelterId from token
       };

@@ -5,6 +5,7 @@ import {
   Body,
   Param,
   Query,
+  Request,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -34,8 +35,15 @@ export class LeaveRecordsController {
   }
 
   @Get()
-  async findAll() {
-    return this.leaveRecordsService.findAll();
+  async findAll(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Request() req?: any,
+  ) {
+    const pageNum = page ? parseInt(page, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 15;
+    const shelterId = req?.user?.shelterId;
+    return this.leaveRecordsService.findAll(pageNum, limitNum, shelterId);
   }
 
   @Get(':id')
@@ -62,8 +70,14 @@ export class LeaveRecordsController {
   async findByDateRange(
     @Query('startDate') startDate: string,
     @Query('endDate') endDate: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Request() req?: any,
   ) {
-    return this.leaveRecordsService.findByDateRange(startDate, endDate);
+    const pageNum = page ? parseInt(page, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 15;
+    const shelterId = req?.user?.shelterId;
+    return this.leaveRecordsService.findByDateRange(startDate, endDate, pageNum, limitNum, shelterId);
   }
 
   @Post('sync-now')

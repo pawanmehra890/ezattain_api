@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document } from 'mongoose';
+import { Document, Types } from 'mongoose';
 
 export type LeaveRecordDocument = LeaveRecord & Document;
 
@@ -104,11 +104,15 @@ export class LeaveRecord {
   @Prop({ type: Array, required: false })
   processDtos?: any[];
 
-  @Prop({ type: Boolean, required: false })
-  rightGenre?: boolean;
+    @Prop({ type: Boolean, required: false })
+    rightGenre?: boolean;
 
-  @Prop({ type: Boolean, required: false })
-  rightTime?: boolean;
+    @Prop({ type: Boolean, required: false })
+    rightTime?: boolean;
+
+    // Multi-tenant: Connect leave record to shelter via staffId -> user -> shelterId
+    @Prop({ type: Types.ObjectId, ref: 'Shelter', required: false })
+    shelterId?: Types.ObjectId;
 }
 
 export const LeaveRecordSchema = SchemaFactory.createForClass(LeaveRecord);

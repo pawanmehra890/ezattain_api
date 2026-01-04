@@ -60,9 +60,26 @@ export class LeaveRecordsService {
     };
   }
 
-  // Get all leave records
-  async findAll() {
-    return this.leaveRecordModel.find().sort({ startTimeStr: -1 }).exec();
+  // Get all leave records with pagination and shelter filtering
+  async findAll(page: number = 1, limit: number = 15, shelterId?: string) {
+    const skip = (page - 1) * limit;
+    const query: any = {};
+    
+    if (shelterId) {
+      query.shelterId = shelterId;
+    }
+
+    const [rows, total] = await Promise.all([
+      this.leaveRecordModel.find(query).sort({ startTimeStr: -1 }).skip(skip).limit(limit).exec(),
+      this.leaveRecordModel.countDocuments(query).exec(),
+    ]);
+
+    return {
+      total,
+      page,
+      limit,
+      rows,
+    };
   }
 
   // Get leave record by ID
@@ -80,17 +97,31 @@ export class LeaveRecordsService {
     return this.leaveRecordModel.find({ staffId }).sort({ startTimeStr: -1 }).exec();
   }
 
-  // Get leave records by date range
-  async findByDateRange(startDate: string, endDate: string) {
-    return this.leaveRecordModel
-      .find({
-        startTimeStr: {
-          $gte: startDate,
-          $lte: endDate,
-        },
-      })
-      .sort({ startTimeStr: -1 })
-      .exec();
+  // Get leave records by date range with pagination and shelter filtering
+  async findByDateRange(startDate: string, endDate: string, page: number = 1, limit: number = 15, shelterId?: string) {
+    const skip = (page - 1) * limit;
+    const query: any = {
+      startTimeStr: {
+        $gte: startDate,
+        $lte: endDate,
+      },
+    };
+
+    if (shelterId) {
+      query.shelterId = shelterId;
+    }
+
+    const [rows, total] = await Promise.all([
+      this.leaveRecordModel.find(query).sort({ startTimeStr: -1 }).skip(skip).limit(limit).exec(),
+      this.leaveRecordModel.countDocuments(query).exec(),
+    ]);
+
+    return {
+      total,
+      page,
+      limit,
+      rows,
+    };
   }
 
   // Get leave records by approval status (passed)

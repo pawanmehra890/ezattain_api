@@ -48,15 +48,22 @@ export class AttendanceController {
   }
 
   @Get()
+  // Get attendance records - automatically filtered by shelter
+  // Flow: Shelter creates Machine (device) -> Machine has series + shelterId
+  //       -> Attendance comes with series -> system checks if series belongs to shelter's devices
+  //       -> When shelter queries, only sees attendance from their machines (by series match)
   async findAll(
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('startdate') startDate?: string,
+    @Query('enddate') endDate?: string,
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 10;
+    // Get shelterId from token - only attendance from this shelter's machines will be shown
     const shelterId = req?.user?.shelterId;
-    return this.attendanceService.findAll(pageNum, limitNum, shelterId);
+    return this.attendanceService.findAll(pageNum, limitNum, shelterId, startDate, endDate);
   }
 
   @Get('staff/:staffId')
@@ -96,6 +103,19 @@ export class AttendanceController {
     } catch (error) {
       throw ApiErrorHandler.handleSyncError(error);
     }
+  }
+
+  @Post('backfill-shelter-ids')
+  @HttpCode(HttpStatus.OK)
+  async backfillShelterIds() {
+    return this.attendanceService.backfillShelterIds();
+  }
+
+  @Get('debug/check-series/:series')
+  @HttpCode(HttpStatus.OK)
+  async checkSeries(@Param('series') series: string, @Request() req?: any) {
+    const shelterId = req?.user?.shelterId;
+    return this.attendanceService.checkDeviceSeriesMapping(series, shelterId);
   }
 }
 

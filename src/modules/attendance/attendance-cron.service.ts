@@ -102,10 +102,16 @@ export class AttendanceCronService {
         const seriesToShelterMap = new Map<string, string>();
         devices.forEach(device => {
             if (device.series && device.shelterId) {
+                // Store both original and trimmed versions for matching
+                const trimmedSeries = device.series.trim();
                 seriesToShelterMap.set(device.series, device.shelterId.toString());
+                if (trimmedSeries !== device.series) {
+                    seriesToShelterMap.set(trimmedSeries, device.shelterId.toString());
+                }
             }
         });
-        this.logger.log(`Found ${seriesToShelterMap.size} devices mapped to shelters`);
+        const deviceSeriesList = Array.from(seriesToShelterMap.keys());
+        this.logger.log(`Found ${seriesToShelterMap.size} devices mapped to shelters. Series: ${deviceSeriesList.join(', ')}`);
 
         const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
         const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
@@ -115,6 +121,9 @@ export class AttendanceCronService {
         // Get current date and next date (tomorrow) in YYYY-MM-DD format
         const now = new Date();
         const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+        // Get current datetime in YYYY-MM-DD HH:mm:ss format (for fallback)
+        const currentDateTime = `${currentDate} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
 
         // Get next date (tomorrow)
         const nextDate = new Date(now);
@@ -131,8 +140,8 @@ export class AttendanceCronService {
             try {
                 const pageStartTime = Date.now();
                 // Build URL with query parameters directly (using lowercase startdate and enddate, and queryPic=0)
-                const url = `${baseUrl}/getCardRecord?apiToken=${apiToken}&cusId=${customerId}&startdate=${startDate}&enddate=${endDate}&pageNum=${pageNum}&limit=${pageLimit}&queryPic=0`;
-
+                const url = `https://global.yunatt.com/api/v2/getCardRecord?apiToken=b90fe4ac-3ad3-4141-96b3-3c064b6fd021&cusId=9085&startdate=${startDate}&enddate=${endDate}&pageNum=1&limit=50&queryPic=0`;
+                console.log(url)
                 this.logger.log(`Fetching page ${pageNum} from API...`);
                 const response = await firstValueFrom(
                     this.httpService.get<YunattApiResponse>(url)
@@ -161,15 +170,28 @@ export class AttendanceCronService {
 
                 this.logger.log(`Processing ${response.data.data.rows.length} records from page ${pageNum}...`);
 
+                // Log series values from API for debugging
+                const apiSeriesList = response.data.data.rows
+                    .map(r => r.series)
+                    .filter(s => s)
+                    .slice(0, 5); // Show first 5 for debugging
+                this.logger.log(`Sample series from API: ${apiSeriesList.join(', ')}`);
+
                 // Transform Yunatt records to attendance DTOs
+                // COMMENTED OUT: Series filtering - allowing all records for now
                 // Only include records where series matches a device belonging to a shelter
                 const totalRecordsFromApi = response.data.data.rows.length;
                 const attendanceRecords: CreateAttendanceDto[] = response.data.data.rows
-                    .filter((record) => {
-                        // Only sync records that have a series matching a device
-                        const series = record.series && record.series.trim() !== '' ? record.series.trim() : null;
-                        return series && seriesToShelterMap.has(series);
-                    })
+                    // COMMENTED OUT: Series filtering - allowing all records for now
+                    // .filter((record) => {
+                    //     // Only sync records that have a series matching a device
+                    //     const series = record.series && record.series.trim() !== '' ? record.series.trim() : null;
+                    //     const matches = series && seriesToShelterMap.has(series);
+                    //     if (!matches && series) {
+                    //         this.logger.warn(`Series "${series}" from API doesn't match any device`);
+                    //     }
+                    //     return matches;
+                    // })
                     .map((record) => {
                         // Use the API's id if available, otherwise generate a unique ID
                         const recordId = record.id || parseInt(`${record.staffId}${Date.now()}`, 10);
@@ -198,6 +220,19 @@ export class AttendanceCronService {
                             ? String(record.supplementId)
                             : undefined;
 
+                        // Handle arriveTimeStr - use from API if available, otherwise use arriveTime, or fallback to current datetime
+                        let arriveTimeStrValue: string;
+                        if (record.arriveTimeStr) {
+                            arriveTimeStrValue = record.arriveTimeStr;
+                        } else if (record.arriveTime) {
+                            // If arriveTime is provided, use it
+                            arriveTimeStrValue = record.arriveTime;
+                        } else {
+                            // Last resort: use current datetime (not just date) to preserve time information
+                            arriveTimeStrValue = currentDateTime;
+                            this.logger.warn(`No arriveTimeStr or arriveTime for record ${recordId}, using current datetime: ${currentDateTime}`);
+                        }
+
                         return {
                             id: recordId,
                             staffId: record.staffId,
@@ -207,7 +242,7 @@ export class AttendanceCronService {
                             type: typeValue,
                             supplementId: supplementIdValue,
                             arriveTime: record.arriveTime || undefined,
-                            arriveTimeStr: record.arriveTimeStr || currentDate,
+                            arriveTimeStr: arriveTimeStrValue,
                             series: series,
                             mode: modeValue,
                             inout: inoutValue,

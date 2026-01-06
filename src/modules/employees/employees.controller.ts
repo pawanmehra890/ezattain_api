@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Put,
   Body,
   Param,
   Query,
@@ -12,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { EmployeesService } from './employees.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
+import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
 
 @Controller('employees')
@@ -68,6 +70,19 @@ export class EmployeesController {
       throw new Error('Shelter ID not found in token. Only shelter users can upload employees.');
     }
     return this.employeesService.bulkUpload(uploadExcelDto, shelterId);
+  }
+
+  @Put(':id')
+  @HttpCode(HttpStatus.OK)
+  async update(
+    @Param('id') id: string,
+    @Body() updateEmployeeDto: UpdateEmployeeDto,
+    @Request() req: any,
+  ) {
+    const shelterId = req.user?.shelterId;
+    // Shelter users can only update their own employees
+    // Admin can update any employee
+    return this.employeesService.update(id, updateEmployeeDto, shelterId);
   }
 }
 

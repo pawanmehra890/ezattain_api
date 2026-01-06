@@ -11,6 +11,7 @@ import {
 import { CheckInCheckOutService } from './check-in-check-out.service';
 import { CheckInDto } from './dto/check-in.dto';
 import { CheckOutDto } from './dto/check-out.dto';
+import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
 @Controller('check-in-check-out')
 export class CheckInCheckOutController {
@@ -37,14 +38,22 @@ export class CheckInCheckOutController {
   @Post('check-in')
   @HttpCode(HttpStatus.OK)
   async checkIn(@Body() checkInDto: CheckInDto) {
-    return this.checkInCheckOutService.checkIn(checkInDto);
+    try {
+      return await this.checkInCheckOutService.checkIn(checkInDto);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
   }
 
   // Check-out API
   @Post('check-out')
   @HttpCode(HttpStatus.OK)
   async checkOut(@Body() checkOutDto: CheckOutDto) {
-    return this.checkInCheckOutService.checkOut(checkOutDto);
+    try {
+      return await this.checkInCheckOutService.checkOut(checkOutDto);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
   }
 
   // Get all check-in/check-out history

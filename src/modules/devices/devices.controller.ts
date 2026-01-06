@@ -2,6 +2,7 @@ import {
     Controller,
     Post,
     Get,
+    Put,
     Param,
     Body,
     Query,
@@ -9,9 +10,11 @@ import {
     HttpCode,
     HttpStatus,
     BadRequestException,
+    UnauthorizedException,
 } from '@nestjs/common';
 import { DevicesService } from './devices.service';
 import { AddDeviceDto } from './dto/add-device.dto';
+import { UpdateDeviceDto } from './dto/update-device.dto';
 import { CheckDeviceStatusDto } from './dto/check-device-status.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
@@ -63,6 +66,30 @@ export class DevicesController {
                 throw new Error('Series parameter is required');
             }
             return await this.devicesService.checkDeviceStatus(series);
+        } catch (error) {
+            throw ApiErrorHandler.handleSyncError(error);
+        }
+    }
+
+    @Put('update/:series')
+    @HttpCode(HttpStatus.OK)
+    async updateDevice(
+        @Param('series') series: string,
+        @Body() updateDeviceDto: UpdateDeviceDto,
+        @Request() req: any,
+    ) {
+        try {
+            // Only admin can update devices
+            const userRole = req.user?.role;
+            if (userRole !== 'admin') {
+                throw new UnauthorizedException('Only admin users can update devices');
+            }
+
+            if (!series) {
+                throw new BadRequestException('Series parameter is required');
+            }
+
+            return await this.devicesService.updateDevice(series, updateDeviceDto);
         } catch (error) {
             throw ApiErrorHandler.handleSyncError(error);
         }

@@ -17,6 +17,53 @@ export class AttendanceService {
     @InjectModel(Room.name) private roomModel: Model<RoomDocument>,
   ) { }
 
+  // Helper function to normalize date to YYYY-MM-DD format
+  // Accepts: MM/DD/YYYY, DD/MM/YYYY, or YYYY-MM-DD
+  private normalizeDate(dateStr: string): string {
+    if (!dateStr) return dateStr;
+
+    // If already in YYYY-MM-DD format, return as is
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      return dateStr;
+    }
+
+    // Handle MM/DD/YYYY or DD/MM/YYYY format
+    if (dateStr.includes('/')) {
+      const parts = dateStr.split('/');
+      if (parts.length === 3) {
+        const part1 = parseInt(parts[0], 10);
+        const part2 = parseInt(parts[1], 10);
+        const year = parseInt(parts[2], 10);
+
+        // Determine format: if first part > 12, it's DD/MM/YYYY, otherwise MM/DD/YYYY
+        if (part1 > 12 && part2 <= 12) {
+          // DD/MM/YYYY format: part1 is day, part2 is month
+          const day = part1;
+          const month = part2;
+          return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        } else if (part1 <= 12 && part2 <= 31) {
+          // MM/DD/YYYY format: part1 is month, part2 is day
+          const month = part1;
+          const day = part2;
+          return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+        }
+      }
+    }
+
+    // Try to parse as Date object (handles ISO format and other standard formats)
+    const date = new Date(dateStr);
+    if (!isNaN(date.getTime())) {
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    }
+
+    // If all parsing fails, return original string
+    this.logger.warn(`Could not normalize date format: ${dateStr}`);
+    return dateStr;
+  }
+
 
 
   // Create single attendance record
@@ -107,25 +154,45 @@ export class AttendanceService {
     };
   }
 
-  // Get all attendance records with pagination (filtered by shelterId and machineType if provided)
+  // Get all attendance records with pagination (filtered by shelterId and various filters)
   // NOTE: shelterId comes from the authenticated user's token
   // Filtering logic:
   // 1. If attendance has shelterId set -> filter by shelterId
   // 2. If attendance has series -> check if series belongs to a device owned by this shelter
   // 3. If machineType provided -> filter by devices with that machineType
+  // 4. If machineFor provided -> filter by devices with that machineFor
   // This ensures attendance is shown even if shelterId wasn't set during creation
-  async findAll(page: number = 1, limit: number = 10, shelterId?: string, startDate?: string, endDate?: string, machineType?: string) {
+  async findAll(filters: {
+    page?: number;
+    limit?: number;
+    shelterId?: string;
+    startDate?: string;
+    endDate?: string;
+    machineType?: string;
+    machineFor?: string;
+    enrollId?: number;
+    clientName?: string;
+    checkIn?: number; // 0 = arrival, 1 = departure
+    series?: string;
+    bedNumber?: string;
+    source?: string; // 'manual' or 'automatic'
+  }) {
+    const page = filters.page || 1;
+    const limit = filters.limit || 10;
     const skip = (page - 1) * limit;
     const query: any = {};
 
-    if (shelterId) {
-      // Build device query - filter by shelterId and optionally by machineType
-      const deviceQuery: any = { shelterId };
-      if (machineType) {
-        deviceQuery.machineType = machineType;
+    if (filters.shelterId) {
+      // Build device query - filter by shelterId and optionally by machineType and machineFor
+      const deviceQuery: any = { shelterId: filters.shelterId };
+      if (filters.machineType) {
+        deviceQuery.machineType = filters.machineType;
+      }
+      if (filters.machineFor) {
+        deviceQuery.machineFor = filters.machineFor;
       }
 
-      // Get all devices belonging to this shelter (and matching machineType if provided)
+      // Get all devices belonging to this shelter (and matching machineType/machineFor if provided)
       const devices = await this.deviceModel.find(deviceQuery).exec();
       // Get all series numbers - include both original and trimmed versions for matching
       const deviceSeries = devices
@@ -137,33 +204,115 @@ export class AttendanceService {
       // Combine both to handle any whitespace issues
       const allSeries = [...new Set([...deviceSeries, ...deviceSeriesTrimmed])];
 
-      const machineTypeInfo = machineType ? ` with machineType "${machineType}"` : '';
-      this.logger.log(`Shelter ${shelterId} has ${devices.length} devices${machineTypeInfo} with series: ${deviceSeries.join(', ')}`);
+      const machineTypeInfo = filters.machineType ? ` with machineType "${filters.machineType}"` : '';
+      const machineForInfo = filters.machineFor ? ` with machineFor "${filters.machineFor}"` : '';
+      this.logger.log(`Shelter ${filters.shelterId} has ${devices.length} devices${machineTypeInfo}${machineForInfo} with series: ${deviceSeries.join(', ')}`);
 
       if (allSeries.length > 0) {
-        // Filter attendance by:
-        // 1. shelterId matches (if set on attendance record)
-        // 2. OR series matches any device belonging to this shelter (and machineType if specified)
-        // Use $in with both original and trimmed series values
-        query.$or = [
-          { shelterId: shelterId },
-          { series: { $in: allSeries } },
-        ];
-        this.logger.log(`Filtering attendance by shelterId ${shelterId} OR series in [${allSeries.join(', ')}]${machineTypeInfo}`);
+        // If machineFor or machineType filter is provided, only filter by series (strict filtering)
+        // Otherwise, allow both shelterId and series matches
+        if (filters.machineFor || filters.machineType) {
+          // Strict filtering: only show attendance from devices matching the filters
+          query.series = { $in: allSeries };
+          this.logger.log(`Strict filtering: only attendance from devices with series in [${allSeries.join(', ')}]${machineTypeInfo}${machineForInfo}`);
+        } else {
+          // Normal filtering: show attendance by shelterId OR series
+          query.$or = [
+            { shelterId: filters.shelterId },
+            { series: { $in: allSeries } },
+          ];
+          this.logger.log(`Filtering attendance by shelterId ${filters.shelterId} OR series in [${allSeries.join(', ')}]`);
+        }
       } else {
-        this.logger.warn(`No devices found for shelter ${shelterId}${machineTypeInfo}`);
-        // No devices for this shelter, only show records with matching shelterId
-        query.shelterId = shelterId;
+        this.logger.warn(`No devices found for shelter ${filters.shelterId}${machineTypeInfo}${machineForInfo}`);
+        // If machineFor or machineType filter is provided but no devices match, return empty result
+        if (filters.machineFor || filters.machineType) {
+          query.series = { $in: [] }; // Empty array = no results
+        } else {
+          // No devices for this shelter, only show records with matching shelterId
+          query.shelterId = filters.shelterId;
+        }
       }
     }
 
-    // Add date range filter if provided
-    if (startDate && endDate) {
+    // Filter by enrollId
+    if (filters.enrollId) {
+      query.enrollId = filters.enrollId;
+    }
+
+    // Filter by client name (staffName)
+    if (filters.clientName) {
+      query.staffName = { $regex: filters.clientName, $options: 'i' }; // Case-insensitive search
+    }
+
+    // Filter by series - this should filter directly from attendance table
+    if (filters.series) {
+      query.series = filters.series.trim();
+    }
+
+    // Filter by arrival/departure (inout: 0 = arrival, 1 = departure)
+    if (filters.checkIn !== undefined) {
+      query.inout = filters.checkIn;
+    }
+
+    // Filter by source (manual or automatic)
+    if (filters.source) {
+      query.source = filters.source;
+    }
+
+    // Filter by bed number - find all beds with matching bedNumber and get their assigned enrollIds
+    let bedNumberEnrollIds: number[] = [];
+    if (filters.bedNumber) {
+      const roomQuery: any = {};
+      if (filters.shelterId) {
+        roomQuery.shelterId = filters.shelterId;
+      }
+
+      // Find all rooms with beds matching the bed number
+      const roomsWithBed = await this.roomModel.find(roomQuery).exec();
+      const matchingEnrollIds = new Set<number>();
+
+      roomsWithBed.forEach(room => {
+        room.beds.forEach(bed => {
+          if (bed.bedNumber === filters.bedNumber && bed.assignedUserId) {
+            matchingEnrollIds.add(bed.assignedUserId);
+          }
+        });
+      });
+
+      bedNumberEnrollIds = Array.from(matchingEnrollIds);
+
+      if (bedNumberEnrollIds.length > 0) {
+        // If we already have an enrollId filter, combine them (both must match)
+        if (query.enrollId) {
+          // If the bedNumber filter's enrollIds don't include the specified enrollId, no results
+          if (!bedNumberEnrollIds.includes(query.enrollId)) {
+            // Return empty result by setting an impossible condition
+            query.enrollId = -999999;
+          }
+        } else {
+          // Filter by enrollIds from beds
+          query.enrollId = { $in: bedNumberEnrollIds };
+        }
+        this.logger.log(`Filtering by bedNumber "${filters.bedNumber}" - found ${bedNumberEnrollIds.length} matching enrollIds: ${bedNumberEnrollIds.join(', ')}`);
+      } else {
+        // No beds found with this bedNumber, return empty result
+        this.logger.log(`No beds found with bedNumber "${filters.bedNumber}"`);
+        query.enrollId = -999999; // Impossible value to return no results
+      }
+    }
+
+    // Add date range filter if provided - check arriveTimeStr between start and end dates
+    if (filters.startDate && filters.endDate) {
+      // Normalize dates to YYYY-MM-DD format (handles MM/DD/YYYY, DD/MM/YYYY, etc.)
+      const normalizedStartDate = this.normalizeDate(filters.startDate);
+      const normalizedEndDate = this.normalizeDate(filters.endDate);
+
       // Handle date comparison: attendance has format "2025-12-26 23:42:00"
-      // User provides dates like "2025-12-28" - we need to compare date part only
+      // User provides dates like "2025-12-28" or "10/12/2025" - normalize first, then compare
       // Convert to start of day and end of day for proper comparison
-      const startDateStr = startDate.length === 10 ? `${startDate} 00:00:00` : startDate;
-      const endDateStr = endDate.length === 10 ? `${endDate} 23:59:59` : endDate;
+      const startDateStr = normalizedStartDate.length === 10 ? `${normalizedStartDate} 00:00:00` : normalizedStartDate;
+      const endDateStr = normalizedEndDate.length === 10 ? `${normalizedEndDate} 23:59:59` : normalizedEndDate;
 
       const dateFilter = {
         arriveTimeStr: {
@@ -174,10 +323,30 @@ export class AttendanceService {
 
       // If we already have $or for series matching, combine with date filter using $and
       if (query.$or && query.$or.length > 0) {
-        const seriesFilter = { $or: query.$or };
+        const orFilter = { $or: query.$or };
         delete query.$or;
-        query.$and = [seriesFilter, dateFilter];
+        // Build $and array with all conditions
+        const andConditions: any[] = [orFilter, dateFilter];
+        // Add other direct filters to $and if they exist
+        if (query.enrollId) {
+          andConditions.push({ enrollId: query.enrollId });
+          delete query.enrollId;
+        }
+        if (query.staffName) {
+          andConditions.push({ staffName: query.staffName });
+          delete query.staffName;
+        }
+        if (query.series) {
+          andConditions.push({ series: query.series });
+          delete query.series;
+        }
+        if (query.inout !== undefined) {
+          andConditions.push({ inout: query.inout });
+          delete query.inout;
+        }
+        query.$and = andConditions;
       } else {
+        // No $or query, just add date filter directly
         query.arriveTimeStr = dateFilter.arriveTimeStr;
       }
       this.logger.log(`Date filter: ${startDateStr} to ${endDateStr}`);
@@ -196,10 +365,13 @@ export class AttendanceService {
     const seriesList = [...new Set(rows.map(r => r.series).filter((s): s is string => !!s && s.trim() !== ''))];
 
     // Fetch all devices matching these series (only if we have series to look up)
+    // Also filter by machineFor if provided to ensure device's machineFor matches
+    const deviceQuery: any = { series: { $in: seriesList } };
+    if (filters.machineFor) {
+      deviceQuery.machineFor = filters.machineFor;
+    }
     const devices = seriesList.length > 0
-      ? await this.deviceModel.find({
-        series: { $in: seriesList }
-      }).exec()
+      ? await this.deviceModel.find(deviceQuery).exec()
       : [];
 
     // Create a map of series -> device info
@@ -231,8 +403,8 @@ export class AttendanceService {
     // Fetch all rooms and find beds assigned to these enrollIds
     // Filter by shelterId if provided to only check beds in the same shelter
     const roomQuery: any = {};
-    if (shelterId) {
-      roomQuery.shelterId = shelterId;
+    if (filters.shelterId) {
+      roomQuery.shelterId = filters.shelterId;
     }
     const allRooms = await this.roomModel.find(roomQuery).exec();
 
@@ -250,42 +422,113 @@ export class AttendanceService {
     });
 
     // Add machine information and bed assignment to each attendance record
-    const rowsWithMachineInfo = rows.map(record => {
-      const recordObj: any = record.toObject();
+    // Also filter by machineFor if provided (to ensure device's machineFor matches)
+    const rowsWithMachineInfo = rows
+      .map(record => {
+        const recordObj: any = record.toObject();
 
-      // Remove any machineType from attendance record - we only use device machineType
-      delete recordObj.machineType;
+        // Remove any machineType from attendance record - we only use device machineType
+        delete recordObj.machineType;
 
-      // Get machine info from device lookup
-      if (record.series) {
-        const series = record.series.trim();
-        const deviceInfo = seriesToDeviceMap.get(series) || seriesToDeviceMap.get(record.series);
-        if (deviceInfo) {
-          recordObj.machineName = deviceInfo.machineName;
-          // Always use device machineType (arrival/departure) - ignore any machineType stored in attendance record
-          recordObj.machineType = deviceInfo.machineType;
-          recordObj.machineFor = deviceInfo.machineFor;
-          recordObj.machineLocation = deviceInfo.location;
+        // Get machine info from device lookup (only for automatic records with series)
+        if (record.series) {
+          const series = record.series.trim();
+          const deviceInfo = seriesToDeviceMap.get(series) || seriesToDeviceMap.get(record.series);
+          if (deviceInfo) {
+            recordObj.machineName = deviceInfo.machineName;
+            // Always use device machineType (arrival/departure) - ignore any machineType stored in attendance record
+            recordObj.machineType = deviceInfo.machineType;
+            recordObj.machineFor = deviceInfo.machineFor;
+            recordObj.machineLocation = deviceInfo.location;
+          }
+        } else if (record.source === 'manual') {
+          // For manual records, set machine info to indicate it's manually added
+          recordObj.machineName = 'Manual Entry';
+          recordObj.machineType = record.inout === 0 ? 'arrival' : 'departure'; // Based on inout field
+          recordObj.machineFor = null; // Manual entries don't have machineFor
+          recordObj.machineLocation = null;
         }
-      }
 
-      // Add bed assignment information if enrollId exists and bed is assigned
-      if (record.enrollId) {
-        const bedInfo = enrollIdToBedMap.get(record.enrollId);
-        if (bedInfo) {
-          recordObj.assignedRoomNumber = bedInfo.roomNumber;
-          recordObj.assignedBedNumber = bedInfo.bedNumber;
+        // Add bed assignment information if enrollId exists and bed is assigned
+        // For manual records, use roomNumber and bedNumber directly from the record
+        // For automatic records, look up from bed assignments based on enrollId
+        if (record.enrollId) {
+          if (record.source === 'manual' && record.roomNumber && record.bedNumber) {
+            // Manual record - use roomNumber and bedNumber directly from the record
+            recordObj.assignedRoomNumber = record.roomNumber;
+            recordObj.assignedBedNumber = record.bedNumber;
+          } else {
+            // Automatic record - look up from bed assignments
+            const bedInfo = enrollIdToBedMap.get(record.enrollId);
+            if (bedInfo) {
+              recordObj.assignedRoomNumber = bedInfo.roomNumber;
+              recordObj.assignedBedNumber = bedInfo.bedNumber;
+            }
+          }
         }
+
+        // Add source information (manual or automatic)
+        recordObj.source = record.source || 'automatic';
+        // Add clear indicator for manual entries
+        recordObj.isManual = record.source === 'manual';
+        recordObj.entryType = record.source === 'manual' ? 'Manual' : 'Automatic';
+
+        return recordObj;
+      })
+      .filter(record => {
+        // If machineFor filter is provided, only include records where device's machineFor matches
+        // For manual records, machineFor is null, so skip this filter for manual records
+        if (filters.machineFor && record.source !== 'manual') {
+          // If record has no device info or machineFor doesn't match, exclude it
+          if (!record.machineFor || record.machineFor.toLowerCase() !== filters.machineFor.toLowerCase()) {
+            return false;
+          }
+        }
+
+        // If machineType filter is provided, check if it matches
+        if (filters.machineType) {
+          const recordMachineType = record.machineType?.toLowerCase();
+          const filterMachineType = filters.machineType.toLowerCase();
+
+          // For manual records, machineType is based on inout (arrival/departure)
+          // Map: arrival -> inout=0, departure -> inout=1
+          if (record.source === 'manual') {
+            // Manual records: check if inout matches the machineType
+            if (filterMachineType === 'arrival' && record.inout !== 0) {
+              return false;
+            }
+            if (filterMachineType === 'departure' && record.inout !== 1) {
+              return false;
+            }
+          } else {
+            // Automatic records: check machineType from device
+            if (!recordMachineType || recordMachineType !== filterMachineType) {
+              return false;
+            }
+          }
+        }
+
+        return true;
+      });
+
+    // If machineFor filter was applied after enrichment, we need to recalculate total
+    // by counting all records that match the query and have the correct machineFor
+    let finalTotal = total;
+    if (filters.machineFor) {
+      // Count how many records were filtered out on this page
+      const filteredOutCount = rows.length - rowsWithMachineInfo.length;
+      // This is an approximation - for exact count, we'd need to fetch all records
+      // But since we're filtering by device series in the query, most should match
+      // If we filtered out records, adjust total proportionally
+      if (filteredOutCount > 0 && rows.length > 0) {
+        // Estimate: if X% of this page was filtered, assume same % of total
+        const filterRatio = rowsWithMachineInfo.length / rows.length;
+        finalTotal = Math.ceil(total * filterRatio);
       }
-
-      // machineType is already included from device lookup above
-      // It will be "arrival" or "departure" as set in the device
-
-      return recordObj;
-    });
+    }
 
     return {
-      total,
+      total: finalTotal,
       rows: rowsWithMachineInfo,
     };
   }
@@ -461,6 +704,7 @@ export class AttendanceService {
     enrollId?: number;
     clientName?: string;
     machineType?: string;
+    machineFor?: string;
     checkIn?: number; // 0 = arrival, 1 = departure
     series?: string;
     startDate?: string;
@@ -471,12 +715,18 @@ export class AttendanceService {
     const skip = (page - 1) * limit;
     const query: any = {};
 
-    // Filter by shelter
-    if (filters.shelterId) {
-      // Get all devices belonging to this shelter
-      const deviceQuery: any = { shelterId: filters.shelterId };
+    // Filter by shelter and/or machineType
+    if (filters.shelterId || filters.machineType) {
+      // Get all devices matching the filters
+      const deviceQuery: any = {};
+      if (filters.shelterId) {
+        deviceQuery.shelterId = filters.shelterId;
+      }
       if (filters.machineType) {
         deviceQuery.machineType = filters.machineType;
+      }
+      if (filters.machineFor) {
+        deviceQuery.machineFor = filters.machineFor;
       }
 
       const devices = await this.deviceModel.find(deviceQuery).exec();
@@ -487,13 +737,33 @@ export class AttendanceService {
       const deviceSeriesTrimmed = deviceSeries.map(s => s.trim());
       const allSeries = [...new Set([...deviceSeries, ...deviceSeriesTrimmed])];
 
-      if (allSeries.length > 0) {
-        query.$or = [
-          { shelterId: filters.shelterId },
-          { series: { $in: allSeries } },
-        ];
-      } else {
-        query.shelterId = filters.shelterId;
+      if (filters.shelterId) {
+        // If machineFor or machineType filter is provided, only filter by series (strict filtering)
+        // Otherwise, allow both shelterId and series matches
+        if (filters.machineFor || filters.machineType) {
+          // Strict filtering: only show attendance from devices matching the filters
+          if (allSeries.length > 0) {
+            query.series = { $in: allSeries };
+          } else {
+            query.series = { $in: [] }; // Empty array = no results
+          }
+        } else {
+          // Normal filtering: show attendance by shelterId OR series
+          if (allSeries.length > 0) {
+            query.$or = [
+              { shelterId: filters.shelterId },
+              { series: { $in: allSeries } },
+            ];
+          } else {
+            query.shelterId = filters.shelterId;
+          }
+        }
+      } else if ((filters.machineType || filters.machineFor) && allSeries.length > 0) {
+        // If only machineType or machineFor is provided (admin case), filter by series
+        query.series = { $in: allSeries };
+      } else if ((filters.machineType || filters.machineFor) && allSeries.length === 0) {
+        // No devices match the machineType/machineFor filter, return empty result
+        query._id = { $in: [] }; // This will return no results
       }
     }
 
@@ -520,8 +790,12 @@ export class AttendanceService {
 
     // Filter by date range
     if (filters.startDate && filters.endDate) {
-      const startDateStr = filters.startDate.length === 10 ? `${filters.startDate} 00:00:00` : filters.startDate;
-      const endDateStr = filters.endDate.length === 10 ? `${filters.endDate} 23:59:59` : filters.endDate;
+      // Normalize dates to YYYY-MM-DD format (handles MM/DD/YYYY, DD/MM/YYYY, etc.)
+      const normalizedStartDate = this.normalizeDate(filters.startDate);
+      const normalizedEndDate = this.normalizeDate(filters.endDate);
+
+      const startDateStr = normalizedStartDate.length === 10 ? `${normalizedStartDate} 00:00:00` : normalizedStartDate;
+      const endDateStr = normalizedEndDate.length === 10 ? `${normalizedEndDate} 23:59:59` : normalizedEndDate;
 
       const dateFilter = {
         arriveTimeStr: {
@@ -561,8 +835,13 @@ export class AttendanceService {
 
     // Get machine information for all records
     const seriesList = [...new Set(rows.map(r => r.series).filter((s): s is string => !!s && s.trim() !== ''))];
+    const deviceQuery: any = { series: { $in: seriesList } };
+    // If machineType filter is provided, also filter devices by machineType for enrichment
+    if (filters.machineType) {
+      deviceQuery.machineType = filters.machineType;
+    }
     const devices = seriesList.length > 0
-      ? await this.deviceModel.find({ series: { $in: seriesList } }).exec()
+      ? await this.deviceModel.find(deviceQuery).exec()
       : [];
 
     const seriesToDeviceMap = new Map<string, any>();
@@ -611,37 +890,65 @@ export class AttendanceService {
     });
 
     // Add machine information and bed assignment to each record
-    const rowsWithMachineInfo = rows.map(record => {
-      const recordObj: any = record.toObject();
-      // Remove any machineType from attendance record - we only use device machineType
-      delete recordObj.machineType;
+    // Also filter by machineType if provided (to ensure device's machineType matches)
+    const rowsWithMachineInfo = rows
+      .map(record => {
+        const recordObj: any = record.toObject();
+        // Remove any machineType from attendance record - we only use device machineType
+        delete recordObj.machineType;
 
-      if (record.series) {
-        const series = record.series.trim();
-        const deviceInfo = seriesToDeviceMap.get(series) || seriesToDeviceMap.get(record.series);
-        if (deviceInfo) {
-          recordObj.machineName = deviceInfo.machineName;
-          // Always use device machineType (arrival/departure) - ignore any machineType stored in attendance record
-          recordObj.machineType = deviceInfo.machineType;
-          recordObj.machineFor = deviceInfo.machineFor;
-          recordObj.machineLocation = deviceInfo.location;
+        if (record.series) {
+          const series = record.series.trim();
+          const deviceInfo = seriesToDeviceMap.get(series) || seriesToDeviceMap.get(record.series);
+          if (deviceInfo) {
+            recordObj.machineName = deviceInfo.machineName;
+            // Always use device machineType (arrival/departure) - ignore any machineType stored in attendance record
+            recordObj.machineType = deviceInfo.machineType;
+            recordObj.machineFor = deviceInfo.machineFor;
+            recordObj.machineLocation = deviceInfo.location;
+          }
         }
-      }
 
-      // Add bed assignment information if enrollId exists and bed is assigned
-      if (record.enrollId) {
-        const bedInfo = enrollIdToBedMap.get(record.enrollId);
-        if (bedInfo) {
-          recordObj.assignedRoomNumber = bedInfo.roomNumber;
-          recordObj.assignedBedNumber = bedInfo.bedNumber;
+        // Add bed assignment information if enrollId exists and bed is assigned
+        if (record.enrollId) {
+          const bedInfo = enrollIdToBedMap.get(record.enrollId);
+          if (bedInfo) {
+            recordObj.assignedRoomNumber = bedInfo.roomNumber;
+            recordObj.assignedBedNumber = bedInfo.bedNumber;
+          }
         }
-      }
 
-      return recordObj;
-    });
+        return recordObj;
+      })
+      .filter(record => {
+        // If machineType filter is provided, only include records where device's machineType matches
+        if (filters.machineType) {
+          // If record has no device info or machineType doesn't match, exclude it
+          if (!record.machineType || record.machineType.toLowerCase() !== filters.machineType.toLowerCase()) {
+            return false;
+          }
+        }
+        return true;
+      });
+
+    // If machineType filter was applied after enrichment, we need to recalculate total
+    // by counting all records that match the query and have the correct machineType
+    let finalTotal = total;
+    if (filters.machineType) {
+      // Count how many records were filtered out on this page
+      const filteredOutCount = rows.length - rowsWithMachineInfo.length;
+      // This is an approximation - for exact count, we'd need to fetch all records
+      // But since we're filtering by device series in the query, most should match
+      // If we filtered out records, adjust total proportionally
+      if (filteredOutCount > 0 && rows.length > 0) {
+        // Estimate: if X% of this page was filtered, assume same % of total
+        const filterRatio = rowsWithMachineInfo.length / rows.length;
+        finalTotal = Math.ceil(total * filterRatio);
+      }
+    }
 
     return {
-      total,
+      total: finalTotal,
       page,
       limit,
       rows: rowsWithMachineInfo,

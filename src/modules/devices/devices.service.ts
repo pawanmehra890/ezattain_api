@@ -1,11 +1,12 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
 import { Device, DeviceDocument } from './entities/device.entity';
 import { AddDeviceDto } from './dto/add-device.dto';
+import { UpdateDeviceDto } from './dto/update-device.dto';
 
 @Injectable()
 export class DevicesService {
@@ -160,6 +161,72 @@ export class DevicesService {
       this.logger.error(`Error checking device status: ${error.message}`, error.stack);
       throw error;
     }
+  }
+
+  // Update device (Admin only) - Updates only local database
+  async updateDevice(series: string, updateDeviceDto: UpdateDeviceDto) {
+    // Find device by series
+    const device = await this.deviceModel.findOne({ series }).exec();
+    
+    if (!device) {
+      throw new BadRequestException(`Device with series ${series} not found`);
+    }
+
+    // If series is being updated, check if new series already exists
+    if (updateDeviceDto.series && updateDeviceDto.series !== series) {
+      const newSeries = updateDeviceDto.series.trim();
+      const existingDevice = await this.deviceModel.findOne({ 
+        series: newSeries,
+        shelterId: device.shelterId 
+      }).exec();
+      
+      if (existingDevice && existingDevice._id.toString() !== device._id.toString()) {
+        throw new BadRequestException(`Device with series ${newSeries} already exists in this shelter`);
+      }
+    }
+
+    // Prepare update data (only include fields that are provided)
+    const updateData: any = {};
+    
+    if (updateDeviceDto.series !== undefined) {
+      updateData.series = updateDeviceDto.series.trim();
+    }
+    if (updateDeviceDto.name !== undefined) updateData.name = updateDeviceDto.name;
+    if (updateDeviceDto.type !== undefined) updateData.type = updateDeviceDto.type;
+    if (updateDeviceDto.departmentIds !== undefined) updateData.departmentIds = updateDeviceDto.departmentIds;
+    if (updateDeviceDto.staffIds !== undefined) updateData.staffIds = updateDeviceDto.staffIds;
+    if (updateDeviceDto.spstaffIds !== undefined) updateData.spstaffIds = updateDeviceDto.spstaffIds;
+    if (updateDeviceDto.modelname !== undefined) updateData.modelname = updateDeviceDto.modelname;
+    if (updateDeviceDto.ip !== undefined) updateData.ip = updateDeviceDto.ip;
+    if (updateDeviceDto.remark !== undefined) updateData.remark = updateDeviceDto.remark;
+    if (updateDeviceDto.location !== undefined) updateData.location = updateDeviceDto.location;
+    if (updateDeviceDto.machineType !== undefined) updateData.machineType = updateDeviceDto.machineType;
+    if (updateDeviceDto.machineFor !== undefined) updateData.machineFor = updateDeviceDto.machineFor;
+    if (updateDeviceDto.shelterId !== undefined) {
+      // Convert string to ObjectId if provided
+      updateData.shelterId = new Types.ObjectId(updateDeviceDto.shelterId);
+    }
+
+    // Update device
+    const updated = await this.deviceModel.findByIdAndUpdate(
+      device._id,
+      updateData,
+      { new: true, runValidators: true }
+    ).exec();
+
+    if (!updated) {
+      throw new BadRequestException(`Failed to update device with series ${series}`);
+    }
+
+    this.logger.log(`Device updated by admin: ${series} -> ${updated.series} (${updated.name})`);
+
+    return {
+      message: 'Device updated successfully',
+      device: updated,
+      seriesUpdated: updateDeviceDto.series && updateDeviceDto.series !== series,
+      oldSeries: series,
+      newSeries: updated.series,
+    };
   }
 }
 

@@ -77,6 +77,11 @@ export class ClientsService {
     return client.save();
   }
 
+  // Get all clients (no filtering)
+  async findAll() {
+    return this.clientModel.find().sort({ fullName: 1 }).exec();
+  }
+
   // Get all clients for a shelter
   async findAllByShelter(shelterId: string) {
     return this.clientModel.find({ shelterId }).sort({ fullName: 1 }).exec();

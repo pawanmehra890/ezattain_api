@@ -53,19 +53,39 @@ export class AttendanceController {
   //       -> Attendance comes with series -> system checks if series belongs to shelter's devices
   //       -> When shelter queries, only sees attendance from their machines (by series match)
   //       -> If machineType provided, only shows attendance from machines of that type
+  // Supports all filters: enrollId, clientName, machineType, checkIn, series, startdate, enddate, machineFor, bedNumber
   async findAll(
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('startdate') startDate?: string,
     @Query('enddate') endDate?: string,
     @Query('machinetype') machineType?: string,
+    @Query('machinefor') machineFor?: string,
+    @Query('enrollId') enrollId?: string,
+    @Query('clientName') clientName?: string,
+    @Query('checkIn') checkIn?: string, // "true" for arrival (inout=0), "false" for departure (inout=1)
+    @Query('series') series?: string,
+    @Query('bedNumber') bedNumber?: string,
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 10;
     // Get shelterId from token - only attendance from this shelter's machines will be shown
     const shelterId = req?.user?.shelterId;
-    return this.attendanceService.findAll(pageNum, limitNum, shelterId, startDate, endDate, machineType);
+    return this.attendanceService.findAll({
+      page: pageNum,
+      limit: limitNum,
+      shelterId,
+      startDate,
+      endDate,
+      machineType,
+      machineFor,
+      enrollId: enrollId ? parseInt(enrollId, 10) : undefined,
+      clientName,
+      checkIn: checkIn === 'true' ? 0 : checkIn === 'false' ? 1 : undefined, // 0 = arrival, 1 = departure
+      series,
+      bedNumber,
+    });
   }
 
   @Get('staff/:staffId')
@@ -118,6 +138,42 @@ export class AttendanceController {
   async checkSeries(@Param('series') series: string, @Request() req?: any) {
     const shelterId = req?.user?.shelterId;
     return this.attendanceService.checkDeviceSeriesMapping(series, shelterId);
+  }
+
+  @Get('manual')
+  @HttpCode(HttpStatus.OK)
+  // Get only manual attendance records (from check-in/check-out API)
+  async getManualAttendance(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('startdate') startDate?: string,
+    @Query('enddate') endDate?: string,
+    @Query('enrollId') enrollId?: string,
+    @Query('clientName') clientName?: string,
+    @Query('bedNumber') bedNumber?: string,
+    @Query('machinetype') machineType?: string,
+    @Query('machinefor') machineFor?: string,
+    @Query('checkIn') checkIn?: string, // "true" for arrival (inout=0), "false" for departure (inout=1)
+    @Request() req?: any,
+  ) {
+    const pageNum = page ? parseInt(page, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 50;
+    const shelterId = req?.user?.shelterId;
+
+    return this.attendanceService.findAll({
+      page: pageNum,
+      limit: limitNum,
+      shelterId,
+      startDate,
+      endDate,
+      enrollId: enrollId ? parseInt(enrollId, 10) : undefined,
+      clientName,
+      bedNumber,
+      machineType,
+      machineFor,
+      checkIn: checkIn === 'true' ? 0 : checkIn === 'false' ? 1 : undefined, // 0 = arrival, 1 = departure
+      source: 'manual', // Filter only manual records
+    });
   }
 
   @Get('report')

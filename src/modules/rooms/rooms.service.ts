@@ -828,6 +828,60 @@ export class RoomsService {
     };
   }
 
+  // API 9: Get all bedrooms (beds) with room information
+  async getAllBedrooms(shelterId?: string) {
+    const query: any = {};
+    if (shelterId) {
+      query.shelterId = shelterId; // Filter by shelter if provided
+    }
+    const rooms = await this.roomModel.find(query).exec();
+
+    const allBedrooms: Array<{
+      bedId: string; // Combination of roomId and bedNumber for unique identification
+      roomId: string;
+      roomNumber: string;
+      floor: number;
+      bedNumber: string;
+      isActive: boolean;
+      assignedUserId: number | null;
+      status: 'occupied' | 'available' | 'inactive';
+    }> = [];
+
+    for (const room of rooms) {
+      for (const bed of room.beds) {
+        allBedrooms.push({
+          bedId: `${room._id.toString()}_${bed.bedNumber}`, // Unique identifier
+          roomId: room._id.toString(),
+          roomNumber: room.roomNumber,
+          floor: room.floor,
+          bedNumber: bed.bedNumber,
+          isActive: bed.isActive,
+          assignedUserId: bed.assignedUserId || null,
+          status: !bed.isActive ? 'inactive' : bed.assignedUserId ? 'occupied' : 'available',
+        });
+      }
+    }
+
+    // Sort by room number, then floor, then bed number
+    allBedrooms.sort((a, b) => {
+      if (a.roomNumber !== b.roomNumber) {
+        return a.roomNumber.localeCompare(b.roomNumber);
+      }
+      if (a.floor !== b.floor) {
+        return a.floor - b.floor;
+      }
+      return a.bedNumber.localeCompare(b.bedNumber);
+    });
+
+    return {
+      total: allBedrooms.length,
+      occupied: allBedrooms.filter(b => b.status === 'occupied').length,
+      available: allBedrooms.filter(b => b.status === 'available').length,
+      inactive: allBedrooms.filter(b => b.status === 'inactive').length,
+      bedrooms: allBedrooms,
+    };
+  }
+
   // Helper method to format room with user details
   private async formatRoomWithUserDetails(room: RoomDocument) {
     const bedsWithUserDetails = await Promise.all(

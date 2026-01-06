@@ -80,6 +80,17 @@ export class Attendance {
   // Multi-tenant: Connect attendance to shelter via device series
   @Prop({ type: Types.ObjectId, ref: 'Shelter', required: false })
   shelterId?: Types.ObjectId;
+
+  // Source of attendance: 'manual' (from check-in API) or 'automatic' (from machine)
+  @Prop({ enum: ['manual', 'automatic'], default: 'automatic' })
+  source?: string;
+
+  // For manual attendance: room and bed information
+  @Prop()
+  roomNumber?: string;
+
+  @Prop()
+  bedNumber?: string;
 }
 
 export const AttendanceSchema = SchemaFactory.createForClass(Attendance);

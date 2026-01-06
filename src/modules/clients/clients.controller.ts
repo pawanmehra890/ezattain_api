@@ -50,26 +50,30 @@ export class ClientsController {
   @Get()
   @HttpCode(HttpStatus.OK)
   async findAll(@Request() req: any) {
-    const userRole = req.user?.role;
-    const shelterId = req.user?.shelterId;
-    const employeeId = req.user?.employeeId; // Use employeeId, not userId
+    // FILTERS COMMENTED OUT - Returns all clients without filtering
+    // const userRole = req.user?.role;
+    // const shelterId = req.user?.shelterId;
+    // const employeeId = req.user?.employeeId; // Use employeeId, not userId
 
-    if (!shelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
-    }
+    // if (!shelterId) {
+    //   throw new BadRequestException('Shelter ID not found in token');
+    // }
 
-    if (userRole === 'staff') {
-      // Employee: see only their own clients
-      if (!employeeId) {
-        throw new BadRequestException('Employee ID not found in token');
-      }
-      return this.clientsService.findByEmployee(employeeId, shelterId);
-    } else if (userRole === 'shelter') {
-      // Shelter: see all clients from their employees
-      return this.clientsService.findAllByShelter(shelterId);
-    } else {
-      throw new ForbiddenException('Only shelter and staff users can view clients');
-    }
+    // if (userRole === 'staff') {
+    //   // Employee: see only their own clients
+    //   if (!employeeId) {
+    //     throw new BadRequestException('Employee ID not found in token');
+    //   }
+    //   return this.clientsService.findByEmployee(employeeId, shelterId);
+    // } else if (userRole === 'shelter') {
+    //   // Shelter: see all clients from their employees
+    //   return this.clientsService.findAllByShelter(shelterId);
+    // } else {
+    //   throw new ForbiddenException('Only shelter and staff users can view clients');
+    // }
+
+    // Return all clients without any filtering
+    return this.clientsService.findAll();
   }
 
   @Get(':id')

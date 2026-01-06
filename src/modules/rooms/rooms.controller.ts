@@ -176,5 +176,13 @@ export class RoomsController {
         const shelterId = req.user?.shelterId;
         return this.roomsService.getCompleteRoomBedUserData(shelterId);
     }
+
+    // API 9: Get all bedrooms (beds) with room information
+    @Get('beds')
+    @HttpCode(HttpStatus.OK)
+    async getAllBedrooms(@Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.getAllBedrooms(shelterId);
+    }
 }
 

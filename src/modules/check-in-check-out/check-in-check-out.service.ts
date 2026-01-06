@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { CheckInCheckOut, CheckInCheckOutDocument } from './entities/check-in-check-out.entity';
+import { Attendance, AttendanceDocument } from '../attendance/entities/attendance.entity';
 import { CheckInDto } from './dto/check-in.dto';
 import { CheckOutDto } from './dto/check-out.dto';
 import { Room, RoomDocument } from '../rooms/entities/room.entity';
@@ -11,9 +12,10 @@ import { StaffUser, StaffUserDocument } from '../users/entities/user.entity';
 export class CheckInCheckOutService {
   constructor(
     @InjectModel(CheckInCheckOut.name) private checkInCheckOutModel: Model<CheckInCheckOutDocument>,
+    @InjectModel(Attendance.name) private attendanceModel: Model<AttendanceDocument>,
     @InjectModel(Room.name) private roomModel: Model<RoomDocument>,
     @InjectModel(StaffUser.name) private userModel: Model<StaffUserDocument>,
-  ) {}
+  ) { }
 
   // Get all beds by room number - ONLY OCCUPIED BEDS
   async getBedsByRoomNumber(roomNumber: string) {
@@ -122,31 +124,71 @@ export class CheckInCheckOutService {
       await room.save();
     }
 
+    // Get shelterId from room (required field)
+    if (!room.shelterId) {
+      throw new BadRequestException({
+        message: `Room ${checkInDto.roomNumber} is not associated with a shelter. Cannot proceed with check-in.`,
+      });
+    }
+
     // Record check-in
-    const checkInRecord = new this.checkInCheckOutModel({
-      roomNumber: checkInDto.roomNumber,
-      roomId: room._id.toString(),
-      bedNumber: checkInDto.bedNumber,
+    // Ensure userName is set (required field)
+    if (!user.name) {
+      throw new BadRequestException({
+        message: `User with enrollId ${checkInDto.enrollId} does not have a name. Cannot proceed with check-in.`,
+      });
+    }
+
+    // Use provided date/time or current date/time
+    const attendanceTime = checkInDto.attendanceTime
+      ? new Date(checkInDto.attendanceTime)
+      : new Date();
+
+    // Format date/time for arriveTimeStr (YYYY-MM-DD HH:mm:ss)
+    const year = attendanceTime.getFullYear();
+    const month = String(attendanceTime.getMonth() + 1).padStart(2, '0');
+    const day = String(attendanceTime.getDate()).padStart(2, '0');
+    const hours = String(attendanceTime.getHours()).padStart(2, '0');
+    const minutes = String(attendanceTime.getMinutes()).padStart(2, '0');
+    const seconds = String(attendanceTime.getSeconds()).padStart(2, '0');
+    const arriveTimeStr = `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
+
+    // Generate unique ID for manual attendance (use timestamp + enrollId)
+    const uniqueId = Date.now() * 1000 + checkInDto.enrollId;
+
+    // Save to attendance table with source='manual' and action='arrive' (inout=0)
+    const attendanceRecord = new this.attendanceModel({
+      id: uniqueId,
+      staffId: checkInDto.enrollId, // Use enrollId as staffId
+      staffNumber: user.staffNumber || checkInDto.enrollId.toString(),
       enrollId: checkInDto.enrollId,
-      staffNumber: user.staffNumber,
-      userName: user.name,
-      departmentId: user.departmentId,
-      email: user.email,
-      phone: user.phone,
-      action: 'check-in',
-      attendanceTime: new Date(),
+      staffName: user.name,
+      type: 0,
+      arriveTime: attendanceTime.toISOString(),
+      arriveTimeStr: arriveTimeStr,
+      inout: 0, // 0 = arrive/arrival
+      mode: 1,
+      event: 0,
+      source: 'manual', // Mark as manual entry
+      roomNumber: checkInDto.roomNumber,
+      bedNumber: checkInDto.bedNumber,
+      deptId: user.departmentId,
+      deptName: user.departmentId ? `Department ${user.departmentId}` : undefined,
+      customerId: user.customerId,
+      shelterId: room.shelterId,
     });
-    await checkInRecord.save();
+    await attendanceRecord.save();
 
     return {
-      message: 'Check-in successful',
-      checkInRecord: {
-        id: checkInRecord._id,
-        roomNumber: checkInRecord.roomNumber,
-        bedNumber: checkInRecord.bedNumber,
-        userName: checkInRecord.userName,
-        action: checkInRecord.action,
-        attendanceTime: checkInRecord.attendanceTime,
+      message: 'Arrival recorded successfully',
+      attendanceRecord: {
+        id: attendanceRecord.id,
+        roomNumber: attendanceRecord.roomNumber,
+        bedNumber: attendanceRecord.bedNumber,
+        staffName: attendanceRecord.staffName,
+        source: attendanceRecord.source,
+        arriveTimeStr: attendanceRecord.arriveTimeStr,
+        inout: attendanceRecord.inout, // 0 = arrive
       },
       bed: {
         bedNumber: bed.bedNumber,
@@ -198,31 +240,71 @@ export class CheckInCheckOutService {
     bed.assignedUserId = undefined;
     await room.save();
 
+    // Get shelterId from room (required field)
+    if (!room.shelterId) {
+      throw new BadRequestException({
+        message: `Room ${checkOutDto.roomNumber} is not associated with a shelter. Cannot proceed with check-out.`,
+      });
+    }
+
     // Record check-out
-    const checkOutRecord = new this.checkInCheckOutModel({
-      roomNumber: checkOutDto.roomNumber,
-      roomId: room._id.toString(),
-      bedNumber: checkOutDto.bedNumber,
+    // Ensure userName is set (required field)
+    if (!user.name) {
+      throw new BadRequestException({
+        message: `User with enrollId ${checkOutDto.enrollId} does not have a name. Cannot proceed with check-out.`,
+      });
+    }
+
+    // Use provided date/time or current date/time
+    const attendanceTime = checkOutDto.attendanceTime
+      ? new Date(checkOutDto.attendanceTime)
+      : new Date();
+
+    // Format date/time for arriveTimeStr (YYYY-MM-DD HH:mm:ss)
+    const year = attendanceTime.getFullYear();
+    const month = String(attendanceTime.getMonth() + 1).padStart(2, '0');
+    const day = String(attendanceTime.getDate()).padStart(2, '0');
+    const hours = String(attendanceTime.getHours()).padStart(2, '0');
+    const minutes = String(attendanceTime.getMinutes()).padStart(2, '0');
+    const seconds = String(attendanceTime.getSeconds()).padStart(2, '0');
+    const arriveTimeStr = `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
+
+    // Generate unique ID for manual attendance (use timestamp + enrollId)
+    const uniqueId = Date.now() * 1000 + checkOutDto.enrollId;
+
+    // Save to attendance table with source='manual' and action='departure' (inout=1)
+    const attendanceRecord = new this.attendanceModel({
+      id: uniqueId,
+      staffId: checkOutDto.enrollId, // Use enrollId as staffId
+      staffNumber: user.staffNumber || checkOutDto.enrollId.toString(),
       enrollId: checkOutDto.enrollId,
-      staffNumber: user.staffNumber,
-      userName: user.name,
-      departmentId: user.departmentId,
-      email: user.email,
-      phone: user.phone,
-      action: 'check-out',
-      attendanceTime: new Date(),
+      staffName: user.name,
+      type: 0,
+      arriveTime: attendanceTime.toISOString(),
+      arriveTimeStr: arriveTimeStr,
+      inout: 1, // 1 = departure/check-out
+      mode: 1,
+      event: 0,
+      source: 'manual', // Mark as manual entry
+      roomNumber: checkOutDto.roomNumber,
+      bedNumber: checkOutDto.bedNumber,
+      deptId: user.departmentId,
+      deptName: user.departmentId ? `Department ${user.departmentId}` : undefined,
+      customerId: user.customerId,
+      shelterId: room.shelterId,
     });
-    await checkOutRecord.save();
+    await attendanceRecord.save();
 
     return {
-      message: 'Check-out successful',
-      checkOutRecord: {
-        id: checkOutRecord._id,
-        roomNumber: checkOutRecord.roomNumber,
-        bedNumber: checkOutRecord.bedNumber,
-        userName: checkOutRecord.userName,
-        action: checkOutRecord.action,
-        attendanceTime: checkOutRecord.attendanceTime,
+      message: 'Departure recorded successfully',
+      attendanceRecord: {
+        id: attendanceRecord.id,
+        roomNumber: attendanceRecord.roomNumber,
+        bedNumber: attendanceRecord.bedNumber,
+        staffName: attendanceRecord.staffName,
+        source: attendanceRecord.source,
+        arriveTimeStr: attendanceRecord.arriveTimeStr,
+        inout: attendanceRecord.inout, // 1 = departure
       },
       bed: {
         bedNumber: bed.bedNumber,

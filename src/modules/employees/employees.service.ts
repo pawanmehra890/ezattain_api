@@ -5,6 +5,7 @@ import * as bcrypt from 'bcrypt';
 import * as XLSX from 'xlsx';
 import { Employee, EmployeeDocument } from './entities/employee.entity';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
+import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
 import { AuthUser, AuthUserDocument } from '../auth/entities/auth-user.entity';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
@@ -312,6 +313,110 @@ export class EmployeesService {
       this.logger.error(`Error processing bulk upload: ${error.message}`, error.stack);
       throw new BadRequestException(`Failed to process Excel file: ${error.message}`);
     }
+  }
+
+  async update(id: string, updateEmployeeDto: UpdateEmployeeDto, shelterId?: string) {
+    // Find employee
+    const query: any = { _id: id };
+    if (shelterId) {
+      query.shelterId = shelterId; // Filter by shelter if provided
+    }
+
+    const employee = await this.employeeModel.findOne(query).exec();
+    if (!employee) {
+      throw new NotFoundException(`Employee with ID ${id} not found${shelterId ? ' in this shelter' : ''}`);
+    }
+
+    // Check if email is being updated and if it already exists
+    if (updateEmployeeDto.email && updateEmployeeDto.email !== employee.email) {
+      const existingEmployeeByEmail = await this.employeeModel.findOne({
+        email: updateEmployeeDto.email,
+        _id: { $ne: id },
+        ...(shelterId ? { shelterId } : {}),
+      });
+      if (existingEmployeeByEmail) {
+        throw new ConflictException(`Employee with email ${updateEmployeeDto.email} already exists${shelterId ? ' in this shelter' : ''}`);
+      }
+
+      // Also check auth users (email must be globally unique)
+      const existingAuthUser = await this.authUserModel.findOne({ 
+        email: updateEmployeeDto.email,
+        _id: { $ne: employee._id }, // Exclude current employee's auth user if we can find it
+      });
+      if (existingAuthUser) {
+        throw new ConflictException(`User with email ${updateEmployeeDto.email} already exists`);
+      }
+    }
+
+    // Check if phone is being updated and if it already exists
+    if (updateEmployeeDto.phone && updateEmployeeDto.phone !== employee.phone) {
+      const existingEmployeeByPhone = await this.employeeModel.findOne({
+        phone: updateEmployeeDto.phone,
+        _id: { $ne: id },
+        ...(shelterId ? { shelterId } : {}),
+      });
+      if (existingEmployeeByPhone) {
+        throw new ConflictException(`Employee with phone ${updateEmployeeDto.phone} already exists${shelterId ? ' in this shelter' : ''}`);
+      }
+    }
+
+    // Prepare update data
+    const updateData: any = {};
+    if (updateEmployeeDto.fullName !== undefined) updateData.fullName = updateEmployeeDto.fullName;
+    if (updateEmployeeDto.email !== undefined) updateData.email = updateEmployeeDto.email;
+    if (updateEmployeeDto.phone !== undefined) updateData.phone = updateEmployeeDto.phone;
+    if (updateEmployeeDto.department !== undefined) updateData.department = updateEmployeeDto.department;
+    if (updateEmployeeDto.sex !== undefined) updateData.sex = updateEmployeeDto.sex;
+    if (updateEmployeeDto.status !== undefined) updateData.status = updateEmployeeDto.status;
+    if (updateEmployeeDto.isActive !== undefined) updateData.isActive = updateEmployeeDto.isActive;
+
+    // Handle password update (also update auth user)
+    if (updateEmployeeDto.password) {
+      const hashedPassword = await bcrypt.hash(updateEmployeeDto.password, 10);
+      updateData.password = hashedPassword;
+
+      // Update auth user password
+      const authUser = await this.authUserModel.findOne({ email: employee.email }).exec();
+      if (authUser) {
+        authUser.password = hashedPassword;
+        await authUser.save();
+        this.logger.log(`Auth user password updated for employee: ${employee.email}`);
+      }
+    }
+
+    // Update employee
+    const updated = await this.employeeModel.findByIdAndUpdate(
+      id,
+      updateData,
+      { new: true, runValidators: true }
+    ).exec();
+
+    if (!updated) {
+      throw new NotFoundException(`Failed to update employee with ID ${id}`);
+    }
+
+    // Update auth user email if it was changed
+    if (updateEmployeeDto.email && updateEmployeeDto.email !== employee.email) {
+      const authUser = await this.authUserModel.findOne({ email: employee.email }).exec();
+      if (authUser) {
+        authUser.email = updateEmployeeDto.email;
+        await authUser.save();
+        this.logger.log(`Auth user email updated from ${employee.email} to ${updateEmployeeDto.email}`);
+      }
+    }
+
+    // Populate shelter info
+    await updated.populate('shelterId', 'name code');
+
+    // Return employee without password
+    const { password, ...employeeWithoutPassword } = updated.toObject();
+
+    this.logger.log(`Employee updated: ${updated.fullName} (${updated.email})`);
+
+    return {
+      message: 'Employee updated successfully',
+      employee: employeeWithoutPassword,
+    };
   }
 }
 

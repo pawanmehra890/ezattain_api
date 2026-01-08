@@ -4,6 +4,7 @@ import {
   Get,
   Body,
   Param,
+  Query,
   Request,
   HttpCode,
   HttpStatus,
@@ -38,29 +39,32 @@ export class UsersController {
   }
 
   @Get()
-  async findAll(@Request() req: any) {
+  async findAll(
+    @Request() req: any,
+    @Query('shelterId') shelterIdParam?: string,
+  ) {
     const userRole = req.user?.role;
-    const shelterId = req.user?.shelterId;
+    const tokenShelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
 
     if (userRole === 'admin') {
-      // Admin can see all users
-      return this.usersService.findAll();
+      // Admin can see all users, optionally filtered by shelterId
+      return this.usersService.findAll(shelterIdParam);
     }
 
-    if (!shelterId) {
+    if (!tokenShelterId) {
       throw new BadRequestException('Shelter ID not found in token');
     }
 
     if (userRole === 'staff') {
-      // Employee: see only users they created
+      // Employee: see only users they created (shelterId from token, ignore query param)
       if (!employeeId) {
         throw new BadRequestException('Employee ID not found in token');
       }
-      return this.usersService.findByEmployee(employeeId, shelterId);
+      return this.usersService.findByEmployee(employeeId, tokenShelterId);
     } else if (userRole === 'shelter') {
-      // Shelter: see all users in their shelter
-      return this.usersService.findByShelter(shelterId);
+      // Shelter: see all users in their shelter (shelterId from token, ignore query param)
+      return this.usersService.findByShelter(tokenShelterId);
     }
 
     throw new BadRequestException('Invalid user role');

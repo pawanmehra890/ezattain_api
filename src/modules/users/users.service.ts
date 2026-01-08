@@ -11,6 +11,7 @@ import { BulkCreateUserDto } from './dto/bulk-create-user.dto';
 import { AddUserDto } from './dto/add-user.dto';
 import { RemoveUserDto } from './dto/remove-user.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
+import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 
 @Injectable()
 export class UsersService {
@@ -18,6 +19,7 @@ export class UsersService {
 
   constructor(
     @InjectModel(StaffUser.name) private userModel: Model<StaffUserDocument>,
+    @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
   ) { }
@@ -71,42 +73,55 @@ export class UsersService {
     };
   }
 
-  // Get all users (admin only)
-  async findAll() {
-    return this.userModel.find().sort({ name: 1 }).exec();
+  // Get all users (admin only) - optionally filtered by shelterId
+  async findAll(shelterId?: string) {
+    const query: any = {};
+    if (shelterId) {
+      query.shelterId = shelterId;
+    }
+    const users = await this.userModel.find(query).sort({ name: 1 }).lean().exec();
+    return this.enrichWithShelterName(users);
   }
 
   // Get users by shelter
   async findByShelter(shelterId: string) {
-    return this.userModel.find({ shelterId }).sort({ name: 1 }).exec();
+    const users = await this.userModel.find({ shelterId }).sort({ name: 1 }).lean().exec();
+    return this.enrichWithShelterName(users);
   }
 
   // Get users created by an employee
   async findByEmployee(employeeId: string, shelterId: string) {
-    return this.userModel.find({
+    const users = await this.userModel.find({
       createdByEmployeeId: employeeId,
       shelterId: shelterId
-    }).sort({ name: 1 }).exec();
+    }).sort({ name: 1 }).lean().exec();
+    return this.enrichWithShelterName(users);
   }
 
   // Get user by ID
   async findById(id: number) {
-    return this.userModel.findOne({ id }).exec();
+    const user = await this.userModel.findOne({ id }).lean().exec();
+    if (!user) return null;
+    const [enriched] = await this.enrichWithShelterName([user]);
+    return enriched;
   }
 
   // Get users by customer ID
   async findByCustomerId(customerId: number) {
-    return this.userModel.find({ customerId }).sort({ name: 1 }).exec();
+    const users = await this.userModel.find({ customerId }).sort({ name: 1 }).lean().exec();
+    return this.enrichWithShelterName(users);
   }
 
   // Get users by department ID
   async findByDepartmentId(departmentId: number) {
-    return this.userModel.find({ departmentId }).sort({ name: 1 }).exec();
+    const users = await this.userModel.find({ departmentId }).sort({ name: 1 }).lean().exec();
+    return this.enrichWithShelterName(users);
   }
 
   // Get users by staff number
   async findByStaffNumber(staffNumber: string) {
-    return this.userModel.find({ staffNumber }).sort({ name: 1 }).exec();
+    const users = await this.userModel.find({ staffNumber }).sort({ name: 1 }).lean().exec();
+    return this.enrichWithShelterName(users);
   }
 
   // Add user to external API and local database
@@ -416,6 +431,41 @@ export class UsersService {
       }
     }
     return undefined;
+  }
+
+  // Helper: Enrich user objects with shelterName
+  private async enrichWithShelterName(users: Array<any>): Promise<Array<any>> {
+    if (!users || users.length === 0) return [];
+
+    // Collect unique shelterIds
+    const shelterIds = [...new Set(users.map(u => u.shelterId).filter((id): id is string => !!id))];
+
+    if (shelterIds.length === 0) {
+      // No shelterIds, just return users with shelterName null
+      return users.map(u => ({
+        ...u,
+        shelterName: null,
+      }));
+    }
+
+    // Fetch shelters
+    const shelters = await this.shelterModel
+      .find({ _id: { $in: shelterIds } })
+      .select('_id name')
+      .lean()
+      .exec();
+
+    // Create map of shelterId -> shelterName
+    const shelterMap = new Map<string, string>();
+    shelters.forEach(shelter => {
+      shelterMap.set(shelter._id.toString(), shelter.name);
+    });
+
+    // Enrich users with shelterName
+    return users.map(user => ({
+      ...user,
+      shelterName: user.shelterId ? shelterMap.get(user.shelterId) || null : null,
+    }));
   }
 }
 

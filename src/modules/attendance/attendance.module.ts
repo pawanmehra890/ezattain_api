@@ -7,6 +7,7 @@ import { AttendanceCronService } from './attendance-cron.service';
 import { Attendance, AttendanceSchema } from './entities/attendance.entity';
 import { Device, DeviceSchema } from '../devices/entities/device.entity';
 import { Room, RoomSchema } from '../rooms/entities/room.entity';
+import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { Room, RoomSchema } from '../rooms/entities/room.entity';
       { name: Attendance.name, schema: AttendanceSchema },
       { name: Device.name, schema: DeviceSchema },
       { name: Room.name, schema: RoomSchema },
+      { name: Shelter.name, schema: ShelterSchema },
     ]),
     HttpModule.register({
       timeout: 120000, // 2 minutes

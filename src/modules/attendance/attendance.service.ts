@@ -6,6 +6,7 @@ import { CreateAttendanceDto } from './dto/create-attendance.dto';
 import { BulkCreateAttendanceDto } from './dto/bulk-create-attendance.dto';
 import { Device, DeviceDocument } from '../devices/entities/device.entity';
 import { Room, RoomDocument } from '../rooms/entities/room.entity';
+import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 
 @Injectable()
 export class AttendanceService {
@@ -15,6 +16,7 @@ export class AttendanceService {
     @InjectModel(Attendance.name) private attendanceModel: Model<AttendanceDocument>,
     @InjectModel(Device.name) private deviceModel: Model<DeviceDocument>,
     @InjectModel(Room.name) private roomModel: Model<RoomDocument>,
+    @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
   ) { }
 
   // Helper function to normalize date to YYYY-MM-DD format
@@ -558,6 +560,22 @@ export class AttendanceService {
       });
     });
 
+    // Get all unique shelterIds from attendance records
+    const shelterIds = [...new Set(rows.map(r => r.shelterId).filter((id): id is any => !!id))];
+
+    // Fetch shelters and create a map of shelterId -> shelterName
+    const shelterMap = new Map<string, string>();
+    if (shelterIds.length > 0) {
+      const shelters = await this.shelterModel
+        .find({ _id: { $in: shelterIds } })
+        .select('_id name')
+        .lean()
+        .exec();
+      shelters.forEach(shelter => {
+        shelterMap.set(shelter._id.toString(), shelter.name);
+      });
+    }
+
     // Add machine information and bed assignment to each attendance record
     // Also filter by machineFor if provided (to ensure device's machineFor matches)
     const rowsWithMachineInfo = rows
@@ -617,6 +635,14 @@ export class AttendanceService {
         // Add clear indicator for manual entries
         recordObj.isManual = record.source === 'manual';
         recordObj.entryType = record.source === 'manual' ? 'Manual' : 'Automatic';
+
+        // Add shelter name if shelterId exists
+        if (record.shelterId) {
+          const shelterIdStr = record.shelterId.toString();
+          recordObj.shelterName = shelterMap.get(shelterIdStr) || null;
+        } else {
+          recordObj.shelterName = null;
+        }
 
         return recordObj;
       })

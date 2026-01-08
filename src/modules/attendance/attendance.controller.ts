@@ -53,7 +53,7 @@ export class AttendanceController {
   //       -> Attendance comes with series -> system checks if series belongs to shelter's devices
   //       -> When shelter queries, only sees attendance from their machines (by series match)
   //       -> If machineType provided, only shows attendance from machines of that type
-  // Supports all filters: enrollId, clientName, machineType, checkIn, series, startdate, enddate, machineFor, bedNumber
+  // Supports all filters: enrollId, clientName, machineType, checkIn, series, startdate, enddate, machineFor, bedNumber, shelterId
   async findAll(
     @Query('page') page?: string,
     @Query('limit') limit?: string,
@@ -66,12 +66,15 @@ export class AttendanceController {
     @Query('checkIn') checkIn?: string, // "true" for arrival (inout=0), "false" for departure (inout=1)
     @Query('series') series?: string,
     @Query('bedNumber') bedNumber?: string,
+    @Query('shelterId') shelterIdParam?: string, // For admin to filter by shelter
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 10;
     // Get shelterId from token - only attendance from this shelter's machines will be shown
-    const shelterId = req?.user?.shelterId;
+    // For admin (no token shelterId), use query param if provided
+    const tokenShelterId = req?.user?.shelterId;
+    const shelterId = tokenShelterId || shelterIdParam; // Use token shelterId if available, otherwise use query param
     return this.attendanceService.findAll({
       page: pageNum,
       limit: limitNum,

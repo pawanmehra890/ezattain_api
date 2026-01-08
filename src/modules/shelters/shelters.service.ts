@@ -14,9 +14,53 @@ export class SheltersService {
   constructor(
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     @InjectModel(AuthUser.name) private authUserModel: Model<AuthUserDocument>,
-  ) {}
+  ) { }
 
   async create(createShelterDto: CreateShelterDto) {
+    // If id is provided -> UPDATE existing shelter (upsert behavior on same API)
+    if (createShelterDto.id) {
+      const shelter = await this.shelterModel.findById(createShelterDto.id);
+      if (!shelter) {
+        throw new NotFoundException(`Shelter with ID ${createShelterDto.id} not found`);
+      }
+
+      // If code is being changed, ensure new code is unique
+      if (createShelterDto.code && createShelterDto.code !== shelter.code) {
+        const existingWithCode = await this.shelterModel.findOne({ code: createShelterDto.code });
+        if (existingWithCode) {
+          throw new ConflictException(`Shelter with code ${createShelterDto.code} already exists`);
+        }
+      }
+
+      const updateData: Partial<Shelter> = {};
+      if (createShelterDto.name !== undefined) updateData.name = createShelterDto.name;
+      if (createShelterDto.code !== undefined) updateData.code = createShelterDto.code;
+      if (createShelterDto.address !== undefined) updateData.address = createShelterDto.address;
+      if (createShelterDto.city !== undefined) updateData.city = createShelterDto.city;
+      if (createShelterDto.phone !== undefined) updateData.phone = createShelterDto.phone;
+      if (createShelterDto.isActive !== undefined) updateData.isActive = createShelterDto.isActive;
+
+      const updatedShelter = await this.shelterModel
+        .findByIdAndUpdate(createShelterDto.id, updateData, { new: true })
+        .select('-password')
+        .exec();
+
+      if (!updatedShelter) {
+        throw new NotFoundException(`Shelter with ID ${createShelterDto.id} not found after update`);
+      }
+
+      this.logger.log(
+        `Shelter updated via create API: ${updatedShelter.name} (${updatedShelter.code}) - status: ${updatedShelter.isActive ? 'active' : 'inactive'
+        }`,
+      );
+
+      return {
+        message: 'Shelter updated successfully',
+        shelter: updatedShelter,
+      };
+    }
+
+    // No id -> CREATE new shelter
     // Check if shelter code already exists
     const existingShelter = await this.shelterModel.findOne({ code: createShelterDto.code });
     if (existingShelter) {
@@ -31,7 +75,7 @@ export class SheltersService {
       city: createShelterDto.city,
       phone: createShelterDto.phone,
       role: 'shelter',
-      isActive: true,
+      isActive: createShelterDto.isActive ?? true,
     });
 
     this.logger.log(`Shelter created: ${createShelterDto.name} (${createShelterDto.code})`);
@@ -119,7 +163,12 @@ export class SheltersService {
   }
 
   async findAll() {
-    const shelters = await this.shelterModel.find().select('-password').sort({ name: 1 }).exec();
+    // Only hide soft-deleted shelters; show both active and inactive
+    const shelters = await this.shelterModel
+      .find({ isDeleted: { $ne: true } })
+      .select('-password')
+      .sort({ name: 1 })
+      .exec();
     return shelters;
   }
 
@@ -136,6 +185,41 @@ export class SheltersService {
   async findByEmail(email: string) {
     const shelter = await this.shelterModel.findOne({ email }).select('-password').exec();
     return shelter;
+  }
+
+  // Soft delete shelter (sets isActive to false)
+  async softDelete(id: string) {
+    const shelter = await this.shelterModel.findById(id);
+    if (!shelter) {
+      throw new NotFoundException(`Shelter with ID ${id} not found`);
+    }
+
+    // Soft delete: mark as deleted (and also set isActive to false so it cannot log in)
+    const updatedShelter = await this.shelterModel
+      .findByIdAndUpdate(
+        id,
+        { isDeleted: true, isActive: false },
+        { new: true },
+      )
+      .select('-password')
+      .exec();
+
+    if (!updatedShelter) {
+      throw new NotFoundException(`Shelter with ID ${id} not found after update`);
+    }
+
+    // Also deactivate auth users associated with this shelter
+    await this.authUserModel.updateMany(
+      { shelterId: id },
+      { isActive: false }
+    ).exec();
+
+    this.logger.log(`Shelter soft deleted: ${updatedShelter.name} (${updatedShelter.code})`);
+
+    return {
+      message: 'Shelter deleted successfully (soft delete)',
+      shelter: updatedShelter,
+    };
   }
 }
 

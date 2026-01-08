@@ -6,6 +6,7 @@ import {
     Param,
     Delete,
     Patch,
+    Query,
     Request,
     HttpCode,
     HttpStatus,
@@ -44,14 +45,20 @@ export class RoomsController {
     }
 
     @Get()
-    async findAll(@Request() req: any) {
-        const shelterId = req.user?.shelterId;
-        if (!shelterId) {
-            // Admin can see all rooms
-            return this.roomsService.findAll();
+    async findAll(
+        @Request() req: any,
+        @Query('shelterId') shelterIdParam?: string,
+    ) {
+        const tokenShelterId = req.user?.shelterId;
+        
+        // If user is a shelter (has shelterId in token), always restrict to that shelter
+        if (tokenShelterId) {
+            // Shelter users can only see their own rooms (ignore query param if provided)
+            return this.roomsService.findByShelter(tokenShelterId);
         }
-        // Shelter users can only see their own rooms
-        return this.roomsService.findByShelter(shelterId);
+        
+        // Admin / non-shelter: can filter by shelterId from query param, or get all
+        return this.roomsService.findAll(shelterIdParam);
     }
 
     @Get('room-number/:roomNumber')

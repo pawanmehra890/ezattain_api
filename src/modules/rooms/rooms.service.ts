@@ -226,9 +226,13 @@ export class RoomsService {
     return undefined;
   }
 
-  // Get all rooms (with beds)
-  async findAll() {
-    const rooms = await this.roomModel.find().exec();
+  // Get all rooms (with beds) - optional shelterId filter for admin
+  async findAll(shelterId?: string) {
+    const query: any = {};
+    if (shelterId) {
+      query.shelterId = shelterId; // Filter by shelter if provided
+    }
+    const rooms = await this.roomModel.find(query).exec();
 
     // Format rooms with bed status
     const formattedRooms = rooms.map(room => {

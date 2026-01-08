@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Put,
+  Delete,
   Body,
   Param,
   HttpCode,
@@ -44,6 +45,13 @@ export class SheltersController {
     @Body() updateCredentialsDto: UpdateShelterCredentialsDto,
   ) {
     return this.sheltersService.updateCredentials(id, updateCredentialsDto);
+  }
+
+  // Soft delete shelter (sets isActive to false)
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  async softDelete(@Param('id') id: string) {
+    return this.sheltersService.softDelete(id);
   }
 }
 

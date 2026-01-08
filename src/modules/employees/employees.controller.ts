@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Put,
+  Delete,
   Body,
   Param,
   Query,
@@ -33,15 +34,25 @@ export class EmployeesController {
   }
 
   @Get()
-  async findAll(@Request() req: any) {
+  async findAll(
+    @Request() req: any,
+    @Query('shelterId') shelterIdParam?: string,
+    @Query('departmentId') departmentIdParam?: string,
+  ) {
     // Get shelterId from authenticated user token
-    const shelterId = req.user?.shelterId;
-    if (!shelterId) {
-      // Admin can see all employees
-      return this.employeesService.findAll();
+    const tokenShelterId = req.user?.shelterId;
+
+    // If user is a shelter (has shelterId in token), always restrict to that shelter
+    if (tokenShelterId) {
+      // Optional department filter
+      return this.employeesService.findByShelter(
+        tokenShelterId,
+        departmentIdParam,
+      );
     }
-    // Shelter users can only see their own employees
-    return this.employeesService.findByShelter(shelterId);
+
+    // Admin / non-shelter: can filter by shelterId and/or departmentId from query
+    return this.employeesService.findAll(shelterIdParam, departmentIdParam);
   }
 
   @Get(':id')
@@ -83,6 +94,15 @@ export class EmployeesController {
     // Shelter users can only update their own employees
     // Admin can update any employee
     return this.employeesService.update(id, updateEmployeeDto, shelterId);
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  async softDelete(@Param('id') id: string, @Request() req: any) {
+    const shelterId = req.user?.shelterId;
+    // Shelter users can only delete their own employees
+    // Admin can delete any employee
+    return this.employeesService.softDelete(id, shelterId);
   }
 }
 

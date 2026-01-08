@@ -175,6 +175,7 @@ export class AttendanceService {
     checkIn?: number; // 0 = arrival, 1 = departure
     series?: string;
     bedNumber?: string;
+    roomId?: string; // Filter by room ID
     source?: string; // 'manual' or 'automatic'
   }) {
     const page = filters.page || 1;
@@ -189,7 +190,8 @@ export class AttendanceService {
         deviceQuery.machineType = filters.machineType;
       }
       if (filters.machineFor) {
-        deviceQuery.machineFor = filters.machineFor;
+        // Case-insensitive match for machineFor
+        deviceQuery.machineFor = { $regex: new RegExp(`^${filters.machineFor}$`, 'i') };
       }
 
       // Get all devices belonging to this shelter (and matching machineType/machineFor if provided)
@@ -209,12 +211,16 @@ export class AttendanceService {
       this.logger.log(`Shelter ${filters.shelterId} has ${devices.length} devices${machineTypeInfo}${machineForInfo} with series: ${deviceSeries.join(', ')}`);
 
       if (allSeries.length > 0) {
-        // If machineFor or machineType filter is provided, only filter by series (strict filtering)
-        // Otherwise, allow both shelterId and series matches
+        // If machineFor or machineType filter is provided, filter by series OR shelterId
+        // This ensures we get all attendance records for the shelter, even if series doesn't match
         if (filters.machineFor || filters.machineType) {
-          // Strict filtering: only show attendance from devices matching the filters
-          query.series = { $in: allSeries };
-          this.logger.log(`Strict filtering: only attendance from devices with series in [${allSeries.join(', ')}]${machineTypeInfo}${machineForInfo}`);
+          // Filter by series from matching devices OR by shelterId directly
+          // This handles cases where attendance records have shelterId set but series might not match
+          query.$or = [
+            { series: { $in: allSeries } },
+            { shelterId: filters.shelterId },
+          ];
+          this.logger.log(`Filtering attendance by series in [${allSeries.join(', ')}] OR shelterId ${filters.shelterId}${machineTypeInfo}${machineForInfo}`);
         } else {
           // Normal filtering: show attendance by shelterId OR series
           query.$or = [
@@ -225,13 +231,10 @@ export class AttendanceService {
         }
       } else {
         this.logger.warn(`No devices found for shelter ${filters.shelterId}${machineTypeInfo}${machineForInfo}`);
-        // If machineFor or machineType filter is provided but no devices match, return empty result
-        if (filters.machineFor || filters.machineType) {
-          query.series = { $in: [] }; // Empty array = no results
-        } else {
-          // No devices for this shelter, only show records with matching shelterId
-          query.shelterId = filters.shelterId;
-        }
+        // If no devices found, still allow matching by shelterId directly
+        // This handles cases where attendance records have shelterId set but no devices exist
+        query.shelterId = filters.shelterId;
+        this.logger.log(`No devices found, filtering by shelterId ${filters.shelterId} directly`);
       }
     }
 
@@ -261,43 +264,121 @@ export class AttendanceService {
     }
 
     // Filter by bed number - find all beds with matching bedNumber and get their assigned enrollIds
+    // For automatic records: filter by enrollIds from beds
+    // For manual records: filter by bedNumber field directly in attendance record
     let bedNumberEnrollIds: number[] = [];
-    if (filters.bedNumber) {
+    const normalizedBedNumber = filters.bedNumber ? filters.bedNumber.trim() : null;
+
+    if (normalizedBedNumber) {
       const roomQuery: any = {};
       if (filters.shelterId) {
         roomQuery.shelterId = filters.shelterId;
+      }
+      // Also filter by roomId if provided
+      if (filters.roomId) {
+        roomQuery._id = filters.roomId;
       }
 
       // Find all rooms with beds matching the bed number
       const roomsWithBed = await this.roomModel.find(roomQuery).exec();
       const matchingEnrollIds = new Set<number>();
+      let matchingRoomNumber: string | null = null;
 
       roomsWithBed.forEach(room => {
         room.beds.forEach(bed => {
-          if (bed.bedNumber === filters.bedNumber && bed.assignedUserId) {
-            matchingEnrollIds.add(bed.assignedUserId);
+          // Case-insensitive and trimmed comparison
+          if (bed.bedNumber && bed.bedNumber.trim().toLowerCase() === normalizedBedNumber.toLowerCase()) {
+            if (bed.assignedUserId) {
+              matchingEnrollIds.add(bed.assignedUserId);
+            }
+            // Store roomNumber for manual record filtering
+            if (!matchingRoomNumber) {
+              matchingRoomNumber = room.roomNumber;
+            }
           }
         });
       });
 
       bedNumberEnrollIds = Array.from(matchingEnrollIds);
 
+      // Build query conditions for bedNumber filter
+      const bedNumberConditions: any[] = [];
+
+      // Condition 1: Automatic records - filter by enrollIds from beds
       if (bedNumberEnrollIds.length > 0) {
-        // If we already have an enrollId filter, combine them (both must match)
+        bedNumberConditions.push({
+          enrollId: { $in: bedNumberEnrollIds },
+          source: { $ne: 'manual' } // Automatic records
+        });
+      }
+
+      // Condition 2: Manual records - filter by bedNumber field directly
+      const manualBedCondition: any = {
+        source: 'manual',
+        bedNumber: { $regex: new RegExp(`^${normalizedBedNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') } // Case-insensitive regex
+      };
+
+      // If roomId is provided, also filter by roomNumber for manual records
+      if (filters.roomId && matchingRoomNumber) {
+        manualBedCondition.roomNumber = matchingRoomNumber;
+      }
+
+      bedNumberConditions.push(manualBedCondition);
+
+      if (bedNumberConditions.length > 0) {
+        // If we already have an enrollId filter, we need to handle it carefully
         if (query.enrollId) {
-          // If the bedNumber filter's enrollIds don't include the specified enrollId, no results
-          if (!bedNumberEnrollIds.includes(query.enrollId)) {
-            // Return empty result by setting an impossible condition
-            query.enrollId = -999999;
+          // If enrollId is specified, only use automatic records condition
+          if (bedNumberEnrollIds.length > 0 && bedNumberEnrollIds.includes(query.enrollId as number)) {
+            // Keep the enrollId filter and add source condition
+            const andConditions: any[] = [
+              { enrollId: query.enrollId },
+              { source: { $ne: 'manual' } }
+            ];
+            if (query.$and) {
+              query.$and.push(...andConditions);
+            } else {
+              query.$and = andConditions;
+            }
+            delete query.enrollId;
+          } else {
+            // EnrollId doesn't match any bed enrollIds, but might be manual record
+            // Use $or to include both automatic (if enrollId matches) and manual records
+            const orConditions: any[] = [manualBedCondition];
+            if (bedNumberEnrollIds.length > 0 && bedNumberEnrollIds.includes(query.enrollId as number)) {
+              orConditions.push({
+                enrollId: query.enrollId,
+                source: { $ne: 'manual' }
+              });
+            }
+            if (query.$or) {
+              // Combine with existing $or
+              query.$or = [...query.$or, ...orConditions];
+            } else {
+              query.$or = orConditions;
+            }
+            delete query.enrollId;
           }
         } else {
-          // Filter by enrollIds from beds
-          query.enrollId = { $in: bedNumberEnrollIds };
+          // Use $or to combine automatic and manual record conditions
+          if (query.$or) {
+            // If $or already exists, we need to combine properly
+            // Create a new $and that includes existing $or and bedNumber $or
+            const existingOr = { $or: query.$or };
+            delete query.$or;
+            if (query.$and) {
+              query.$and.push(existingOr, { $or: bedNumberConditions });
+            } else {
+              query.$and = [existingOr, { $or: bedNumberConditions }];
+            }
+          } else {
+            query.$or = bedNumberConditions;
+          }
         }
-        this.logger.log(`Filtering by bedNumber "${filters.bedNumber}" - found ${bedNumberEnrollIds.length} matching enrollIds: ${bedNumberEnrollIds.join(', ')}`);
+        this.logger.log(`Filtering by bedNumber "${normalizedBedNumber}" - found ${bedNumberEnrollIds.length} matching enrollIds for automatic records, plus manual records with bedNumber="${normalizedBedNumber}"`);
       } else {
         // No beds found with this bedNumber, return empty result
-        this.logger.log(`No beds found with bedNumber "${filters.bedNumber}"`);
+        this.logger.log(`No beds found with bedNumber "${normalizedBedNumber}"`);
         query.enrollId = -999999; // Impossible value to return no results
       }
     }
@@ -321,8 +402,13 @@ export class AttendanceService {
         },
       };
 
-      // If we already have $or for series matching, combine with date filter using $and
-      if (query.$or && query.$or.length > 0) {
+      // Combine date filter with existing query conditions
+      // If we already have $and, add date filter to it
+      if (query.$and && Array.isArray(query.$and)) {
+        query.$and.push(dateFilter);
+      }
+      // If we have $or, combine with date filter using $and
+      else if (query.$or && query.$or.length > 0) {
         const orFilter = { $or: query.$or };
         delete query.$or;
         // Build $and array with all conditions
@@ -344,10 +430,50 @@ export class AttendanceService {
           andConditions.push({ inout: query.inout });
           delete query.inout;
         }
+        if (query.source) {
+          andConditions.push({ source: query.source });
+          delete query.source;
+        }
+        if (query.shelterId) {
+          andConditions.push({ shelterId: query.shelterId });
+          delete query.shelterId;
+        }
         query.$and = andConditions;
       } else {
-        // No $or query, just add date filter directly
-        query.arriveTimeStr = dateFilter.arriveTimeStr;
+        // No $or or $and, check if we have other conditions that need $and
+        const hasOtherConditions = query.enrollId || query.staffName || query.series ||
+          query.inout !== undefined || query.source || query.shelterId;
+        if (hasOtherConditions) {
+          const andConditions: any[] = [dateFilter];
+          if (query.enrollId) {
+            andConditions.push({ enrollId: query.enrollId });
+            delete query.enrollId;
+          }
+          if (query.staffName) {
+            andConditions.push({ staffName: query.staffName });
+            delete query.staffName;
+          }
+          if (query.series) {
+            andConditions.push({ series: query.series });
+            delete query.series;
+          }
+          if (query.inout !== undefined) {
+            andConditions.push({ inout: query.inout });
+            delete query.inout;
+          }
+          if (query.source) {
+            andConditions.push({ source: query.source });
+            delete query.source;
+          }
+          if (query.shelterId) {
+            andConditions.push({ shelterId: query.shelterId });
+            delete query.shelterId;
+          }
+          query.$and = andConditions;
+        } else {
+          // Just date filter, add directly
+          query.arriveTimeStr = dateFilter.arriveTimeStr;
+        }
       }
       this.logger.log(`Date filter: ${startDateStr} to ${endDateStr}`);
     }
@@ -365,10 +491,10 @@ export class AttendanceService {
     const seriesList = [...new Set(rows.map(r => r.series).filter((s): s is string => !!s && s.trim() !== ''))];
 
     // Fetch all devices matching these series (only if we have series to look up)
-    // Also filter by machineFor if provided to ensure device's machineFor matches
+    // Also filter by machineFor if provided to ensure device's machineFor matches (case-insensitive)
     const deviceQuery: any = { series: { $in: seriesList } };
     if (filters.machineFor) {
-      deviceQuery.machineFor = filters.machineFor;
+      deviceQuery.machineFor = { $regex: new RegExp(`^${filters.machineFor}$`, 'i') };
     }
     const devices = seriesList.length > 0
       ? await this.deviceModel.find(deviceQuery).exec()
@@ -402,20 +528,31 @@ export class AttendanceService {
 
     // Fetch all rooms and find beds assigned to these enrollIds
     // Filter by shelterId if provided to only check beds in the same shelter
+    // Also filter by roomId if provided
     const roomQuery: any = {};
     if (filters.shelterId) {
       roomQuery.shelterId = filters.shelterId;
     }
+    if (filters.roomId) {
+      roomQuery._id = filters.roomId;
+    }
     const allRooms = await this.roomModel.find(roomQuery).exec();
 
-    // Create a map of enrollId -> bed assignment info
-    const enrollIdToBedMap = new Map<number, { roomNumber: string; bedNumber: string }>();
+    // Create a map of enrollId -> bed assignment info (including room details)
+    const enrollIdToBedMap = new Map<number, {
+      roomNumber: string;
+      bedNumber: string;
+      roomId: string;
+      floor: number;
+    }>();
     allRooms.forEach(room => {
       room.beds.forEach(bed => {
         if (bed.assignedUserId && enrollIds.includes(bed.assignedUserId)) {
           enrollIdToBedMap.set(bed.assignedUserId, {
             roomNumber: room.roomNumber,
             bedNumber: bed.bedNumber,
+            roomId: room._id.toString(),
+            floor: room.floor,
           });
         }
       });
@@ -457,12 +594,20 @@ export class AttendanceService {
             // Manual record - use roomNumber and bedNumber directly from the record
             recordObj.assignedRoomNumber = record.roomNumber;
             recordObj.assignedBedNumber = record.bedNumber;
+            // Try to find room details for manual records too
+            const bedInfo = enrollIdToBedMap.get(record.enrollId);
+            if (bedInfo) {
+              recordObj.roomId = bedInfo.roomId;
+              recordObj.floor = bedInfo.floor;
+            }
           } else {
             // Automatic record - look up from bed assignments
             const bedInfo = enrollIdToBedMap.get(record.enrollId);
             if (bedInfo) {
               recordObj.assignedRoomNumber = bedInfo.roomNumber;
               recordObj.assignedBedNumber = bedInfo.bedNumber;
+              recordObj.roomId = bedInfo.roomId;
+              recordObj.floor = bedInfo.floor;
             }
           }
         }

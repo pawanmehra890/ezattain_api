@@ -31,6 +31,10 @@ export class Shelter {
 
   @Prop({ default: true })
   isActive: boolean;
+
+  // Soft delete flag - when true, shelter is considered deleted and should not appear in lists
+  @Prop({ default: false })
+  isDeleted: boolean;
 }
 
 export const ShelterSchema = SchemaFactory.createForClass(Shelter);

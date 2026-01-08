@@ -34,6 +34,9 @@ export class Employee {
 
     @Prop({ default: true })
     isActive: boolean;
+
+    @Prop({ default: false })
+    isDeleted: boolean; // For soft delete
 }
 
 export const EmployeeSchema = SchemaFactory.createForClass(Employee);

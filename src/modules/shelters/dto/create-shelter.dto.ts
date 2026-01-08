@@ -1,6 +1,11 @@
-import { IsString, IsNotEmpty, IsOptional } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsBoolean } from 'class-validator';
 
 export class CreateShelterDto {
+    // Optional: if provided, API will UPDATE this shelter instead of creating new
+    @IsString()
+    @IsOptional()
+    id?: string;
+
     @IsString()
     @IsNotEmpty()
     name: string;
@@ -20,5 +25,9 @@ export class CreateShelterDto {
     @IsString()
     @IsOptional()
     phone?: string;
+
+    @IsBoolean()
+    @IsOptional()
+    isActive?: boolean; // true = active, false = inactive
 }
 

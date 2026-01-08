@@ -36,7 +36,7 @@ export class AuthService {
             console.log('✅ Admin user created: admin@gmail.com / password');
         }
     }
-    
+
 
     async validateUser(email: string, password: string): Promise<any> {
         const user = await this.userModel.findOne({ email });
@@ -50,38 +50,76 @@ export class AuthService {
         }
 
         if (!user.isActive) {
-            throw new UnauthorizedException('User account is inactive');
+            throw new UnauthorizedException('Your account is deleted or inactive');
         }
 
         let shelterId: string | undefined = user.shelterId;
         let employeeId: string | undefined = undefined;
+        let shelter: ShelterDocument | null = null;
 
         // If shelterId is not in auth user, try to find it from shelter or employee
         if (!shelterId) {
             if (user.role === 'shelter') {
                 // Find shelter by email
-                const shelter = await this.shelterModel.findOne({ email: user.email }).exec();
+                shelter = await this.shelterModel.findOne({ email: user.email }).exec();
                 if (shelter) {
                     shelterId = shelter._id.toString();
                     // Update auth user with shelterId
                     await this.userModel.findByIdAndUpdate(user._id, { shelterId }).exec();
                 }
             } else if (user.role === 'staff') {
-                // Find employee by email
-                const employee = await this.employeeModel.findOne({ email: user.email }).exec();
+                // Find employee by email (exclude soft-deleted)
+                const employee = await this.employeeModel.findOne({ 
+                    email: user.email,
+                    isDeleted: { $ne: true }
+                }).exec();
                 if (employee) {
+                    // Check if employee is active
+                    if (!employee.isActive) {
+                        throw new UnauthorizedException('Your account is deleted or inactive');
+                    }
                     shelterId = employee.shelterId.toString();
                     employeeId = employee._id.toString(); // Get employee ID
                     // Update auth user with shelterId
                     await this.userModel.findByIdAndUpdate(user._id, { shelterId }).exec();
+                    // Get shelter to check if it's active
+                    if (shelterId) {
+                        shelter = await this.shelterModel.findById(shelterId).exec();
+                    }
+                } else {
+                    throw new UnauthorizedException('Your account is deleted or inactive');
                 }
             }
-        } else if (user.role === 'staff') {
-            // If shelterId exists, still get employeeId
-            const employee = await this.employeeModel.findOne({ email: user.email }).exec();
-            if (employee) {
-                employeeId = employee._id.toString();
+        } else {
+            // Get shelter to check if it's active
+            shelter = await this.shelterModel.findById(shelterId).exec();
+
+            if (user.role === 'staff') {
+                // If shelterId exists, still get employeeId (exclude soft-deleted)
+                const employee = await this.employeeModel.findOne({ 
+                    email: user.email,
+                    isDeleted: { $ne: true }
+                }).exec();
+                if (employee) {
+                    // Check if employee is active
+                    if (!employee.isActive) {
+                        throw new UnauthorizedException('Your account is deleted or inactive');
+                    }
+                    employeeId = employee._id.toString();
+                } else {
+                    throw new UnauthorizedException('Your account is deleted or inactive');
+                }
             }
+        }
+
+        // Check if shelter exists and is active / not deleted (for both shelter and staff users)
+        if (shelterId && shelter) {
+            if (!shelter.isActive || (shelter as any).isDeleted) {
+                throw new UnauthorizedException('Your account is deleted or inactive');
+            }
+        } else if (user.role === 'shelter' || user.role === 'staff') {
+            // If shelter user or staff but no shelter found, deny access
+            throw new UnauthorizedException('Your account is deleted or inactive');
         }
 
         return {

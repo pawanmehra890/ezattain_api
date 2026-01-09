@@ -11,7 +11,7 @@ export class Employee {
     @Prop({ required: true, unique: true })
     email: string;
 
-    @Prop({ required: true, unique: true })
+    @Prop({ required: true })
     phone: string;
 
   @Prop()
@@ -41,3 +41,6 @@ export class Employee {
 
 export const EmployeeSchema = SchemaFactory.createForClass(Employee);
 
+// Create compound unique index on phone + shelterId (phone should be unique per shelter, not globally)
+// This allows the same phone number in different shelters
+EmployeeSchema.index({ phone: 1, shelterId: 1 }, { unique: true });

@@ -16,87 +16,224 @@ export class SheltersService {
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     @InjectModel(AuthUser.name) private authUserModel: Model<AuthUserDocument>,
     private readonly emailService: EmailService,
-  ) { }
+  ) {
+    // Fix email index to be sparse (allows multiple null/undefined values)
+    this.fixEmailIndex().catch(error => {
+      this.logger.warn(`Failed to fix email index: ${error.message}`);
+    });
+  }
 
-  async create(createShelterDto: CreateShelterDto) {
-    // If id is provided -> UPDATE existing shelter (upsert behavior on same API)
-    if (createShelterDto.id) {
-      const shelter = await this.shelterModel.findById(createShelterDto.id);
-      if (!shelter) {
-        throw new NotFoundException(`Shelter with ID ${createShelterDto.id} not found`);
-      }
-
-      // If code is being changed, ensure new code is unique
-      if (createShelterDto.code && createShelterDto.code !== shelter.code) {
-        const existingWithCode = await this.shelterModel.findOne({ code: createShelterDto.code });
-        if (existingWithCode) {
-          throw new ConflictException(`Shelter with code ${createShelterDto.code} already exists`);
+  /**
+   * Ensure email and phone indexes are sparse to allow multiple shelters without email/phone
+   */
+  private async fixEmailIndex() {
+    try {
+      // Fix email index
+      try {
+        await this.shelterModel.collection.dropIndex('email_1');
+        this.logger.log('Dropped existing email index');
+      } catch (error: any) {
+        // Index might not exist, which is fine
+        if (error.code !== 27) { // 27 = IndexNotFound
+          this.logger.warn(`Error dropping email index: ${error.message}`);
         }
       }
 
-      const updateData: Partial<Shelter> = {};
-      if (createShelterDto.name !== undefined) updateData.name = createShelterDto.name;
-      if (createShelterDto.code !== undefined) updateData.code = createShelterDto.code;
-      if (createShelterDto.address !== undefined) updateData.address = createShelterDto.address;
-      if (createShelterDto.city !== undefined) updateData.city = createShelterDto.city;
-      if (createShelterDto.phone !== undefined) updateData.phone = createShelterDto.phone;
-      if (createShelterDto.state !== undefined) updateData.state = createShelterDto.state;
-      if (createShelterDto.token !== undefined) updateData.token = createShelterDto.token;
-      if (createShelterDto.customerId !== undefined) updateData.customerId = createShelterDto.customerId;
-      if (createShelterDto.isActive !== undefined) updateData.isActive = createShelterDto.isActive;
+      // Create sparse unique index on email
+      await this.shelterModel.collection.createIndex(
+        { email: 1 },
+        { unique: true, sparse: true, name: 'email_1' }
+      );
+      this.logger.log('Created sparse unique index on email field');
 
-      const updatedShelter = await this.shelterModel
-        .findByIdAndUpdate(createShelterDto.id, updateData, { new: true })
-        .select('-password')
-        .exec();
-
-      if (!updatedShelter) {
-        throw new NotFoundException(`Shelter with ID ${createShelterDto.id} not found after update`);
+      // Fix phone index
+      try {
+        await this.shelterModel.collection.dropIndex('phone_1');
+        this.logger.log('Dropped existing phone index');
+      } catch (error: any) {
+        // Index might not exist, which is fine
+        if (error.code !== 27) { // 27 = IndexNotFound
+          this.logger.warn(`Error dropping phone index: ${error.message}`);
+        }
       }
 
-      this.logger.log(
-        `Shelter updated via create API: ${updatedShelter.name} (${updatedShelter.code}) - status: ${updatedShelter.isActive ? 'active' : 'inactive'
-        }`,
+      // Create sparse unique index on phone
+      await this.shelterModel.collection.createIndex(
+        { phone: 1 },
+        { unique: true, sparse: true, name: 'phone_1' }
       );
+      this.logger.log('Created sparse unique index on phone field');
+    } catch (error: any) {
+      this.logger.error(`Error fixing indexes: ${error.message}`);
+      // Don't throw - allow service to continue even if index fix fails
+    }
+  }
+
+  async create(createShelterDto: CreateShelterDto) {
+    try {
+      this.logger.log(`[CREATE SHELTER] Starting - Request data: ${JSON.stringify(createShelterDto)}`);
+
+      // If id is provided -> UPDATE existing shelter (upsert behavior on same API)
+      if (createShelterDto.id) {
+        this.logger.log(`[CREATE SHELTER] Update mode - ID: ${createShelterDto.id}`);
+
+        try {
+          const shelter = await this.shelterModel.findById(createShelterDto.id);
+          if (!shelter) {
+            this.logger.error(`[CREATE SHELTER] Shelter not found with ID: ${createShelterDto.id}`);
+            throw new NotFoundException(`Shelter with ID ${createShelterDto.id} not found`);
+          }
+
+          this.logger.log(`[CREATE SHELTER] Found existing shelter: ${shelter.name} (${shelter.code})`);
+
+          // If code is being changed, ensure new code is unique
+          if (createShelterDto.code && createShelterDto.code !== shelter.code) {
+            this.logger.log(`[CREATE SHELTER] Checking code uniqueness: ${createShelterDto.code}`);
+            const existingWithCode = await this.shelterModel.findOne({ code: createShelterDto.code });
+            if (existingWithCode) {
+              this.logger.error(`[CREATE SHELTER] Code already exists: ${createShelterDto.code}`);
+              throw new ConflictException(`Shelter with code ${createShelterDto.code} already exists`);
+            }
+          }
+
+          // If phone is being changed, ensure new phone is unique
+          if (createShelterDto.phone && createShelterDto.phone !== shelter.phone) {
+            this.logger.log(`[CREATE SHELTER] Checking phone uniqueness: ${createShelterDto.phone}`);
+            const existingWithPhone = await this.shelterModel.findOne({ phone: createShelterDto.phone });
+            if (existingWithPhone) {
+              this.logger.error(`[CREATE SHELTER] Phone already exists: ${createShelterDto.phone}`);
+              throw new ConflictException(`Shelter with phone number ${createShelterDto.phone} already exists`);
+            }
+          }
+
+          const updateData: Partial<Shelter> = {};
+          if (createShelterDto.name !== undefined) updateData.name = createShelterDto.name;
+          if (createShelterDto.code !== undefined) updateData.code = createShelterDto.code;
+          if (createShelterDto.address !== undefined) updateData.address = createShelterDto.address;
+          if (createShelterDto.city !== undefined) updateData.city = createShelterDto.city;
+          if (createShelterDto.phone !== undefined) updateData.phone = createShelterDto.phone;
+          if (createShelterDto.state !== undefined) updateData.state = createShelterDto.state;
+          if (createShelterDto.token !== undefined) updateData.token = createShelterDto.token;
+          if (createShelterDto.customerId !== undefined) updateData.customerId = createShelterDto.customerId;
+          if (createShelterDto.isActive !== undefined) updateData.isActive = createShelterDto.isActive;
+
+          this.logger.log(`[CREATE SHELTER] Update data: ${JSON.stringify(updateData)}`);
+
+          const updatedShelter = await this.shelterModel
+            .findByIdAndUpdate(createShelterDto.id, updateData, { new: true })
+            .select('-password')
+            .exec();
+
+          if (!updatedShelter) {
+            this.logger.error(`[CREATE SHELTER] Shelter not found after update: ${createShelterDto.id}`);
+            throw new NotFoundException(`Shelter with ID ${createShelterDto.id} not found after update`);
+          }
+
+          this.logger.log(
+            `[CREATE SHELTER] Shelter updated successfully: ${updatedShelter.name} (${updatedShelter.code}) - status: ${updatedShelter.isActive ? 'active' : 'inactive'}`,
+          );
+
+          return {
+            message: 'Shelter updated successfully',
+            shelter: updatedShelter,
+          };
+        } catch (error) {
+          this.logger.error(`[CREATE SHELTER] Error in update mode: ${error.message}`, error.stack);
+          throw error;
+        }
+      }
+
+      // No id -> CREATE new shelter
+      this.logger.log(`[CREATE SHELTER] Create mode - Name: ${createShelterDto.name}, Code: ${createShelterDto.code}`);
+
+      // Validate required fields for creation
+      if (!createShelterDto.name || !createShelterDto.code) {
+        this.logger.error(`[CREATE SHELTER] Missing required fields - name: ${createShelterDto.name}, code: ${createShelterDto.code}`);
+        throw new BadRequestException('Name and code are required when creating a new shelter');
+      }
+
+      // Check if shelter code already exists
+      this.logger.log(`[CREATE SHELTER] Checking if code exists: ${createShelterDto.code}`);
+      const existingShelter = await this.shelterModel.findOne({ code: createShelterDto.code });
+      if (existingShelter) {
+        this.logger.error(`[CREATE SHELTER] Code already exists: ${createShelterDto.code}`);
+        throw new ConflictException(`Shelter with code ${createShelterDto.code} already exists`);
+      }
+
+      // Check if phone number already exists (if provided)
+      if (createShelterDto.phone) {
+        this.logger.log(`[CREATE SHELTER] Checking if phone exists: ${createShelterDto.phone}`);
+        const existingShelterWithPhone = await this.shelterModel.findOne({ phone: createShelterDto.phone });
+        if (existingShelterWithPhone) {
+          this.logger.error(`[CREATE SHELTER] Phone already exists: ${createShelterDto.phone}`);
+          throw new ConflictException(`Shelter with phone number ${createShelterDto.phone} already exists`);
+        }
+      }
+
+      // Create shelter without email and password
+      this.logger.log(`[CREATE SHELTER] Creating shelter in database...`);
+      const shelterData: any = {
+        name: createShelterDto.name,
+        code: createShelterDto.code,
+        role: 'shelter',
+        isActive: createShelterDto.isActive ?? true,
+      };
+
+      // Only include optional fields if they are provided (not null/undefined)
+      if (createShelterDto.address !== undefined && createShelterDto.address !== null) {
+        shelterData.address = createShelterDto.address;
+      }
+      if (createShelterDto.city !== undefined && createShelterDto.city !== null) {
+        shelterData.city = createShelterDto.city;
+      }
+      if (createShelterDto.phone !== undefined && createShelterDto.phone !== null) {
+        shelterData.phone = createShelterDto.phone;
+      }
+      if (createShelterDto.state !== undefined && createShelterDto.state !== null) {
+        shelterData.state = createShelterDto.state;
+      }
+      if (createShelterDto.token !== undefined && createShelterDto.token !== null) {
+        shelterData.token = createShelterDto.token;
+      }
+      if (createShelterDto.customerId !== undefined && createShelterDto.customerId !== null) {
+        shelterData.customerId = createShelterDto.customerId;
+      }
+
+      // Don't include email field at all when creating (not null, not undefined)
+      // This allows the sparse unique index to work correctly - multiple documents without email are allowed
+      // Only include email if it's explicitly provided (which shouldn't happen during creation)
+
+      this.logger.log(`[CREATE SHELTER] Shelter data to create: ${JSON.stringify(shelterData)}`);
+
+      const shelter = await this.shelterModel.create(shelterData);
+
+      // Model.create returns an array when passed an array, or a single document when passed an object
+      // Since we're passing a single object, we need to ensure we get the first element if it's an array
+      const shelterDoc = Array.isArray(shelter) ? shelter[0] : shelter;
+
+      this.logger.log(`[CREATE SHELTER] Shelter created successfully: ${shelterDoc.name} (${shelterDoc.code}) - ID: ${shelterDoc._id}`);
 
       return {
-        message: 'Shelter updated successfully',
-        shelter: updatedShelter,
+        message: 'Shelter created successfully. Use update credentials API to set email and password.',
+        shelter: shelterDoc.toObject(),
       };
+    } catch (error) {
+      // Log the full error details
+      this.logger.error(`[CREATE SHELTER] ERROR: ${error.message}`, error.stack);
+      this.logger.error(`[CREATE SHELTER] Error name: ${error.name}`);
+      this.logger.error(`[CREATE SHELTER] Error constructor: ${error.constructor?.name}`);
+
+      // If it's already a known exception, re-throw it
+      if (error instanceof NotFoundException ||
+        error instanceof ConflictException ||
+        error instanceof BadRequestException) {
+        throw error;
+      }
+
+      // For unknown errors, log and throw as internal server error
+      this.logger.error(`[CREATE SHELTER] Unexpected error type: ${typeof error}`);
+      throw error;
     }
-
-    // No id -> CREATE new shelter
-    // Validate required fields for creation
-    if (!createShelterDto.name || !createShelterDto.code) {
-      throw new BadRequestException('Name and code are required when creating a new shelter');
-    }
-
-    // Check if shelter code already exists
-    const existingShelter = await this.shelterModel.findOne({ code: createShelterDto.code });
-    if (existingShelter) {
-      throw new ConflictException(`Shelter with code ${createShelterDto.code} already exists`);
-    }
-
-    // Create shelter without email and password
-    const shelter = await this.shelterModel.create({
-      name: createShelterDto.name,
-      code: createShelterDto.code,
-      address: createShelterDto.address,
-      city: createShelterDto.city,
-      phone: createShelterDto.phone,
-      state: createShelterDto.state,
-      token: createShelterDto.token,
-      customerId: createShelterDto.customerId,
-      role: 'shelter',
-      isActive: createShelterDto.isActive ?? true,
-    });
-
-    this.logger.log(`Shelter created: ${createShelterDto.name} (${createShelterDto.code})`);
-
-    return {
-      message: 'Shelter created successfully. Use update credentials API to set email and password.',
-      shelter: shelter.toObject(),
-    };
   }
 
   async updateCredentials(id: string, updateCredentialsDto: UpdateShelterCredentialsDto) {
@@ -220,10 +357,11 @@ export class SheltersService {
 
   async findAll() {
     // Show ALL shelters including deleted ones (status will show "deleted" for deleted shelters)
+    // Sort by createdAt descending to show latest first
     const shelters = await this.shelterModel
       .find({})
       .select('-password')
-      .sort({ name: 1 })
+      .sort({ createdAt: -1 }) // Latest first (descending order)
       .lean()
       .exec();
     // Update status to "deleted" for deleted shelters

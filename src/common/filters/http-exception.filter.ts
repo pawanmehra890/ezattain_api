@@ -51,7 +51,30 @@ export class HttpExceptionFilter implements ExceptionFilter {
             });
         }
 
-        console.error('Error:', errorResponse);
+        // Log full error details for debugging
+        console.error('═══════════════════════════════════════════════════════');
+        console.error('❌ ERROR CAUGHT BY EXCEPTION FILTER');
+        console.error('═══════════════════════════════════════════════════════');
+        console.error('Path:', request.url);
+        console.error('Method:', request.method);
+        console.error('Status:', status);
+        console.error('Error Response:', JSON.stringify(errorResponse, null, 2));
+        
+        // Log the actual exception details
+        if (exception instanceof Error) {
+            console.error('Error Name:', exception.name);
+            console.error('Error Message:', exception.message);
+            console.error('Error Stack:', exception.stack);
+        } else {
+            console.error('Exception Type:', typeof exception);
+            console.error('Exception:', exception);
+        }
+        
+        // Log request body if available
+        if (request.body) {
+            console.error('Request Body:', JSON.stringify(request.body, null, 2));
+        }
+        console.error('═══════════════════════════════════════════════════════');
 
         response.status(status).json(errorResponse);
     }

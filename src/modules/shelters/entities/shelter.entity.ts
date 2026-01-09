@@ -48,3 +48,6 @@ export class Shelter {
 
 export const ShelterSchema = SchemaFactory.createForClass(Shelter);
 
+// Ensure email index is sparse (allows multiple null values)
+// This fixes the duplicate key error when creating shelters without email
+ShelterSchema.index({ email: 1 }, { unique: true, sparse: true });

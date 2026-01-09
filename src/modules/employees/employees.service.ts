@@ -22,7 +22,41 @@ export class EmployeesService {
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     @InjectModel(Department.name) private departmentModel: Model<DepartmentDocument>,
     private readonly emailService: EmailService,
-  ) { }
+  ) {
+    // Fix phone index to be compound unique (phone + shelterId) instead of global unique
+    this.fixPhoneIndex().catch(error => {
+      this.logger.warn(`Failed to fix phone index: ${error.message}`);
+    });
+  }
+
+  /**
+   * Ensure phone index is compound unique (phone + shelterId) to allow same phone in different shelters
+   */
+  private async fixPhoneIndex() {
+    try {
+      // Drop existing phone index if it exists (the old global unique index)
+      try {
+        await this.employeeModel.collection.dropIndex('phone_1');
+        this.logger.log('Dropped existing phone index');
+      } catch (error: any) {
+        // Index might not exist, which is fine
+        if (error.code !== 27) { // 27 = IndexNotFound
+          this.logger.warn(`Error dropping phone index: ${error.message}`);
+        }
+      }
+
+      // Create compound unique index on phone + shelterId
+      // This allows the same phone number in different shelters, but unique within each shelter
+      await this.employeeModel.collection.createIndex(
+        { phone: 1, shelterId: 1 },
+        { unique: true, name: 'phone_1_shelterId_1' }
+      );
+      this.logger.log('Created compound unique index on phone + shelterId');
+    } catch (error: any) {
+      this.logger.error(`Error fixing phone index: ${error.message}`);
+      // Don't throw - allow service to continue even if index fix fails
+    }
+  }
 
   async create(createEmployeeDto: CreateEmployeeDto, shelterId: string) {
     // shelterId is required (comes from token)
@@ -162,7 +196,7 @@ export class EmployeesService {
       .find(query)
       .select('-password')
       .populate('shelterId', 'name code')
-      .sort({ fullName: 1 })
+      .sort({ createdAt: -1 }) // Latest first (descending order)
       .lean()
       .exec();
 

@@ -8,6 +8,7 @@ import {
   Param,
   HttpCode,
   HttpStatus,
+  Logger,
 } from '@nestjs/common';
 import { SheltersService } from './shelters.service';
 import { CreateShelterDto } from './dto/create-shelter.dto';
@@ -15,12 +16,28 @@ import { UpdateShelterCredentialsDto } from './dto/update-shelter-credentials.dt
 
 @Controller('shelters')
 export class SheltersController {
+  private readonly logger = new Logger(SheltersController.name);
+
   constructor(private readonly sheltersService: SheltersService) {}
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() createShelterDto: CreateShelterDto) {
-    return this.sheltersService.create(createShelterDto);
+    try {
+      this.logger.log(`[POST /api/shelters] Received request: ${JSON.stringify(createShelterDto)}`);
+      const result = await this.sheltersService.create(createShelterDto);
+      this.logger.log(`[POST /api/shelters] Success: ${JSON.stringify(result)}`);
+      return result;
+    } catch (error) {
+      this.logger.error(`[POST /api/shelters] Controller error: ${error.message}`, error.stack);
+      this.logger.error(`[POST /api/shelters] Error details: ${JSON.stringify({
+        name: error.name,
+        message: error.message,
+        statusCode: error.statusCode,
+        stack: error.stack,
+      })}`);
+      throw error;
+    }
   }
 
   @Get()

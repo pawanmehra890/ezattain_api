@@ -582,6 +582,52 @@ export class AttendanceService {
       .map(record => {
         const recordObj: any = record.toObject();
 
+        // Ensure arriveTime timestamp is present as Unix timestamp (milliseconds) - convert from arriveTimeStr if needed
+        if (recordObj.arriveTimeStr) {
+          try {
+            let dateObj: Date;
+            
+            // If arriveTime already exists, try to parse it first (might be ISO string or timestamp)
+            if (recordObj.arriveTime) {
+              // Check if it's already a number (timestamp)
+              if (typeof recordObj.arriveTime === 'number') {
+                // Already a timestamp, use it
+                dateObj = new Date(recordObj.arriveTime);
+              } else {
+                // It's a string (ISO format), parse it
+                dateObj = new Date(recordObj.arriveTime);
+              }
+            } else {
+              // Convert arriveTimeStr (format: "YYYY-MM-DD HH:mm:ss") to Date
+              const dateStr = recordObj.arriveTimeStr.trim().replace(' ', 'T');
+              dateObj = new Date(dateStr);
+              
+              // If parsing failed, try manual parsing
+              if (isNaN(dateObj.getTime())) {
+                const parts = recordObj.arriveTimeStr.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})$/);
+                if (parts) {
+                  const [, year, month, day, hour, minute, second] = parts;
+                  dateObj = new Date(
+                    parseInt(year, 10),
+                    parseInt(month, 10) - 1,
+                    parseInt(day, 10),
+                    parseInt(hour, 10),
+                    parseInt(minute, 10),
+                    parseInt(second, 10)
+                  );
+                }
+              }
+            }
+            
+            // Convert to Unix timestamp in milliseconds
+            if (!isNaN(dateObj.getTime())) {
+              recordObj.arriveTime = dateObj.getTime();
+            }
+          } catch (error) {
+            this.logger.warn(`Failed to convert arriveTimeStr to timestamp for record ${recordObj.id}: ${error.message}`);
+          }
+        }
+
         // Remove any machineType from attendance record - we only use device machineType
         delete recordObj.machineType;
 

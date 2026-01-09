@@ -164,10 +164,10 @@ export class CheckInCheckOutService {
       enrollId: checkInDto.enrollId,
       staffName: user.name,
       type: 0,
-      arriveTime: attendanceTime.toISOString(),
+      arriveTime: attendanceTime.getTime(), // Store as Unix timestamp (milliseconds)
       arriveTimeStr: arriveTimeStr,
       inout: 0, // 0 = arrive/arrival
-      mode: 1,
+      mode: null,
       event: 0,
       source: 'manual', // Mark as manual entry
       roomNumber: checkInDto.roomNumber,
@@ -280,7 +280,7 @@ export class CheckInCheckOutService {
       enrollId: checkOutDto.enrollId,
       staffName: user.name,
       type: 0,
-      arriveTime: attendanceTime.toISOString(),
+      arriveTime: attendanceTime.getTime(), // Store as Unix timestamp (milliseconds)
       arriveTimeStr: arriveTimeStr,
       inout: 1, // 1 = departure/check-out
       mode: 1,

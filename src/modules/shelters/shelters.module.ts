@@ -5,6 +5,7 @@ import { SheltersService } from './shelters.service';
 import { Shelter, ShelterSchema } from './entities/shelter.entity';
 import { AuthUser, AuthUserSchema } from '../auth/entities/auth-user.entity';
 import { AuthModule } from '../auth/auth.module';
+import { EmailModule } from '../email/email.module';
 
 @Module({
   imports: [
@@ -13,6 +14,7 @@ import { AuthModule } from '../auth/auth.module';
       { name: AuthUser.name, schema: AuthUserSchema },
     ]),
     AuthModule,
+    EmailModule,
   ],
   controllers: [SheltersController],
   providers: [SheltersService],

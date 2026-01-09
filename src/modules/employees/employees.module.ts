@@ -7,6 +7,7 @@ import { AuthUser, AuthUserSchema } from '../auth/entities/auth-user.entity';
 import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
 import { Department, DepartmentSchema } from '../departments/entities/department.entity';
 import { AuthModule } from '../auth/auth.module';
+import { EmailModule } from '../email/email.module';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { AuthModule } from '../auth/auth.module';
       { name: Department.name, schema: DepartmentSchema },
     ]),
     AuthModule,
+    EmailModule,
   ],
   controllers: [EmployeesController],
   providers: [EmployeesService],

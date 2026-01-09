@@ -1,4 +1,4 @@
-import { Injectable, Logger, ConflictException, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, ConflictException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as bcrypt from 'bcrypt';
@@ -6,6 +6,7 @@ import { Shelter, ShelterDocument } from './entities/shelter.entity';
 import { CreateShelterDto } from './dto/create-shelter.dto';
 import { UpdateShelterCredentialsDto } from './dto/update-shelter-credentials.dto';
 import { AuthUser, AuthUserDocument } from '../auth/entities/auth-user.entity';
+import { EmailService } from '../email/email.service';
 
 @Injectable()
 export class SheltersService {
@@ -14,6 +15,7 @@ export class SheltersService {
   constructor(
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     @InjectModel(AuthUser.name) private authUserModel: Model<AuthUserDocument>,
+    private readonly emailService: EmailService,
   ) { }
 
   async create(createShelterDto: CreateShelterDto) {
@@ -38,6 +40,9 @@ export class SheltersService {
       if (createShelterDto.address !== undefined) updateData.address = createShelterDto.address;
       if (createShelterDto.city !== undefined) updateData.city = createShelterDto.city;
       if (createShelterDto.phone !== undefined) updateData.phone = createShelterDto.phone;
+      if (createShelterDto.state !== undefined) updateData.state = createShelterDto.state;
+      if (createShelterDto.token !== undefined) updateData.token = createShelterDto.token;
+      if (createShelterDto.customerId !== undefined) updateData.customerId = createShelterDto.customerId;
       if (createShelterDto.isActive !== undefined) updateData.isActive = createShelterDto.isActive;
 
       const updatedShelter = await this.shelterModel
@@ -61,6 +66,11 @@ export class SheltersService {
     }
 
     // No id -> CREATE new shelter
+    // Validate required fields for creation
+    if (!createShelterDto.name || !createShelterDto.code) {
+      throw new BadRequestException('Name and code are required when creating a new shelter');
+    }
+
     // Check if shelter code already exists
     const existingShelter = await this.shelterModel.findOne({ code: createShelterDto.code });
     if (existingShelter) {
@@ -74,6 +84,9 @@ export class SheltersService {
       address: createShelterDto.address,
       city: createShelterDto.city,
       phone: createShelterDto.phone,
+      state: createShelterDto.state,
+      token: createShelterDto.token,
+      customerId: createShelterDto.customerId,
       role: 'shelter',
       isActive: createShelterDto.isActive ?? true,
     });
@@ -151,6 +164,49 @@ export class SheltersService {
     // Return shelter without password
     const { password, ...shelterWithoutPassword } = updatedShelter.toObject();
 
+    // Send email notifications (non-blocking)
+    const isNewAccount = !shelter.email; // If shelter had no email before, it's a new account
+    const shelterName = updatedShelter.name || 'Shelter';
+
+    // If it's a new account (no previous email), send account created notification
+    if (isNewAccount) {
+      this.emailService.sendAccountCredentialsEmail(
+        updateCredentialsDto.email,
+        shelterName,
+        updateCredentialsDto.email,
+        updateCredentialsDto.password,
+        'created',
+        'shelter',
+      ).catch(error => {
+        this.logger.error(`Failed to send account creation email: ${error.message}`);
+      });
+    } else {
+      // If email was changed, send account updated notification
+      if (updateCredentialsDto.email !== shelter.email) {
+        this.emailService.sendAccountCredentialsEmail(
+          updateCredentialsDto.email,
+          shelterName,
+          updateCredentialsDto.email,
+          updateCredentialsDto.password,
+          'updated',
+          'shelter',
+        ).catch(error => {
+          this.logger.error(`Failed to send account update email: ${error.message}`);
+        });
+      } else {
+        // Only password was updated, send password update notification
+        this.emailService.sendPasswordUpdateEmail(
+          updateCredentialsDto.email,
+          shelterName,
+          updateCredentialsDto.email,
+          updateCredentialsDto.password,
+          'shelter',
+        ).catch(error => {
+          this.logger.error(`Failed to send password update email: ${error.message}`);
+        });
+      }
+    }
+
     return {
       message: 'Shelter credentials updated successfully',
       shelter: shelterWithoutPassword,
@@ -163,13 +219,18 @@ export class SheltersService {
   }
 
   async findAll() {
-    // Only hide soft-deleted shelters; show both active and inactive
+    // Show ALL shelters including deleted ones (status will show "deleted" for deleted shelters)
     const shelters = await this.shelterModel
-      .find({ isDeleted: { $ne: true } })
+      .find({})
       .select('-password')
       .sort({ name: 1 })
+      .lean()
       .exec();
-    return shelters;
+    // Update status to "deleted" for deleted shelters
+    return shelters.map(shelter => ({
+      ...shelter,
+      status: shelter.isDeleted ? 'deleted' : (shelter.isActive ? 'active' : 'inactive'),
+    }));
   }
 
   async findOne(id: string) {

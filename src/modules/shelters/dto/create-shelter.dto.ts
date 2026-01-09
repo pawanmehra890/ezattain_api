@@ -7,12 +7,12 @@ export class CreateShelterDto {
     id?: string;
 
     @IsString()
-    @IsNotEmpty()
-    name: string;
+    @IsOptional()
+    name?: string;
 
     @IsString()
-    @IsNotEmpty()
-    code: string;
+    @IsOptional()
+    code?: string;
 
     @IsString()
     @IsOptional()
@@ -25,6 +25,18 @@ export class CreateShelterDto {
     @IsString()
     @IsOptional()
     phone?: string;
+
+    @IsString()
+    @IsOptional()
+    state?: string;
+
+    @IsString()
+    @IsOptional()
+    token?: string;
+
+    @IsString()
+    @IsOptional()
+    customerId?: string;
 
     @IsBoolean()
     @IsOptional()

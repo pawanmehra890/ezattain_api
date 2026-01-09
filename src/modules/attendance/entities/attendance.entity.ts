@@ -27,7 +27,7 @@ export class Attendance {
   supplementId?: string;
 
   @Prop()
-  arriveTime?: string;
+  arriveTime?: number;
 
   @Prop()
   arriveTimeStr?: string;

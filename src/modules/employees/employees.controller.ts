@@ -39,38 +39,49 @@ export class EmployeesController {
     @Query('shelterId') shelterIdParam?: string,
     @Query('departmentId') departmentIdParam?: string,
   ) {
-    // Get shelterId from authenticated user token
+    // Get shelterId and role from authenticated user token
     const tokenShelterId = req.user?.shelterId;
+    const userRole = req.user?.role;
+    const isAdmin = userRole === 'admin';
 
     // If user is a shelter (has shelterId in token), always restrict to that shelter
     if (tokenShelterId) {
       // Optional department filter
+      // Shelter users should NOT see deleted employees
       return this.employeesService.findByShelter(
         tokenShelterId,
         departmentIdParam,
+        false, // showDeleted = false for shelter users
       );
     }
 
     // Admin / non-shelter: can filter by shelterId and/or departmentId from query
-    return this.employeesService.findAll(shelterIdParam, departmentIdParam);
+    // Admin can see ALL employees including deleted
+    return this.employeesService.findAll(shelterIdParam, departmentIdParam, isAdmin);
   }
 
   @Get(':id')
   async findOne(@Param('id') id: string, @Request() req: any) {
     const shelterId = req.user?.shelterId;
-    return this.employeesService.findOne(id, shelterId);
+    const userRole = req.user?.role;
+    const isAdmin = userRole === 'admin';
+    return this.employeesService.findOne(id, shelterId, isAdmin);
   }
 
   @Get('email/:email')
   async findByEmail(@Param('email') email: string, @Request() req: any) {
     const shelterId = req.user?.shelterId;
-    return this.employeesService.findByEmail(email, shelterId);
+    const userRole = req.user?.role;
+    const isAdmin = userRole === 'admin';
+    return this.employeesService.findByEmail(email, shelterId, isAdmin);
   }
 
   @Get('phone/:phone')
   async findByPhone(@Param('phone') phone: string, @Request() req: any) {
     const shelterId = req.user?.shelterId;
-    return this.employeesService.findByPhone(phone, shelterId);
+    const userRole = req.user?.role;
+    const isAdmin = userRole === 'admin';
+    return this.employeesService.findByPhone(phone, shelterId, isAdmin);
   }
 
   @Post('bulk-upload')

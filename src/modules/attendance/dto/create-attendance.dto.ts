@@ -29,9 +29,9 @@ export class CreateAttendanceDto {
   @IsOptional()
   supplementId?: string;
 
-  @IsString()
+  @IsNumber()
   @IsOptional()
-  arriveTime?: string;
+  arriveTime?: number;
 
   @IsString()
   @IsOptional()

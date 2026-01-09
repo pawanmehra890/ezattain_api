@@ -20,6 +20,15 @@ export class Shelter {
   @Prop()
   phone?: string;
 
+  @Prop()
+  state?: string;
+
+  @Prop()
+  token?: string;
+
+  @Prop()
+  customerId?: string;
+
   @Prop({ unique: true, sparse: true })
   email?: string;
 

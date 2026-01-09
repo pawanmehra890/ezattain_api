@@ -10,6 +10,7 @@ import { UploadExcelDto } from './dto/upload-excel.dto';
 import { AuthUser, AuthUserDocument } from '../auth/entities/auth-user.entity';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 import { Department, DepartmentDocument } from '../departments/entities/department.entity';
+import { EmailService } from '../email/email.service';
 
 @Injectable()
 export class EmployeesService {
@@ -20,6 +21,7 @@ export class EmployeesService {
     @InjectModel(AuthUser.name) private authUserModel: Model<AuthUserDocument>,
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     @InjectModel(Department.name) private departmentModel: Model<DepartmentDocument>,
+    private readonly emailService: EmailService,
   ) { }
 
   async create(createEmployeeDto: CreateEmployeeDto, shelterId: string) {
@@ -94,9 +96,42 @@ export class EmployeesService {
     // Return employee without password
     const { password, ...employeeWithoutPassword } = employee.toObject();
 
+    // Enrich with department name
+    const [enriched] = await this.enrichWithDepartmentName([employeeWithoutPassword]);
+
+    // Get department name from department table if department ID exists
+    let departmentName: string | undefined = undefined;
+    if (createEmployeeDto.department) {
+      const deptId = Number(createEmployeeDto.department);
+      if (!isNaN(deptId)) {
+        const department = await this.departmentModel.findOne({ id: deptId }).select('name').lean().exec();
+        if (department) {
+          departmentName = department.name;
+        }
+      }
+    }
+
+    // Send email notification with all employee information (non-blocking)
+    this.emailService.sendAccountCredentialsEmail(
+      createEmployeeDto.email,
+      createEmployeeDto.fullName,
+      createEmployeeDto.email,
+      createEmployeeDto.password,
+      'created',
+      'employee',
+      {
+        phone: createEmployeeDto.phone,
+        department: departmentName || createEmployeeDto.department, // Use department name if found, otherwise use the ID
+        sex: createEmployeeDto.sex,
+        status: createEmployeeDto.status || 'active',
+      },
+    ).catch(error => {
+      this.logger.error(`Failed to send account creation email: ${error.message}`);
+    });
+
     return {
       message: 'Employee created successfully',
-      employee: employeeWithoutPassword,
+      employee: enriched,
       authUser: {
         email: authUser.email,
         role: authUser.role,
@@ -108,8 +143,13 @@ export class EmployeesService {
   // Get employees with optional filters:
   // - shelterId: filter by shelter
   // - departmentId: filter by department (Yunatt dept id)
-  async findAll(shelterId?: string, departmentId?: string) {
-    const query: any = { isDeleted: { $ne: true } }; // Exclude soft-deleted employees
+  // - showDeleted: if true, show all employees including deleted (admin only); if false, exclude deleted (shelter users)
+  async findAll(shelterId?: string, departmentId?: string, showDeleted: boolean = false) {
+    const query: any = {};
+    // Only show deleted employees if showDeleted is true (admin)
+    if (!showDeleted) {
+      query.isDeleted = { $ne: true }; // Exclude deleted employees for shelter users
+    }
     if (shelterId) {
       query.shelterId = shelterId;
     }
@@ -127,11 +167,20 @@ export class EmployeesService {
       .exec();
 
     // Map department (which currently holds department ID) to department name
-    return this.enrichWithDepartmentName(employees);
+    // Also update status to "deleted" for deleted employees (only if showDeleted is true)
+    const enriched = await this.enrichWithDepartmentName(employees);
+    return enriched.map(emp => ({
+      ...emp,
+      status: emp.isDeleted ? 'deleted' : emp.status,
+    }));
   }
 
-  async findOne(id: string, shelterId?: string) {
-    const query: any = { _id: id, isDeleted: { $ne: true } }; // Exclude soft-deleted employees
+  async findOne(id: string, shelterId?: string, showDeleted: boolean = false) {
+    const query: any = { _id: id };
+    // Only show deleted employees if showDeleted is true (admin)
+    if (!showDeleted) {
+      query.isDeleted = { $ne: true }; // Exclude deleted employees for shelter users
+    }
     if (shelterId) {
       query.shelterId = shelterId; // Filter by shelter if provided
     }
@@ -146,15 +195,22 @@ export class EmployeesService {
       throw new NotFoundException(`Employee with ID ${id} not found${shelterId ? ' in this shelter' : ''}`);
     }
     const [enriched] = await this.enrichWithDepartmentName([employee]);
-    return enriched;
+    return {
+      ...enriched,
+      status: enriched.isDeleted ? 'deleted' : enriched.status,
+    };
   }
 
-  async findByShelter(shelterId: string, departmentId?: string) {
-    return this.findAll(shelterId, departmentId);
+  async findByShelter(shelterId: string, departmentId?: string, showDeleted: boolean = false) {
+    return this.findAll(shelterId, departmentId, showDeleted);
   }
 
-  async findByEmail(email: string, shelterId?: string) {
-    const query: any = { email, isDeleted: { $ne: true } }; // Exclude soft-deleted employees
+  async findByEmail(email: string, shelterId?: string, showDeleted: boolean = false) {
+    const query: any = { email };
+    // Only show deleted employees if showDeleted is true (admin)
+    if (!showDeleted) {
+      query.isDeleted = { $ne: true }; // Exclude deleted employees for shelter users
+    }
     if (shelterId) {
       query.shelterId = shelterId; // Filter by shelter if provided
     }
@@ -165,12 +221,20 @@ export class EmployeesService {
       .populate('shelterId', 'name code')
       .lean()
       .exec();
+    if (!employee) return null;
     const [enriched] = await this.enrichWithDepartmentName([employee]);
-    return enriched;
+    return {
+      ...enriched,
+      status: enriched.isDeleted ? 'deleted' : enriched.status,
+    };
   }
 
-  async findByPhone(phone: string, shelterId?: string) {
-    const query: any = { phone, isDeleted: { $ne: true } }; // Exclude soft-deleted employees
+  async findByPhone(phone: string, shelterId?: string, showDeleted: boolean = false) {
+    const query: any = { phone };
+    // Only show deleted employees if showDeleted is true (admin)
+    if (!showDeleted) {
+      query.isDeleted = { $ne: true }; // Exclude deleted employees for shelter users
+    }
     if (shelterId) {
       query.shelterId = shelterId; // Filter by shelter if provided
     }
@@ -181,8 +245,12 @@ export class EmployeesService {
       .populate('shelterId', 'name code')
       .lean()
       .exec();
+    if (!employee) return null;
     const [enriched] = await this.enrichWithDepartmentName([employee]);
-    return enriched;
+    return {
+      ...enriched,
+      status: enriched.isDeleted ? 'deleted' : enriched.status,
+    };
   }
 
   async bulkUpload(uploadExcelDto: UploadExcelDto, shelterId: string) {
@@ -333,15 +401,20 @@ export class EmployeesService {
   }
 
   async update(id: string, updateEmployeeDto: UpdateEmployeeDto, shelterId?: string) {
-    // Find employee (exclude soft-deleted)
-    const query: any = { _id: id, isDeleted: { $ne: true } };
+    // Find employee (include deleted - but we'll check if it's deleted and prevent updates)
+    const query: any = { _id: id };
     if (shelterId) {
       query.shelterId = shelterId; // Filter by shelter if provided
     }
 
     const employee = await this.employeeModel.findOne(query).exec();
     if (!employee) {
-      throw new NotFoundException(`Employee with ID ${id} not found${shelterId ? ' in this shelter' : ''} or is deleted`);
+      throw new NotFoundException(`Employee with ID ${id} not found${shelterId ? ' in this shelter' : ''}`);
+    }
+
+    // Prevent updating deleted employees
+    if (employee.isDeleted) {
+      throw new NotFoundException(`Employee with ID ${id} is deleted and cannot be updated`);
     }
 
     // Check if email is being updated and if it already exists
@@ -445,9 +518,66 @@ export class EmployeesService {
 
     this.logger.log(`Employee updated: ${updated.fullName} (${updated.email})`);
 
+    // Send comprehensive update email notification (non-blocking)
+    // This will send email whenever any field is updated
+    const finalEmail = updateEmployeeDto.email || employee.email;
+    const finalName = updateEmployeeDto.fullName || employee.fullName;
+
+    // Get department names for old and new department IDs
+    const getDepartmentName = async (deptId: string | number | undefined): Promise<string | undefined> => {
+      if (!deptId) return undefined;
+      const deptIdNum = Number(deptId);
+      if (isNaN(deptIdNum)) return undefined;
+      const department = await this.departmentModel.findOne({ id: deptIdNum }).select('name').lean().exec();
+      return department ? department.name : undefined;
+    };
+
+    const oldDeptId = employee.department;
+    const newDeptId = updateEmployeeDto.department !== undefined ? updateEmployeeDto.department : employee.department;
+
+    const [oldDepartmentName, newDepartmentName] = await Promise.all([
+      getDepartmentName(oldDeptId),
+      getDepartmentName(newDeptId),
+    ]);
+
+    // Prepare old and new data for comparison (use department names)
+    const oldData = {
+      email: employee.email,
+      fullName: employee.fullName,
+      phone: employee.phone,
+      department: oldDepartmentName || oldDeptId, // Use name if found, otherwise ID
+      sex: employee.sex,
+      status: employee.status,
+      isActive: employee.isActive,
+    };
+
+    const updatedData = {
+      email: updateEmployeeDto.email || employee.email,
+      fullName: updateEmployeeDto.fullName || employee.fullName,
+      phone: updateEmployeeDto.phone || employee.phone,
+      department: newDepartmentName || newDeptId, // Use name if found, otherwise ID
+      sex: updateEmployeeDto.sex !== undefined ? updateEmployeeDto.sex : employee.sex,
+      status: updateEmployeeDto.status || employee.status,
+      isActive: updateEmployeeDto.isActive !== undefined ? updateEmployeeDto.isActive : employee.isActive,
+      password: updateEmployeeDto.password || undefined, // Only include if password was updated
+    };
+
+    // Send comprehensive update email with all changes
+    this.emailService.sendEmployeeUpdateEmail(
+      finalEmail,
+      finalName,
+      updatedData,
+      oldData,
+    ).catch(error => {
+      this.logger.error(`Failed to send employee update email: ${error.message}`);
+    });
+
     return {
       message: 'Employee updated successfully',
-      employee: employeeWithoutPassword,
+      employee: {
+        ...employeeWithoutPassword,
+        status: employeeWithoutPassword.isDeleted ? 'deleted' : employeeWithoutPassword.status,
+      },
     };
   }
 
@@ -489,7 +619,10 @@ export class EmployeesService {
 
     return {
       message: 'Employee deleted successfully (soft delete)',
-      employee: enriched,
+      employee: {
+        ...enriched,
+        status: 'deleted',
+      },
     };
   }
 

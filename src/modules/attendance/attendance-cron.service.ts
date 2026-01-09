@@ -234,6 +234,49 @@ export class AttendanceCronService {
                             this.logger.warn(`No arriveTimeStr or arriveTime for record ${recordId}, using current datetime: ${currentDateTime}`);
                         }
 
+                        // Convert arriveTimeStr to Unix timestamp (milliseconds)
+                        // Format: "YYYY-MM-DD HH:mm:ss" -> Unix timestamp (number)
+                        let arriveTimeTimestamp: number | undefined;
+                        try {
+                            // Parse the string format "YYYY-MM-DD HH:mm:ss" to Date
+                            // The format is: "2026-01-09 02:44:00"
+                            const dateStr = arriveTimeStrValue.trim();
+
+                            // Try parsing with space replaced by 'T' (ISO-like format)
+                            const isoLikeStr = dateStr.replace(' ', 'T');
+                            let dateObj = new Date(isoLikeStr);
+
+                            // Validate the date is valid
+                            if (isNaN(dateObj.getTime())) {
+                                // If parsing failed, try manual parsing
+                                const parts = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})$/);
+                                if (parts) {
+                                    const [, year, month, day, hour, minute, second] = parts;
+                                    dateObj = new Date(
+                                        parseInt(year, 10),
+                                        parseInt(month, 10) - 1, // Month is 0-indexed
+                                        parseInt(day, 10),
+                                        parseInt(hour, 10),
+                                        parseInt(minute, 10),
+                                        parseInt(second, 10)
+                                    );
+                                } else {
+                                    // Last resort: try direct parsing
+                                    dateObj = new Date(dateStr);
+                                    if (isNaN(dateObj.getTime())) {
+                                        this.logger.warn(`Failed to parse arriveTimeStr "${arriveTimeStrValue}" for record ${recordId}, using current time`);
+                                        dateObj = new Date();
+                                    }
+                                }
+                            }
+
+                            // Convert to Unix timestamp in milliseconds
+                            arriveTimeTimestamp = dateObj.getTime();
+                        } catch (error) {
+                            this.logger.warn(`Error parsing arriveTimeStr "${arriveTimeStrValue}" for record ${recordId}: ${error.message}. Using current time.`);
+                            arriveTimeTimestamp = Date.now();
+                        }
+
                         return {
                             id: recordId,
                             staffId: record.staffId,
@@ -242,7 +285,7 @@ export class AttendanceCronService {
                             staffName: record.staffName,
                             type: typeValue,
                             supplementId: supplementIdValue,
-                            arriveTime: record.arriveTime || undefined,
+                            arriveTime: arriveTimeTimestamp, // Store as Unix timestamp (milliseconds)
                             arriveTimeStr: arriveTimeStrValue,
                             series: series,
                             mode: modeValue,

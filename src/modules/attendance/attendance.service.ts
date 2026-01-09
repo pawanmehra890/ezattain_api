@@ -385,23 +385,48 @@ export class AttendanceService {
       }
     }
 
-    // Add date range filter if provided - check arriveTimeStr between start and end dates
+    // Add date range filter if provided - use arriveTime timestamp for accurate filtering
     if (filters.startDate && filters.endDate) {
       // Normalize dates to YYYY-MM-DD format (handles MM/DD/YYYY, DD/MM/YYYY, etc.)
       const normalizedStartDate = this.normalizeDate(filters.startDate);
       const normalizedEndDate = this.normalizeDate(filters.endDate);
 
-      // Handle date comparison: attendance has format "2025-12-26 23:42:00"
-      // User provides dates like "2025-12-28" or "10/12/2025" - normalize first, then compare
-      // Convert to start of day and end of day for proper comparison
+      // Convert dates to UTC timestamps (milliseconds)
+      // Start of day in UTC: YYYY-MM-DD 00:00:00 UTC
+      // End of day in UTC: YYYY-MM-DD 23:59:59.999 UTC
+      const startDateUTC = new Date(`${normalizedStartDate}T00:00:00.000Z`);
+      const endDateUTC = new Date(`${normalizedEndDate}T23:59:59.999Z`);
+
+      const startTimestamp = startDateUTC.getTime();
+      const endTimestamp = endDateUTC.getTime();
+
+      // Also keep arriveTimeStr filter for backward compatibility (in case some records don't have arriveTime yet)
       const startDateStr = normalizedStartDate.length === 10 ? `${normalizedStartDate} 00:00:00` : normalizedStartDate;
       const endDateStr = normalizedEndDate.length === 10 ? `${normalizedEndDate} 23:59:59` : normalizedEndDate;
 
-      const dateFilter = {
-        arriveTimeStr: {
-          $gte: startDateStr,
-          $lte: endDateStr,
-        },
+      // Filter by both arriveTime (timestamp) and arriveTimeStr (for records that might not have timestamp yet)
+      const dateFilter: any = {
+        $or: [
+          // Primary filter: use timestamp if available
+          {
+            arriveTime: {
+              $gte: startTimestamp,
+              $lte: endTimestamp,
+            },
+          },
+          // Fallback: use string format for records without timestamp
+          {
+            $and: [
+              { arriveTime: { $exists: false } },
+              {
+                arriveTimeStr: {
+                  $gte: startDateStr,
+                  $lte: endDateStr,
+                },
+              },
+            ],
+          },
+        ],
       };
 
       // Combine date filter with existing query conditions
@@ -477,13 +502,22 @@ export class AttendanceService {
           query.arriveTimeStr = dateFilter.arriveTimeStr;
         }
       }
-      this.logger.log(`Date filter: ${startDateStr} to ${endDateStr}`);
+      this.logger.log(`Date filter (UTC timestamps): ${startTimestamp} (${startDateUTC.toISOString()}) to ${endTimestamp} (${endDateUTC.toISOString()})`);
+      this.logger.log(`Date filter (string fallback): ${startDateStr} to ${endDateStr}`);
     }
 
     this.logger.log(`Final query: ${JSON.stringify(query, null, 2)}`);
 
+    // Sort by arriveTime timestamp (descending for latest first), fallback to arriveTimeStr if timestamp not available
     const [rows, total] = await Promise.all([
-      this.attendanceModel.find(query).sort({ arriveTimeStr: -1 }).skip(skip).limit(limit).exec(),
+      this.attendanceModel.find(query)
+        .sort({
+          arriveTime: -1,  // Primary sort: timestamp (latest first)
+          arriveTimeStr: -1  // Fallback sort: string format (for records without timestamp)
+        })
+        .skip(skip)
+        .limit(limit)
+        .exec(),
       this.attendanceModel.countDocuments(query).exec(),
     ]);
 
@@ -583,10 +617,11 @@ export class AttendanceService {
         const recordObj: any = record.toObject();
 
         // Ensure arriveTime timestamp is present as Unix timestamp (milliseconds) - convert from arriveTimeStr if needed
+        // Note: arriveTimeStr is typically in IST (India Standard Time, UTC+5:30)
         if (recordObj.arriveTimeStr) {
           try {
             let dateObj: Date;
-            
+
             // If arriveTime already exists, try to parse it first (might be ISO string or timestamp)
             if (recordObj.arriveTime) {
               // Check if it's already a number (timestamp)
@@ -599,27 +634,37 @@ export class AttendanceService {
               }
             } else {
               // Convert arriveTimeStr (format: "YYYY-MM-DD HH:mm:ss") to Date
-              const dateStr = recordObj.arriveTimeStr.trim().replace(' ', 'T');
-              dateObj = new Date(dateStr);
-              
-              // If parsing failed, try manual parsing
-              if (isNaN(dateObj.getTime())) {
-                const parts = recordObj.arriveTimeStr.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})$/);
-                if (parts) {
-                  const [, year, month, day, hour, minute, second] = parts;
-                  dateObj = new Date(
+              // The time is likely in IST (UTC+5:30), so we need to parse it correctly
+              const dateStr = recordObj.arriveTimeStr.trim();
+              const parts = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})$/);
+
+              if (parts) {
+                const [, year, month, day, hour, minute, second] = parts;
+                // Parse the date string as IST (UTC+5:30)
+                // Create a date object treating the input as IST, then convert to UTC
+                // IST offset: +5:30 = 5*60*60*1000 + 30*60*1000 = 19800000 ms
+                const istOffsetMs = 5 * 60 * 60 * 1000 + 30 * 60 * 1000; // 19800000 ms
+                // Create UTC date from the IST values
+                const utcDate = new Date(
+                  Date.UTC(
                     parseInt(year, 10),
                     parseInt(month, 10) - 1,
                     parseInt(day, 10),
                     parseInt(hour, 10),
                     parseInt(minute, 10),
                     parseInt(second, 10)
-                  );
-                }
+                  )
+                );
+                // Subtract IST offset to get actual UTC time
+                dateObj = new Date(utcDate.getTime() - istOffsetMs);
+              } else {
+                // Fallback: try parsing as-is
+                const fallbackStr = dateStr.replace(' ', 'T');
+                dateObj = new Date(fallbackStr);
               }
             }
-            
-            // Convert to Unix timestamp in milliseconds
+
+            // Convert to Unix timestamp in milliseconds (UTC)
             if (!isNaN(dateObj.getTime())) {
               recordObj.arriveTime = dateObj.getTime();
             }
@@ -747,6 +792,10 @@ export class AttendanceService {
     return {
       total: finalTotal,
       rows: rowsWithMachineInfo,
+      timezone: {
+        filter: 'UTC',
+        note: 'Date filtering uses UTC timestamps. arriveTimeStr is in IST (UTC+5:30) format.',
+      },
     };
   }
 

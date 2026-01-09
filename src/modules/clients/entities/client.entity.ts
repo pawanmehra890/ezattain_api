@@ -8,11 +8,11 @@ export class Client {
   @Prop({ required: true })
   fullName: string;
 
-  @Prop()
-  email?: string;
+  @Prop({ required: true })
+  email: string;
 
-  @Prop()
-  phone?: string;
+  @Prop({ required: true })
+  phone: string;
 
   @Prop()
   address?: string;
@@ -51,3 +51,8 @@ export class Client {
 
 export const ClientSchema = SchemaFactory.createForClass(Client);
 
+// Create compound unique indexes on email + shelterId and phone + shelterId
+// This ensures email and phone are unique per shelter (not globally)
+// Same email/phone can exist in different shelters
+ClientSchema.index({ email: 1, shelterId: 1 }, { unique: true });
+ClientSchema.index({ phone: 1, shelterId: 1 }, { unique: true });

@@ -43,26 +43,22 @@ export class ClientsService {
       throw new NotFoundException(`Shelter with ID ${actualShelterId} not found`);
     }
 
-    // Check for duplicate email within the same shelter (if email provided)
-    if (createClientDto.email) {
-      const existingClient = await this.clientModel.findOne({
-        email: createClientDto.email,
-        shelterId: actualShelterId,
-      }).exec();
-      if (existingClient) {
-        throw new ConflictException(`Client with email ${createClientDto.email} already exists in this shelter`);
-      }
+    // Check for duplicate email within the same shelter (email is required)
+    const existingClientByEmail = await this.clientModel.findOne({
+      email: createClientDto.email,
+      shelterId: actualShelterId,
+    }).exec();
+    if (existingClientByEmail) {
+      throw new ConflictException(`Client with email ${createClientDto.email} already exists in this shelter`);
     }
 
-    // Check for duplicate phone within the same shelter (if phone provided)
-    if (createClientDto.phone) {
-      const existingClient = await this.clientModel.findOne({
-        phone: createClientDto.phone,
-        shelterId: actualShelterId,
-      }).exec();
-      if (existingClient) {
-        throw new ConflictException(`Client with phone ${createClientDto.phone} already exists in this shelter`);
-      }
+    // Check for duplicate phone within the same shelter (phone is required)
+    const existingClientByPhone = await this.clientModel.findOne({
+      phone: createClientDto.phone,
+      shelterId: actualShelterId,
+    }).exec();
+    if (existingClientByPhone) {
+      throw new ConflictException(`Client with phone ${createClientDto.phone} already exists in this shelter`);
     }
 
     // Create client in our local database

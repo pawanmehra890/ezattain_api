@@ -5,6 +5,7 @@ import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
 import { Device, DeviceDocument } from './entities/device.entity';
+import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 import { AddDeviceDto } from './dto/add-device.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
 
@@ -14,6 +15,7 @@ export class DevicesService {
 
   constructor(
     @InjectModel(Device.name) private deviceModel: Model<DeviceDocument>,
+    @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
   ) { }
@@ -68,7 +70,7 @@ export class DevicesService {
       };
 
       // Check if device already exists within the same shelter
-      const existing = await this.deviceModel.findOne({ 
+      const existing = await this.deviceModel.findOne({
         series: deviceData.series,
         shelterId: shelterId,
       });
@@ -77,20 +79,27 @@ export class DevicesService {
         const updated = await this.deviceModel.findByIdAndUpdate(existing._id, deviceData, {
           new: true,
         });
+        if (!updated) {
+          throw new Error('Failed to update device in local database');
+        }
         this.logger.log(`Device updated in local database: ${deviceData.name}`);
+        // Enrich with shelter name
+        const [enrichedDevice] = await this.enrichWithShelterName([updated.toObject()]);
         return {
           message: 'Device added to external API and updated in local database',
           externalApiResponse: response.data,
-          localDevice: updated,
+          localDevice: enrichedDevice,
         };
       } else {
         // Create new device
         const created = await this.deviceModel.create(deviceData);
         this.logger.log(`Device created in local database: ${deviceData.name}`);
+        // Enrich with shelter name
+        const [enrichedDevice] = await this.enrichWithShelterName([created.toObject()]);
         return {
           message: 'Device added to external API and saved to local database',
           externalApiResponse: response.data,
-          localDevice: created,
+          localDevice: enrichedDevice,
         };
       }
     } catch (error) {
@@ -99,23 +108,89 @@ export class DevicesService {
     }
   }
 
-  // Get all devices
+  // Get all devices with shelter name
   async findAll() {
-    return this.deviceModel.find().sort({ name: 1 }).exec();
+    const devices = await this.deviceModel.find().sort({ name: 1 }).lean().exec();
+    return this.enrichWithShelterName(devices);
   }
 
-  // Get all devices for a shelter
+  // Get all devices for a shelter with shelter name
   async findByShelter(shelterId: string) {
-    return this.deviceModel.find({ shelterId }).sort({ name: 1 }).exec();
+    // Try both ObjectId and string formats to ensure we find all devices
+    // Mongoose should handle both, but we'll be explicit
+    let shelterObjectId: Types.ObjectId;
+    try {
+      shelterObjectId = new Types.ObjectId(shelterId);
+    } catch (error) {
+      this.logger.error(`Invalid shelterId format: ${shelterId}`);
+      throw new BadRequestException(`Invalid shelter ID format: ${shelterId}`);
+    }
+
+    this.logger.log(`Querying devices for shelter: ${shelterId} (ObjectId: ${shelterObjectId.toString()})`);
+
+    // Query with ObjectId - Mongoose will match ObjectId fields correctly
+    const devices = await this.deviceModel.find({
+      shelterId: shelterObjectId
+    }).sort({ name: 1 }).lean().exec();
+
+    this.logger.log(`Found ${devices.length} devices for shelter ${shelterId}`);
+
+    // Log first few device shelterIds for debugging
+    if (devices.length > 0) {
+      this.logger.log(`Sample device shelterIds: ${devices.slice(0, 3).map(d => d.shelterId?.toString()).join(', ')}`);
+    } else {
+      // If no devices found, check if there are any devices at all
+      const totalDevices = await this.deviceModel.countDocuments().exec();
+      this.logger.warn(`No devices found for shelter ${shelterId}. Total devices in database: ${totalDevices}`);
+
+      // Check if there are devices with similar shelterId (for debugging)
+      const allDevices = await this.deviceModel.find().select('series shelterId').limit(5).lean().exec();
+      this.logger.warn(`Sample device shelterIds in DB: ${allDevices.map(d => ({ series: d.series, shelterId: d.shelterId?.toString() })).join(', ')}`);
+    }
+
+    return this.enrichWithShelterName(devices);
   }
 
-  // Get device by series (within shelter)
+  /**
+   * Enrich devices with shelter name
+   */
+  private async enrichWithShelterName(devices: any[]) {
+    if (!devices || devices.length === 0) {
+      return devices;
+    }
+
+    // Get all unique shelterIds
+    const shelterIds = [...new Set(devices.map(d => d.shelterId).filter((id): id is any => !!id))];
+
+    // Fetch shelters
+    const shelters = shelterIds.length > 0
+      ? await this.shelterModel.find({ _id: { $in: shelterIds } }).select('_id name').lean().exec()
+      : [];
+
+    // Create map of shelterId -> shelterName
+    const shelterMap = new Map<string, string>();
+    shelters.forEach(s => shelterMap.set(s._id.toString(), s.name));
+
+    // Add shelterName to each device
+    return devices.map(device => ({
+      ...device,
+      shelterName: device.shelterId ? shelterMap.get(device.shelterId.toString()) || null : null,
+    }));
+  }
+
+  // Get device by series (within shelter) with shelter name
   async findBySeries(series: string, shelterId?: string) {
     const query: any = { series };
     if (shelterId) {
-      query.shelterId = shelterId; // Filter by shelter if provided
+      // Convert string shelterId to ObjectId for proper query matching
+      query.shelterId = new Types.ObjectId(shelterId);
     }
-    return this.deviceModel.findOne(query).exec();
+    const device = await this.deviceModel.findOne(query).lean().exec();
+    if (!device) {
+      return null;
+    }
+    const [enriched] = await this.enrichWithShelterName([device]);
+    return enriched;
   }
 
   // Check device online status
@@ -167,27 +242,38 @@ export class DevicesService {
   async updateDevice(series: string, updateDeviceDto: UpdateDeviceDto) {
     // Find device by series
     const device = await this.deviceModel.findOne({ series }).exec();
-    
+
     if (!device) {
       throw new BadRequestException(`Device with series ${series} not found`);
     }
 
-    // If series is being updated, check if new series already exists
+    // Validate new shelter exists if shelterId is being updated
+    const newShelterId = updateDeviceDto.shelterId ? new Types.ObjectId(updateDeviceDto.shelterId) : device.shelterId;
+    if (updateDeviceDto.shelterId) {
+      const shelter = await this.shelterModel.findById(updateDeviceDto.shelterId).exec();
+      if (!shelter) {
+        throw new BadRequestException(`Shelter with ID ${updateDeviceDto.shelterId} not found`);
+      }
+      this.logger.log(`Updating device ${series} to shelter: ${shelter.name} (${shelter.code})`);
+    }
+
+    // If series is being updated, check if new series already exists in the target shelter
+    // Use new shelterId if provided, otherwise use current shelterId
     if (updateDeviceDto.series && updateDeviceDto.series !== series) {
       const newSeries = updateDeviceDto.series.trim();
-      const existingDevice = await this.deviceModel.findOne({ 
+      const existingDevice = await this.deviceModel.findOne({
         series: newSeries,
-        shelterId: device.shelterId 
+        shelterId: newShelterId // Check in the target shelter (new or current)
       }).exec();
-      
+
       if (existingDevice && existingDevice._id.toString() !== device._id.toString()) {
-        throw new BadRequestException(`Device with series ${newSeries} already exists in this shelter`);
+        throw new BadRequestException(`Device with series ${newSeries} already exists in the target shelter`);
       }
     }
 
     // Prepare update data (only include fields that are provided)
     const updateData: any = {};
-    
+
     if (updateDeviceDto.series !== undefined) {
       updateData.series = updateDeviceDto.series.trim();
     }
@@ -204,8 +290,17 @@ export class DevicesService {
     if (updateDeviceDto.machineFor !== undefined) updateData.machineFor = updateDeviceDto.machineFor;
     if (updateDeviceDto.shelterId !== undefined) {
       // Convert string to ObjectId if provided
-      updateData.shelterId = new Types.ObjectId(updateDeviceDto.shelterId);
+      const newShelterObjectId = new Types.ObjectId(updateDeviceDto.shelterId);
+      updateData.shelterId = newShelterObjectId;
+      this.logger.log(`Updating device ${series} shelterId from ${device.shelterId.toString()} to ${newShelterObjectId.toString()}`);
     }
+
+    // Log update data (convert ObjectId to string for logging)
+    const updateDataForLog = { ...updateData };
+    if (updateDataForLog.shelterId) {
+      updateDataForLog.shelterId = updateDataForLog.shelterId.toString();
+    }
+    this.logger.log(`Update data: ${JSON.stringify(updateDataForLog)}`);
 
     // Update device
     const updated = await this.deviceModel.findByIdAndUpdate(
@@ -218,14 +313,51 @@ export class DevicesService {
       throw new BadRequestException(`Failed to update device with series ${series}`);
     }
 
-    this.logger.log(`Device updated by admin: ${series} -> ${updated.series} (${updated.name})`);
+    // Verify the update was successful by re-fetching from database
+    const verifiedDevice = await this.deviceModel.findById(device._id).lean().exec();
+    if (!verifiedDevice) {
+      throw new BadRequestException(`Device not found after update`);
+    }
+
+    // Verify the update was successful
+    this.logger.log(`Device updated - Old shelterId: ${device.shelterId.toString()}, New shelterId: ${verifiedDevice.shelterId.toString()}`);
+
+    const shelterUpdated = updateDeviceDto.shelterId && updateDeviceDto.shelterId.toString() !== device.shelterId.toString();
+    const seriesUpdated = updateDeviceDto.series && updateDeviceDto.series !== series;
+
+    this.logger.log(`Device updated by admin: ${series} -> ${verifiedDevice.series} (${verifiedDevice.name})${shelterUpdated ? `, moved to shelter ${updateDeviceDto.shelterId}` : ''}`);
+
+    // Verify device can be found in new shelter using the same query that findByShelter uses
+    if (shelterUpdated && updateDeviceDto.shelterId) {
+      const newShelterObjectId = new Types.ObjectId(updateDeviceDto.shelterId);
+      const verifyDevice = await this.deviceModel.findOne({
+        _id: device._id,
+        shelterId: newShelterObjectId
+      }).lean().exec();
+      this.logger.log(`Verification: Device found in new shelter (${updateDeviceDto.shelterId}): ${verifyDevice ? 'YES' : 'NO'}`);
+
+      if (!verifyDevice) {
+        this.logger.error(`CRITICAL: Device ${series} was updated but cannot be found in new shelter ${updateDeviceDto.shelterId}`);
+        this.logger.error(`Device shelterId in DB: ${verifiedDevice.shelterId}, Type: ${verifiedDevice.shelterId?.constructor?.name}`);
+        this.logger.error(`Query shelterId: ${newShelterObjectId.toString()}, Type: ObjectId`);
+      }
+    }
+
+    // Use verifiedDevice instead of updated for response
+    const deviceForResponse = verifiedDevice;
+
+    // Enrich with shelter name
+    const [enrichedDevice] = await this.enrichWithShelterName([deviceForResponse]);
 
     return {
       message: 'Device updated successfully',
-      device: updated,
-      seriesUpdated: updateDeviceDto.series && updateDeviceDto.series !== series,
+      device: enrichedDevice,
+      seriesUpdated: seriesUpdated,
+      shelterUpdated: shelterUpdated,
       oldSeries: series,
-      newSeries: updated.series,
+      newSeries: deviceForResponse.series,
+      oldShelterId: device.shelterId.toString(),
+      newShelterId: deviceForResponse.shelterId.toString(),
     };
   }
 }

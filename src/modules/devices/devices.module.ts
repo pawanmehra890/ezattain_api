@@ -4,10 +4,14 @@ import { HttpModule } from '@nestjs/axios';
 import { DevicesController } from './devices.controller';
 import { DevicesService } from './devices.service';
 import { Device, DeviceSchema } from './entities/device.entity';
+import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
 
 @Module({
   imports: [
-    MongooseModule.forFeature([{ name: Device.name, schema: DeviceSchema }]),
+    MongooseModule.forFeature([
+      { name: Device.name, schema: DeviceSchema },
+      { name: Shelter.name, schema: ShelterSchema },
+    ]),
     HttpModule.register({
       timeout: 5000,
       maxRedirects: 5,
@@ -17,5 +21,5 @@ import { Device, DeviceSchema } from './entities/device.entity';
   providers: [DevicesService],
   exports: [DevicesService],
 })
-export class DevicesModule {}
+export class DevicesModule { }
 

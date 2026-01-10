@@ -1,0 +1,242 @@
+{
+	"info": {
+		"_postman_id": "logo-api-collection",
+		"name": "Logo API Collection",
+		"description": "API endpoints for logo management (Admin and Shelter logos)",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"item": [
+		{
+			"name": "Admin Logo",
+			"item": [
+				{
+					"name": "Upload Admin Logo",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"file\": \"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{base_url}}/logo/admin",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"logo",
+								"admin"
+							]
+						},
+						"description": "Upload or update admin logo. Requires admin role."
+					},
+					"response": []
+				},
+				{
+					"name": "Get Admin Logo",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/logo/admin",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"logo",
+								"admin"
+							]
+						},
+						"description": "Get admin logo URL."
+					},
+					"response": []
+				}
+			],
+			"description": "Endpoints for managing admin logo"
+		},
+		{
+			"name": "Shelter Logo",
+			"item": [
+				{
+					"name": "Upload Shelter Logo (Admin)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"file\": \"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{base_url}}/logo/shelter/:shelterId",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"logo",
+								"shelter",
+								":shelterId"
+							],
+							"variable": [
+								{
+									"key": "shelterId",
+									"value": "507f1f77bcf86cd799439011",
+									"description": "Shelter ID"
+								}
+							]
+						},
+						"description": "Admin can upload or update any shelter's logo. Requires admin role."
+					},
+					"response": []
+				},
+				{
+					"name": "Upload Shelter Logo (Shelter User)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}",
+								"type": "text"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"file\": \"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{base_url}}/logo/shelter",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"logo",
+								"shelter"
+							]
+						},
+						"description": "Shelter user can upload or update their own logo. Requires shelter role. Uses shelterId from token."
+					},
+					"response": []
+				},
+				{
+					"name": "Get Shelter Logo",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{jwt_token}}",
+								"type": "text"
+							}
+						],
+						"url": {
+							"raw": "{{base_url}}/logo/shelter/:shelterId",
+							"host": [
+								"{{base_url}}"
+							],
+							"path": [
+								"logo",
+								"shelter",
+								":shelterId"
+							],
+							"variable": [
+								{
+									"key": "shelterId",
+									"value": "507f1f77bcf86cd799439011",
+									"description": "Shelter ID"
+								}
+							]
+						},
+						"description": "Get a specific shelter's logo URL."
+					},
+					"response": []
+				}
+			],
+			"description": "Endpoints for managing shelter logos"
+		},
+		{
+			"name": "Get All Logos",
+			"request": {
+				"method": "GET",
+				"header": [
+					{
+						"key": "Authorization",
+						"value": "Bearer {{jwt_token}}",
+						"type": "text"
+					}
+				],
+				"url": {
+					"raw": "{{base_url}}/logo/all",
+					"host": [
+						"{{base_url}}"
+					],
+					"path": [
+						"logo",
+						"all"
+					]
+				},
+				"description": "Get both admin logo and shelter logo (if shelterId is in token)."
+			},
+			"response": []
+		}
+	],
+	"variable": [
+		{
+			"key": "base_url",
+			"value": "http://localhost:3003/api",
+			"type": "string"
+		},
+		{
+			"key": "jwt_token",
+			"value": "YOUR_JWT_TOKEN_HERE",
+			"type": "string"
+		}
+	]
+}

@@ -50,13 +50,13 @@ export class RoomsController {
         @Query('shelterId') shelterIdParam?: string,
     ) {
         const tokenShelterId = req.user?.shelterId;
-        
+
         // If user is a shelter (has shelterId in token), always restrict to that shelter
         if (tokenShelterId) {
             // Shelter users can only see their own rooms (ignore query param if provided)
             return this.roomsService.findByShelter(tokenShelterId);
         }
-        
+
         // Admin / non-shelter: can filter by shelterId from query param, or get all
         return this.roomsService.findAll(shelterIdParam);
     }
@@ -187,8 +187,22 @@ export class RoomsController {
     // API 9: Get all bedrooms (beds) with room information
     @Get('beds')
     @HttpCode(HttpStatus.OK)
-    async getAllBedrooms(@Request() req: any) {
-        const shelterId = req.user?.shelterId;
+    async getAllBedrooms(
+        @Request() req: any,
+        @Query('shelterId') shelterIdParam?: string,
+    ) {
+        // If shelterId is provided in query, use it; otherwise use from token
+        const shelterId = shelterIdParam || req.user?.shelterId;
+        return this.roomsService.getAllBedrooms(shelterId);
+    }
+
+    // API 10: Get all beds by shelter ID (new endpoint)
+    @Get('shelter/:shelterId/beds')
+    @HttpCode(HttpStatus.OK)
+    async getAllBedsByShelterId(@Param('shelterId') shelterId: string) {
+        if (!shelterId) {
+            throw new BadRequestException('Shelter ID is required');
+        }
         return this.roomsService.getAllBedrooms(shelterId);
     }
 }

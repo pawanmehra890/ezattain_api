@@ -9,6 +9,8 @@ import {
   HttpCode,
   HttpStatus,
   Logger,
+  Request,
+  BadRequestException,
 } from '@nestjs/common';
 import { SheltersService } from './shelters.service';
 import { CreateShelterDto } from './dto/create-shelter.dto';
@@ -41,7 +43,27 @@ export class SheltersController {
   }
 
   @Get()
-  async findAll() {
+  async findAll(@Request() req: any) {
+    const userRole = req.user?.role;
+    const shelterId = req.user?.shelterId;
+
+    // If admin token, return all shelters
+    if (userRole === 'admin') {
+      return this.sheltersService.findAll();
+    }
+
+    // If shelter token, return only that shelter's data
+    if (userRole === 'shelter') {
+      if (!shelterId) {
+        throw new BadRequestException('Shelter ID not found in token');
+      }
+      const shelter = await this.sheltersService.findOne(shelterId);
+      // Return as array to match the format of findAll
+      return shelter ? [shelter] : [];
+    }
+
+    // For other roles (staff) or no role, return empty array or all shelters
+    // You can adjust this based on your requirements
     return this.sheltersService.findAll();
   }
 

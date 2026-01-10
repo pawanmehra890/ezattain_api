@@ -44,6 +44,10 @@ export class Shelter {
   // Soft delete flag - when true, shelter is considered deleted and should not appear in lists
   @Prop({ default: false })
   isDeleted: boolean;
+
+  // Logo URL (stored in Cloudinary)
+  @Prop()
+  logo?: string;
 }
 
 export const ShelterSchema = SchemaFactory.createForClass(Shelter);

@@ -1,6 +1,6 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import * as XLSX from 'xlsx';
 import { Room, RoomDocument, Bed } from './entities/room.entity';
 import { CreateRoomDto } from './dto/create-room.dto';
@@ -13,6 +13,8 @@ import { StaffUser, StaffUserDocument } from '../users/entities/user.entity';
 
 @Injectable()
 export class RoomsService {
+  private readonly logger = new Logger(RoomsService.name);
+
   constructor(
     @InjectModel(Room.name) private roomModel: Model<RoomDocument>,
     @InjectModel(StaffUser.name) private userModel: Model<StaffUserDocument>,
@@ -836,9 +838,24 @@ export class RoomsService {
   async getAllBedrooms(shelterId?: string) {
     const query: any = {};
     if (shelterId) {
-      query.shelterId = shelterId; // Filter by shelter if provided
+      // Use shelterId directly - Mongoose will handle conversion automatically
+      // Try both ObjectId and string formats to handle data inconsistencies
+      if (Types.ObjectId.isValid(shelterId)) {
+        const objectId = new Types.ObjectId(shelterId);
+        // Query for both ObjectId and string formats
+        query.$or = [
+          { shelterId: objectId },
+          { shelterId: objectId.toString() },
+          { shelterId: shelterId }
+        ];
+      } else {
+        query.shelterId = shelterId;
+      }
     }
+
+    this.logger.log(`Querying beds for shelterId: ${shelterId}, query: ${JSON.stringify(query)}`);
     const rooms = await this.roomModel.find(query).exec();
+    this.logger.log(`Found ${rooms.length} rooms for shelterId: ${shelterId}`);
 
     const allBedrooms: Array<{
       bedId: string; // Combination of roomId and bedNumber for unique identification

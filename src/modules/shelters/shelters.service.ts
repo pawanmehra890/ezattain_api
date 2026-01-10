@@ -372,8 +372,15 @@ export class SheltersService {
   }
 
   async findOne(id: string) {
-    const shelter = await this.shelterModel.findById(id).select('-password').exec();
-    return shelter;
+    const shelter = await this.shelterModel.findById(id).select('-password').lean().exec();
+    if (!shelter) {
+      return null;
+    }
+    // Return with status field to match findAll format
+    return {
+      ...shelter,
+      status: shelter.isDeleted ? 'deleted' : (shelter.isActive ? 'active' : 'inactive'),
+    };
   }
 
   async findByCode(code: string) {

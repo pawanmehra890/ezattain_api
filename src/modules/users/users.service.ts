@@ -1,6 +1,6 @@
 import { Injectable, Logger, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
@@ -79,13 +79,15 @@ export class UsersService {
     if (shelterId) {
       query.shelterId = shelterId;
     }
-    const users = await this.userModel.find(query).sort({ name: 1 }).lean().exec();
+    // Sort by createdAt descending (newest first)
+    const users = await this.userModel.find(query).sort({ createdAt: -1 }).lean().exec();
     return this.enrichWithShelterName(users);
   }
 
   // Get users by shelter
   async findByShelter(shelterId: string) {
-    const users = await this.userModel.find({ shelterId }).sort({ name: 1 }).lean().exec();
+    // Sort by createdAt descending (newest first)
+    const users = await this.userModel.find({ shelterId }).sort({ createdAt: -1 }).lean().exec();
     return this.enrichWithShelterName(users);
   }
 
@@ -478,24 +480,55 @@ export class UsersService {
       }));
     }
 
-    // Fetch shelters
+    // Convert all shelterIds to ObjectIds for querying (handle both string and ObjectId formats)
+    const objectIds = shelterIds
+      .filter(id => Types.ObjectId.isValid(id))
+      .map(id => new Types.ObjectId(id));
+
+    // Fetch shelters by ObjectId
     const shelters = await this.shelterModel
-      .find({ _id: { $in: shelterIds } })
+      .find({ _id: { $in: objectIds } })
       .select('_id name')
       .lean()
       .exec();
 
-    // Create map of shelterId -> shelterName
+    // Create map of shelterId (as string) -> shelterName
     const shelterMap = new Map<string, string>();
     shelters.forEach(shelter => {
-      shelterMap.set(shelter._id.toString(), shelter.name);
+      const shelterIdStr = shelter._id.toString();
+      shelterMap.set(shelterIdStr, shelter.name);
     });
 
     // Enrich users with shelterName
-    return users.map(user => ({
-      ...user,
-      shelterName: user.shelterId ? shelterMap.get(user.shelterId) || null : null,
-    }));
+    return users.map(user => {
+      if (!user.shelterId) {
+        return { ...user, shelterName: null };
+      }
+      
+      // Convert user's shelterId to string for matching
+      let userShelterIdStr: string;
+      if (typeof user.shelterId === 'string') {
+        userShelterIdStr = user.shelterId;
+      } else if (user.shelterId && typeof user.shelterId.toString === 'function') {
+        userShelterIdStr = user.shelterId.toString();
+      } else {
+        userShelterIdStr = String(user.shelterId);
+      }
+      
+      // Try to find shelter name
+      let shelterName = shelterMap.get(userShelterIdStr);
+      
+      // If not found and it's a valid ObjectId, try converting to ObjectId and matching
+      if (!shelterName && Types.ObjectId.isValid(userShelterIdStr)) {
+        const objectId = new Types.ObjectId(userShelterIdStr);
+        shelterName = shelterMap.get(objectId.toString());
+      }
+      
+      return {
+        ...user,
+        shelterName: shelterName || null,
+      };
+    });
   }
 }
 

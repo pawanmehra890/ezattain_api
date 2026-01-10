@@ -123,3 +123,9 @@ export class StaffUser {
 }
 
 export const StaffUserSchema = SchemaFactory.createForClass(StaffUser);
+
+// Create compound unique indexes on email + shelterId and phone + shelterId
+// This ensures email and phone are unique per shelter (not globally)
+// Same email/phone can exist in different shelters
+StaffUserSchema.index({ email: 1, shelterId: 1 }, { unique: true, sparse: true });
+StaffUserSchema.index({ phone: 1, shelterId: 1 }, { unique: true, sparse: true });

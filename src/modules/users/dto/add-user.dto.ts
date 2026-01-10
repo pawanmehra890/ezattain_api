@@ -1,4 +1,4 @@
-import { IsNumber, IsString, IsNotEmpty } from 'class-validator';
+import { IsNumber, IsString, IsNotEmpty, IsOptional, IsEmail, Matches } from 'class-validator';
 
 export class AddUserDto {
   @IsNumber()
@@ -20,5 +20,14 @@ export class AddUserDto {
   @IsString()
   @IsNotEmpty()
   punchPwd: string;
+
+  @IsEmail()
+  @IsOptional()
+  email?: string;
+
+  @IsString()
+  @IsOptional()
+  @Matches(/^[\d\s\-\+\(\)]+$/, { message: 'Phone number must contain only digits, spaces, hyphens, plus signs, and parentheses' })
+  phone?: string;
 }
 

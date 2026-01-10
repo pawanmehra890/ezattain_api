@@ -1,6 +1,6 @@
-import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { Client, ClientDocument } from './entities/client.entity';
 import { CreateClientDto } from './dto/create-client.dto';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
@@ -8,11 +8,63 @@ import { Employee, EmployeeDocument } from '../employees/entities/employee.entit
 
 @Injectable()
 export class ClientsService {
+  private readonly logger = new Logger(ClientsService.name);
+
   constructor(
     @InjectModel(Client.name) private clientModel: Model<ClientDocument>,
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     @InjectModel(Employee.name) private employeeModel: Model<EmployeeDocument>,
-  ) {}
+  ) {
+    // Fix email and phone indexes to be compound unique (email + shelterId, phone + shelterId)
+    this.fixClientIndexes().catch(error => {
+      this.logger.warn(`Failed to fix client indexes: ${error.message}`);
+    });
+  }
+
+  /**
+   * Ensure email and phone indexes are compound unique (email + shelterId, phone + shelterId)
+   * This allows same email/phone in different shelters, but unique within each shelter
+   */
+  private async fixClientIndexes() {
+    try {
+      // Fix email index
+      try {
+        await this.clientModel.collection.dropIndex('email_1');
+        this.logger.log('Dropped existing email index');
+      } catch (error: any) {
+        if (error.code !== 27) { // 27 = IndexNotFound
+          this.logger.warn(`Error dropping email index: ${error.message}`);
+        }
+      }
+
+      // Create compound unique index on email + shelterId
+      await this.clientModel.collection.createIndex(
+        { email: 1, shelterId: 1 },
+        { unique: true, name: 'email_1_shelterId_1' }
+      );
+      this.logger.log('Created compound unique index on email + shelterId');
+
+      // Fix phone index
+      try {
+        await this.clientModel.collection.dropIndex('phone_1');
+        this.logger.log('Dropped existing phone index');
+      } catch (error: any) {
+        if (error.code !== 27) { // 27 = IndexNotFound
+          this.logger.warn(`Error dropping phone index: ${error.message}`);
+        }
+      }
+
+      // Create compound unique index on phone + shelterId
+      await this.clientModel.collection.createIndex(
+        { phone: 1, shelterId: 1 },
+        { unique: true, name: 'phone_1_shelterId_1' }
+      );
+      this.logger.log('Created compound unique index on phone + shelterId');
+    } catch (error: any) {
+      this.logger.error(`Error fixing client indexes: ${error.message}`);
+      // Don't throw - allow service to continue even if index fix fails
+    }
+  }
 
   // Create client (by employee) - employeeId is required
   // This is for MANUAL client creation only - synced clients should NOT use this method
@@ -35,7 +87,7 @@ export class ClientsService {
 
     // Get shelterId from employee record (NOT from DTO or token)
     // This shelterId is ONLY for our local database - NEVER sent to external API
-    const actualShelterId = employee.shelterId.toString();
+    const actualShelterId = employee.shelterId; // Keep as ObjectId
 
     // Verify shelter exists
     const shelter = await this.shelterModel.findById(actualShelterId).exec();
@@ -80,12 +132,14 @@ export class ClientsService {
 
   // Get all clients for a shelter
   async findAllByShelter(shelterId: string) {
-    return this.clientModel.find({ shelterId }).sort({ fullName: 1 }).exec();
+    const shelterObjectId = new Types.ObjectId(shelterId);
+    return this.clientModel.find({ shelterId: shelterObjectId }).sort({ fullName: 1 }).exec();
   }
 
   // Get client by ID (within shelter)
   async findOne(id: string, shelterId: string) {
-    const client = await this.clientModel.findOne({ _id: id, shelterId }).exec();
+    const shelterObjectId = new Types.ObjectId(shelterId);
+    const client = await this.clientModel.findOne({ _id: id, shelterId: shelterObjectId }).exec();
     if (!client) {
       throw new NotFoundException(`Client with ID ${id} not found in this shelter`);
     }
@@ -94,15 +148,18 @@ export class ClientsService {
 
   // Get clients created by an employee
   async findByEmployee(employeeId: string, shelterId: string) {
+    const shelterObjectId = new Types.ObjectId(shelterId);
+    const employeeObjectId = new Types.ObjectId(employeeId);
     return this.clientModel.find({
-      createdByEmployeeId: employeeId,
-      shelterId,
+      createdByEmployeeId: employeeObjectId,
+      shelterId: shelterObjectId,
     }).sort({ fullName: 1 }).exec();
   }
 
   // Update client
   async update(id: string, shelterId: string, updateData: Partial<CreateClientDto>) {
-    const client = await this.clientModel.findOne({ _id: id, shelterId }).exec();
+    const shelterObjectId = new Types.ObjectId(shelterId);
+    const client = await this.clientModel.findOne({ _id: id, shelterId: shelterObjectId }).exec();
     if (!client) {
       throw new NotFoundException(`Client with ID ${id} not found in this shelter`);
     }
@@ -136,7 +193,8 @@ export class ClientsService {
 
   // Delete client
   async remove(id: string, shelterId: string) {
-    const client = await this.clientModel.findOne({ _id: id, shelterId }).exec();
+    const shelterObjectId = new Types.ObjectId(shelterId);
+    const client = await this.clientModel.findOne({ _id: id, shelterId: shelterObjectId }).exec();
     if (!client) {
       throw new NotFoundException(`Client with ID ${id} not found in this shelter`);
     }
@@ -145,10 +203,12 @@ export class ClientsService {
 
   // Get client by ID for specific employee
   async findOneByEmployee(id: string, employeeId: string, shelterId: string) {
+    const shelterObjectId = new Types.ObjectId(shelterId);
+    const employeeObjectId = new Types.ObjectId(employeeId);
     const client = await this.clientModel.findOne({
       _id: id,
-      createdByEmployeeId: employeeId,
-      shelterId,
+      createdByEmployeeId: employeeObjectId,
+      shelterId: shelterObjectId,
     }).exec();
     if (!client) {
       throw new NotFoundException(`Client with ID ${id} not found for this employee`);
@@ -158,10 +218,12 @@ export class ClientsService {
 
   // Update client by employee (verify ownership)
   async updateByEmployee(id: string, employeeId: string, shelterId: string, updateData: Partial<CreateClientDto>) {
+    const shelterObjectId = new Types.ObjectId(shelterId);
+    const employeeObjectId = new Types.ObjectId(employeeId);
     const client = await this.clientModel.findOne({
       _id: id,
-      createdByEmployeeId: employeeId,
-      shelterId,
+      createdByEmployeeId: employeeObjectId,
+      shelterId: shelterObjectId,
     }).exec();
     if (!client) {
       throw new NotFoundException(`Client with ID ${id} not found for this employee`);
@@ -171,7 +233,7 @@ export class ClientsService {
     if (updateData.email && updateData.email !== client.email) {
       const existing = await this.clientModel.findOne({
         email: updateData.email,
-        shelterId,
+        shelterId: shelterObjectId,
         _id: { $ne: id },
       }).exec();
       if (existing) {
@@ -182,7 +244,7 @@ export class ClientsService {
     if (updateData.phone && updateData.phone !== client.phone) {
       const existing = await this.clientModel.findOne({
         phone: updateData.phone,
-        shelterId,
+        shelterId: shelterObjectId,
         _id: { $ne: id },
       }).exec();
       if (existing) {
@@ -196,10 +258,12 @@ export class ClientsService {
 
   // Delete client by employee (verify ownership)
   async removeByEmployee(id: string, employeeId: string, shelterId: string) {
+    const shelterObjectId = new Types.ObjectId(shelterId);
+    const employeeObjectId = new Types.ObjectId(employeeId);
     const client = await this.clientModel.findOne({
       _id: id,
-      createdByEmployeeId: employeeId,
-      shelterId,
+      createdByEmployeeId: employeeObjectId,
+      shelterId: shelterObjectId,
     }).exec();
     if (!client) {
       throw new NotFoundException(`Client with ID ${id} not found for this employee`);

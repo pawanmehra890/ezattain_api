@@ -1,4 +1,4 @@
-import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { HttpService } from '@nestjs/axios';
@@ -130,8 +130,38 @@ export class UsersService {
     const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
     const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
 
+    // Check if user already exists (by id/enrollId) - check BEFORE calling external API
+    const existing = await this.userModel.findOne({ id: addUserDto.enrollId });
+
+    // Check for duplicate email within the same shelter (if email is provided)
+    // Validate BEFORE calling external API to fail fast
+    if (addUserDto.email) {
+      const existingUserByEmail = await this.userModel.findOne({
+        email: addUserDto.email,
+        shelterId: shelterId,
+      }).exec();
+      // If found a user with same email, and it's not the current user being updated, throw error
+      if (existingUserByEmail && (!existing || existingUserByEmail._id.toString() !== existing._id.toString())) {
+        throw new ConflictException(`User with email ${addUserDto.email} already exists in this shelter`);
+      }
+    }
+
+    // Check for duplicate phone within the same shelter (if phone is provided)
+    // Validate BEFORE calling external API to fail fast
+    if (addUserDto.phone) {
+      const existingUserByPhone = await this.userModel.findOne({
+        phone: addUserDto.phone,
+        shelterId: shelterId,
+      }).exec();
+      // If found a user with same phone, and it's not the current user being updated, throw error
+      if (existingUserByPhone && (!existing || existingUserByPhone._id.toString() !== existing._id.toString())) {
+        throw new ConflictException(`User with phone ${addUserDto.phone} already exists in this shelter`);
+      }
+    }
+
     // Prepare request body for external API
-    // NOTE: Do NOT include shelterId or createdByEmployeeId - these are only for our local database
+    // NOTE: Do NOT include email, phone, shelterId, or createdByEmployeeId - these are ONLY for our local database
+    // The external API only accepts: enrollId, staffNumber, name, departmentId, punchPwd
     const requestBody = {
       apiToken,
       cusId: parseInt(customerId, 10),
@@ -140,6 +170,7 @@ export class UsersService {
       name: addUserDto.name,
       departmentId: addUserDto.departmentId,
       punchPwd: addUserDto.punchPwd,
+      // email and phone are NOT sent to external API - only stored in our local database
     };
 
     this.logger.log(`Adding user to external API: ${addUserDto.name} (${addUserDto.staffNumber})`);
@@ -165,7 +196,7 @@ export class UsersService {
       this.logger.log(`User successfully added to external API: ${response.data.msg || 'Success'}`);
 
       // Save to local database
-      // NOTE: shelterId and createdByEmployeeId are ONLY for our local database, NOT sent to external API
+      // NOTE: email, phone, shelterId, and createdByEmployeeId are ONLY for our local database, NOT sent to external API
       const userData: CreateUserDto = {
         id: addUserDto.enrollId, // Use enrollId as id
         enrollId: addUserDto.enrollId.toString(),
@@ -173,13 +204,12 @@ export class UsersService {
         name: addUserDto.name,
         departmentId: addUserDto.departmentId,
         punchPwd: addUserDto.punchPwd,
+        email: addUserDto.email, // Email is ONLY stored in our local database, NOT sent to external API
+        phone: addUserDto.phone, // Phone is ONLY stored in our local database, NOT sent to external API
         customerId: parseInt(customerId, 10),
         shelterId: shelterId, // Only for our local database - NOT sent to external API
         createdByEmployeeId: employeeId, // Only for our local database - NOT sent to external API
       };
-
-      // Check if user already exists
-      const existing = await this.userModel.findOne({ id: userData.id });
       if (existing) {
         // Update existing user
         const updated = await this.userModel.findByIdAndUpdate(existing._id, userData, {

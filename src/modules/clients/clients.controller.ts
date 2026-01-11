@@ -14,6 +14,8 @@ import {
 } from '@nestjs/common';
 import { ClientsService } from './clients.service';
 import { CreateClientDto } from './dto/create-client.dto';
+import { RemoveClientDto } from './dto/remove-client.dto';
+import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
 @Controller('clients')
 export class ClientsController {
@@ -138,6 +140,16 @@ export class ClientsController {
 
     // Shelter can delete any client from their shelter
     return this.clientsService.remove(id, shelterId);
+  }
+
+  @Post('remove')
+  @HttpCode(HttpStatus.OK)
+  async removeClient(@Body() removeClientDto: RemoveClientDto) {
+    try {
+      return await this.clientsService.removeClient(removeClientDto);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
   }
 }
 

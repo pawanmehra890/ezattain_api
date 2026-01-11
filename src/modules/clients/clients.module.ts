@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { HttpModule } from '@nestjs/axios';
 import { ClientsController } from './clients.controller';
 import { ClientsService } from './clients.service';
 import { Client, ClientSchema } from './entities/client.entity';
@@ -13,6 +14,10 @@ import { Employee, EmployeeSchema } from '../employees/entities/employee.entity'
       { name: Shelter.name, schema: ShelterSchema },
       { name: Employee.name, schema: EmployeeSchema },
     ]),
+    HttpModule.register({
+      timeout: 5000,
+      maxRedirects: 5,
+    }),
   ],
   controllers: [ClientsController],
   providers: [ClientsService],

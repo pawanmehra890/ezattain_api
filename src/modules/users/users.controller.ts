@@ -16,6 +16,7 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { BulkCreateUserDto } from './dto/bulk-create-user.dto';
 import { AddUserDto } from './dto/add-user.dto';
 import { RemoveUserDto } from './dto/remove-user.dto';
+import { UpdateUserDto } from './dto/update-user.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
@@ -130,6 +131,16 @@ export class UsersController {
   async removeUser(@Body() removeUserDto: RemoveUserDto) {
     try {
       return await this.usersService.removeUser(removeUserDto);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
+  }
+
+  @Post('update')
+  @HttpCode(HttpStatus.OK)
+  async updateUser(@Body() updateUserDto: UpdateUserDto) {
+    try {
+      return await this.usersService.updateUser(updateUserDto);
     } catch (error) {
       throw ApiErrorHandler.handleSyncError(error);
     }

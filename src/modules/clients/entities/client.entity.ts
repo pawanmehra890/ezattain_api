@@ -19,6 +19,8 @@ export class Client {
 
   @Prop({ type: Number })
   sex?: number; // 0 for male, 1 for female
+  @Prop()
+  gender?: string; // "Male", "Female", "Other", etc.
 
   @Prop()
   idNumber?: string;

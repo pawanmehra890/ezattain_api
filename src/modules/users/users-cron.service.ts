@@ -5,7 +5,6 @@ import { firstValueFrom } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
 import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
-
 interface YunattUserApiResponse {
     result: number;
     errCode: number;

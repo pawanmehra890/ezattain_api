@@ -111,34 +111,7 @@ export class LogoService {
   }
 
   /**
-   * Upload/Update Shelter Logo (by Admin)
-   */
-  async uploadShelterLogoByAdmin(shelterId: string, file: string): Promise<{ logo: string; message: string }> {
-    const shelter = await this.shelterModel.findById(shelterId).exec();
-    if (!shelter) {
-      throw new BadRequestException(`Shelter with ID ${shelterId} not found`);
-    }
-
-    // Delete old logo if exists
-    if (shelter.logo) {
-      await this.deleteFromCloudinary(shelter.logo);
-    }
-
-    // Upload new logo
-    const logoUrl = await this.uploadToCloudinary(file, 'shelters', `shelter-${shelterId}`);
-    
-    // Update shelter with new logo
-    shelter.logo = logoUrl;
-    await shelter.save();
-
-    return {
-      logo: logoUrl,
-      message: `Shelter logo uploaded successfully for ${shelter.name}`,
-    };
-  }
-
-  /**
-   * Upload/Update Shelter Logo (by Shelter)
+   * Upload/Update Shelter Logo
    */
   async uploadShelterLogo(shelterId: string, file: string): Promise<{ logo: string; message: string }> {
     const shelter = await this.shelterModel.findById(shelterId).exec();

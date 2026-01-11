@@ -10,6 +10,7 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { BulkCreateUserDto } from './dto/bulk-create-user.dto';
 import { AddUserDto } from './dto/add-user.dto';
 import { RemoveUserDto } from './dto/remove-user.dto';
+import { UpdateUserDto } from './dto/update-user.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 
@@ -241,6 +242,16 @@ export class UsersService {
 
   // Remove user from external API and local database
   async removeUser(removeUserDto: RemoveUserDto) {
+    // Log the received data for debugging
+    this.logger.log(`Received removeUser request: ${JSON.stringify(removeUserDto)}`);
+    this.logger.log(`enrollId type: ${typeof removeUserDto.enrollId}, isArray: ${Array.isArray(removeUserDto.enrollId)}, length: ${removeUserDto.enrollId?.length}`);
+
+    // Validate that enrollId array is provided and not empty
+    if (!removeUserDto.enrollId || !Array.isArray(removeUserDto.enrollId) || removeUserDto.enrollId.length === 0) {
+      this.logger.error(`Invalid enrollId: ${JSON.stringify(removeUserDto.enrollId)}`);
+      throw new BadRequestException('enrollId array is required and must not be empty');
+    }
+
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
     const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
     const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
@@ -281,7 +292,7 @@ export class UsersService {
         externalApiResponse = response.data;
         this.logger.log(`Users successfully removed from external API: ${response.data.msg || 'Success'}`);
       }
-    } catch (error) {
+    } catch (error: any) {
       externalApiError = error.message || 'Failed to connect to external API';
       this.logger.warn(`External API call failed: ${externalApiError}. Will still remove from local database.`);
     }
@@ -292,24 +303,79 @@ export class UsersService {
 
     for (const enrollId of removeUserDto.enrollId) {
       try {
-        // Find user by enrollId (convert to string for comparison)
+        // Find user by enrollId (try multiple formats) or by id
+        const enrollIdStr = enrollId.toString();
+        const enrollIdNum = typeof enrollId === 'number' ? enrollId : parseInt(enrollIdStr, 10);
+
+        this.logger.log(`🔍 Searching for user in staff_users collection with enrollId: "${enrollIdStr}" or id: ${enrollIdNum}`);
+
+        // First, let's check what users exist with this enrollId or id
+        const allMatches = await this.userModel.find({
+          $or: [
+            { enrollId: enrollIdStr },
+            { enrollId: enrollIdNum.toString() },
+            { enrollId: enrollIdNum },
+            { id: enrollIdNum },
+            { id: parseInt(enrollIdStr, 10) }
+          ]
+        } as any).lean();
+
+        this.logger.log(`📊 Found ${allMatches.length} matching user(s) in staff_users: ${JSON.stringify(allMatches.map(u => ({ id: u.id, enrollId: u.enrollId, name: u.name, _id: u._id })))}`);
+
+        // Try to find user by enrollId (as string) or by id (as number)
+        // Also try with different string/number combinations
         const user = await this.userModel.findOne({
           $or: [
-            { enrollId: enrollId.toString() },
-            { id: enrollId }
+            { enrollId: enrollIdStr },
+            { enrollId: enrollIdNum.toString() },
+            { enrollId: enrollIdNum },
+            { id: enrollIdNum },
+            { id: parseInt(enrollIdStr, 10) }
           ]
-        });
+        } as any);
 
         if (user) {
-          await this.userModel.findByIdAndDelete(user._id);
-          removedUsers.push(enrollId);
-          this.logger.log(`User removed from local database: enrollId ${enrollId}`);
+          this.logger.log(`✅ Found user in staff_users collection: id=${user.id}, enrollId="${user.enrollId}", name="${user.name}", mongoId=${user._id}`);
+
+          const userId = user._id;
+
+          // Delete the user using deleteOne for more reliable deletion
+          const deleteResult = await this.userModel.deleteOne({ _id: userId });
+
+          this.logger.log(`🗑️ Delete operation result: deletedCount=${deleteResult.deletedCount}, acknowledged=${deleteResult.acknowledged}`);
+
+          if (deleteResult.deletedCount > 0) {
+            // Verify deletion by checking if user still exists
+            const verifyDeleted = await this.userModel.findById(userId);
+            if (!verifyDeleted) {
+              removedUsers.push(enrollId);
+              this.logger.log(`✅ User successfully deleted from staff_users table: enrollId ${enrollId}, user id: ${user.id}, mongoId: ${userId}`);
+            } else {
+              notFoundUsers.push(enrollId);
+              this.logger.error(`❌ User deletion verification failed - user still exists in staff_users: enrollId ${enrollId}, mongoId: ${userId}`);
+            }
+          } else {
+            notFoundUsers.push(enrollId);
+            this.logger.error(`❌ User deletion failed - deleteCount is 0: enrollId ${enrollId}, mongoId: ${userId}`);
+          }
         } else {
+          // Try to find all users with similar enrollId to help debug
+          const similarUsers = await this.userModel.find({
+            $or: [
+              { enrollId: { $regex: enrollIdStr, $options: 'i' } },
+              { id: { $gte: enrollIdNum - 1, $lte: enrollIdNum + 1 } }
+            ]
+          }).limit(5).lean();
+
+          if (similarUsers.length > 0) {
+            this.logger.warn(`⚠️ User not found with exact match. Found similar users: ${JSON.stringify(similarUsers.map(u => ({ id: u.id, enrollId: u.enrollId, name: u.name })))}`);
+          }
+
           notFoundUsers.push(enrollId);
-          this.logger.warn(`User not found in local database: enrollId ${enrollId}`);
+          this.logger.warn(`❌ User not found in local database: enrollId ${enrollId}`);
         }
-      } catch (error) {
-        this.logger.error(`Error removing user ${enrollId} from local database: ${error.message}`);
+      } catch (error: any) {
+        this.logger.error(`❌ Error removing user ${enrollId} from local database: ${error.message}`, error.stack);
         notFoundUsers.push(enrollId);
       }
     }
@@ -338,6 +404,181 @@ export class UsersService {
     // If external API failed and we couldn't remove from local DB, throw error
     if (!externalApiSuccess && removedUsers.length === 0) {
       throw new Error(`Failed to remove users: External API error - ${externalApiError}`);
+    }
+
+    return result;
+  }
+
+  // Update user in external API and local database
+  async updateUser(updateUserDto: UpdateUserDto) {
+    this.logger.log(`Received updateUser request: ${JSON.stringify(updateUserDto)}`);
+
+    // Validate that enrollId is provided
+    if (!updateUserDto.enrollId) {
+      throw new BadRequestException('enrollId is required');
+    }
+
+    const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
+    const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+    const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+
+    // Validate and parse customer ID
+    const cusIdValue = parseInt(customerId, 10);
+    if (isNaN(cusIdValue) || cusIdValue <= 0) {
+      throw new Error(`Invalid customer ID: ${customerId}. Please check YUNATT_CUSTOMER_ID configuration.`);
+    }
+
+    // Find user in local database first
+    const enrollIdStr = updateUserDto.enrollId.toString();
+    const enrollIdNum = typeof updateUserDto.enrollId === 'number' ? updateUserDto.enrollId : parseInt(enrollIdStr, 10);
+
+    this.logger.log(`🔍 Searching for user in staff_users collection with enrollId: "${enrollIdStr}" or id: ${enrollIdNum}`);
+
+    const existingUser = await this.userModel.findOne({
+      $or: [
+        { enrollId: enrollIdStr },
+        { enrollId: enrollIdNum.toString() },
+        { enrollId: enrollIdNum },
+        { id: enrollIdNum },
+        { id: parseInt(enrollIdStr, 10) }
+      ]
+    } as any);
+
+    if (!existingUser) {
+      throw new BadRequestException(`User with enrollId ${updateUserDto.enrollId} not found in local database`);
+    }
+
+    this.logger.log(`✅ Found user in staff_users: id=${existingUser.id}, enrollId="${existingUser.enrollId}", name="${existingUser.name}"`);
+
+    // Prepare request body for external API
+    // Only include fields that are provided and should be sent to external API
+    const requestBody: any = {
+      apiToken,
+      cusId: cusIdValue,
+      enrollId: updateUserDto.enrollId,
+    };
+
+    // Add optional fields if provided
+    if (updateUserDto.staffNumber !== undefined) {
+      requestBody.staffNumber = updateUserDto.staffNumber;
+    }
+    if (updateUserDto.name !== undefined) {
+      requestBody.name = updateUserDto.name;
+    }
+    if (updateUserDto.departmentId !== undefined) {
+      requestBody.departmentId = updateUserDto.departmentId;
+    }
+    if (updateUserDto.punchPwd !== undefined) {
+      requestBody.punchPwd = updateUserDto.punchPwd;
+    }
+
+    this.logger.log(`Updating user in external API: enrollId ${updateUserDto.enrollId}`);
+    this.logger.log(`🔗 Calling API URL: ${baseUrl}/updateUser`);
+    this.logger.log(`📤 Request payload: ${JSON.stringify(requestBody)}`);
+
+    let externalApiSuccess = false;
+    let externalApiResponse: any = null;
+    let externalApiError: string | null = null;
+
+    // Try to update in external API first
+    try {
+      const response = await firstValueFrom(
+        this.httpService.post(`${baseUrl}/updateUser`, requestBody)
+      );
+
+      if (response.data.result !== 200) {
+        externalApiError = `External API error: ${response.data.msg || 'Unknown error'} (errCode: ${response.data.errCode})`;
+        this.logger.warn(externalApiError);
+      } else {
+        externalApiSuccess = true;
+        externalApiResponse = response.data;
+        this.logger.log(`✅ User successfully updated in external API: ${response.data.msg || 'Success'}`);
+      }
+    } catch (error: any) {
+      externalApiError = error.message || 'Failed to connect to external API';
+      this.logger.warn(`⚠️ External API call failed: ${externalApiError}. Will still update in local database.`);
+    }
+
+    // Always update in local database regardless of external API result
+    // Prepare update data for local database
+    const updateData: any = {};
+
+    // Fields that can be updated in both external API and local DB
+    if (updateUserDto.staffNumber !== undefined) updateData.staffNumber = updateUserDto.staffNumber;
+    if (updateUserDto.name !== undefined) updateData.name = updateUserDto.name;
+    if (updateUserDto.departmentId !== undefined) updateData.departmentId = updateUserDto.departmentId;
+    if (updateUserDto.punchPwd !== undefined) updateData.punchPwd = updateUserDto.punchPwd;
+
+    // Fields that are ONLY for local database (not sent to external API)
+    if (updateUserDto.email !== undefined) updateData.email = updateUserDto.email;
+    if (updateUserDto.phone !== undefined) updateData.phone = updateUserDto.phone;
+    if (updateUserDto.idNumber !== undefined) updateData.idNumber = updateUserDto.idNumber;
+    if (updateUserDto.mobile !== undefined) updateData.mobile = updateUserDto.mobile;
+    if (updateUserDto.sex !== undefined) updateData.sex = updateUserDto.sex;
+    if (updateUserDto.address !== undefined) updateData.address = updateUserDto.address;
+    if (updateUserDto.gender !== undefined) {
+      // Store gender as sex field (convert "Male"/"Female" to "0"/"1" or keep as is)
+      updateData.sex = updateUserDto.gender === 'Male' ? '0' : updateUserDto.gender === 'Female' ? '1' : updateUserDto.gender;
+    }
+    if (updateUserDto.shelterId !== undefined) {
+      // Validate that the new shelter exists
+      const newShelter = await this.shelterModel.findById(updateUserDto.shelterId).exec();
+      if (!newShelter) {
+        throw new BadRequestException(`Shelter with ID ${updateUserDto.shelterId} not found`);
+      }
+      updateData.shelterId = updateUserDto.shelterId;
+    }
+
+    let localUpdateSuccess = false;
+    let updatedUser: any = null;
+
+    try {
+      // Update user in local database
+      updatedUser = await this.userModel.findByIdAndUpdate(
+        existingUser._id,
+        updateData,
+        { new: true }
+      );
+
+      if (updatedUser) {
+        localUpdateSuccess = true;
+        this.logger.log(`✅ User successfully updated in local database (staff_users): enrollId ${updateUserDto.enrollId}`);
+      } else {
+        this.logger.error(`❌ User update failed in local database: enrollId ${updateUserDto.enrollId}`);
+      }
+    } catch (error: any) {
+      this.logger.error(`❌ Error updating user in local database: ${error.message}`, error.stack);
+    }
+
+    // Return result with status of both operations
+    const result: any = {
+      message: externalApiSuccess && localUpdateSuccess
+        ? 'User updated in external API and local database'
+        : externalApiSuccess
+          ? 'User updated in external API (local update failed)'
+          : localUpdateSuccess
+            ? 'User updated in local database (external API failed)'
+            : 'User update failed in both external API and local database',
+      localDatabase: {
+        updated: localUpdateSuccess,
+        user: updatedUser ? {
+          id: updatedUser.id,
+          enrollId: updatedUser.enrollId,
+          name: updatedUser.name,
+          staffNumber: updatedUser.staffNumber,
+        } : null,
+      },
+    };
+
+    if (externalApiSuccess) {
+      result.externalApiResponse = externalApiResponse;
+    } else {
+      result.externalApiError = externalApiError;
+    }
+
+    // If both operations failed, throw error
+    if (!externalApiSuccess && !localUpdateSuccess) {
+      throw new Error(`Failed to update user: External API error - ${externalApiError}, Local DB error - Update failed`);
     }
 
     return result;
@@ -469,8 +710,18 @@ export class UsersService {
   private async enrichWithShelterName(users: Array<any>): Promise<Array<any>> {
     if (!users || users.length === 0) return [];
 
-    // Collect unique shelterIds
-    const shelterIds = [...new Set(users.map(u => u.shelterId).filter((id): id is string => !!id))];
+    // Collect unique shelterIds (handle both string and ObjectId formats)
+    const shelterIds = [...new Set(
+      users
+        .map(u => {
+          if (!u.shelterId) return null;
+          // Convert to string for consistent handling
+          if (typeof u.shelterId === 'string') return u.shelterId;
+          if (u.shelterId && typeof u.shelterId.toString === 'function') return u.shelterId.toString();
+          return String(u.shelterId);
+        })
+        .filter((id): id is string => !!id)
+    )];
 
     if (shelterIds.length === 0) {
       // No shelterIds, just return users with shelterName null
@@ -480,7 +731,7 @@ export class UsersService {
       }));
     }
 
-    // Convert all shelterIds to ObjectIds for querying (handle both string and ObjectId formats)
+    // Convert valid ObjectIds for querying
     const objectIds = shelterIds
       .filter(id => Types.ObjectId.isValid(id))
       .map(id => new Types.ObjectId(id));
@@ -492,43 +743,84 @@ export class UsersService {
       .lean()
       .exec();
 
-    // Create map of shelterId (as string) -> shelterName
+    this.logger.debug(`Found ${shelters.length} shelters for ${shelterIds.length} unique shelterIds`);
+
+    // Create map of shelterId (in multiple formats) -> shelterName
     const shelterMap = new Map<string, string>();
     shelters.forEach(shelter => {
       const shelterIdStr = shelter._id.toString();
+      // Store in multiple formats for matching
       shelterMap.set(shelterIdStr, shelter.name);
+      shelterMap.set(shelter._id.toString(), shelter.name);
+      // Also try with the ObjectId itself
+      if (shelter._id instanceof Types.ObjectId) {
+        shelterMap.set(shelter._id.toHexString(), shelter.name);
+      }
     });
 
     // Enrich users with shelterName
-    return users.map(user => {
-      if (!user.shelterId) {
-        return { ...user, shelterName: null };
-      }
-      
-      // Convert user's shelterId to string for matching
-      let userShelterIdStr: string;
-      if (typeof user.shelterId === 'string') {
-        userShelterIdStr = user.shelterId;
-      } else if (user.shelterId && typeof user.shelterId.toString === 'function') {
-        userShelterIdStr = user.shelterId.toString();
-      } else {
-        userShelterIdStr = String(user.shelterId);
-      }
-      
-      // Try to find shelter name
-      let shelterName = shelterMap.get(userShelterIdStr);
-      
-      // If not found and it's a valid ObjectId, try converting to ObjectId and matching
-      if (!shelterName && Types.ObjectId.isValid(userShelterIdStr)) {
-        const objectId = new Types.ObjectId(userShelterIdStr);
-        shelterName = shelterMap.get(objectId.toString());
-      }
-      
-      return {
-        ...user,
-        shelterName: shelterName || null,
-      };
-    });
+    // Use Promise.all to handle async lookups for users not found in batch
+    const enrichedUsers = await Promise.all(
+      users.map(async (user) => {
+        if (!user.shelterId) {
+          return { ...user, shelterName: null };
+        }
+
+        // Convert user's shelterId to string for matching
+        let userShelterIdStr: string;
+        if (typeof user.shelterId === 'string') {
+          userShelterIdStr = user.shelterId;
+        } else if (user.shelterId && typeof user.shelterId.toString === 'function') {
+          userShelterIdStr = user.shelterId.toString();
+        } else {
+          userShelterIdStr = String(user.shelterId);
+        }
+
+        // Try to find shelter name from map
+        let shelterName = shelterMap.get(userShelterIdStr);
+
+        // If not found and it's a valid ObjectId, try different formats
+        if (!shelterName && Types.ObjectId.isValid(userShelterIdStr)) {
+          try {
+            const objectId = new Types.ObjectId(userShelterIdStr);
+            // Try different string formats
+            shelterName = shelterMap.get(objectId.toString()) ||
+              shelterMap.get(objectId.toHexString()) ||
+              shelterMap.get(objectId.toJSON());
+          } catch (e) {
+            // Invalid ObjectId format, continue
+          }
+        }
+
+        // If still not found, try individual query (fallback)
+        if (!shelterName && Types.ObjectId.isValid(userShelterIdStr)) {
+          try {
+            const shelter = await this.shelterModel
+              .findById(userShelterIdStr)
+              .select('name')
+              .lean()
+              .exec();
+
+            if (shelter) {
+              shelterName = shelter.name;
+              // Cache it in the map for future use
+              shelterMap.set(userShelterIdStr, shelter.name);
+            } else {
+              this.logger.warn(`Shelter not found for shelterId: ${userShelterIdStr} (user: ${user.name || user.id})`);
+            }
+          } catch (error) {
+            this.logger.warn(`Error looking up shelter for shelterId: ${userShelterIdStr} - ${error.message}`);
+          }
+        }
+
+        return {
+          ...user,
+          shelterName: shelterName || null,
+        };
+      })
+    );
+
+    return enrichedUsers;
   }
 }
 

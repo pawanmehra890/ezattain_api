@@ -23,6 +23,10 @@ export class CreateClientDto {
 
   @IsString()
   @IsOptional()
+  gender?: string; // "Male", "Female", "Other", etc.
+
+  @IsString()
+  @IsOptional()
   idNumber?: string;
 
   @IsDateString()
@@ -43,6 +47,6 @@ export class CreateClientDto {
 
   @IsString()
   @IsOptional()
-  shelterId?: string; // Not used - service will get shelterId from employee record
+  shelterId?: string; // Can be updated when updating a client
 }
 

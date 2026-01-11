@@ -1,8 +1,12 @@
 import { Injectable, Logger, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { HttpService } from '@nestjs/axios';
+import { ConfigService } from '@nestjs/config';
+import { firstValueFrom } from 'rxjs';
 import { Client, ClientDocument } from './entities/client.entity';
 import { CreateClientDto } from './dto/create-client.dto';
+import { RemoveClientDto } from './dto/remove-client.dto';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 import { Employee, EmployeeDocument } from '../employees/entities/employee.entity';
 
@@ -14,6 +18,8 @@ export class ClientsService {
     @InjectModel(Client.name) private clientModel: Model<ClientDocument>,
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     @InjectModel(Employee.name) private employeeModel: Model<EmployeeDocument>,
+    private readonly httpService: HttpService,
+    private readonly configService: ConfigService,
   ) {
     // Fix email and phone indexes to be compound unique (email + shelterId, phone + shelterId)
     this.fixClientIndexes().catch(error => {
@@ -158,36 +164,79 @@ export class ClientsService {
 
   // Update client
   async update(id: string, shelterId: string, updateData: Partial<CreateClientDto>) {
-    const shelterObjectId = new Types.ObjectId(shelterId);
-    const client = await this.clientModel.findOne({ _id: id, shelterId: shelterObjectId }).exec();
+    // Find client by ID (don't restrict by shelterId initially, in case we're changing shelter)
+    const client = await this.clientModel.findById(id).exec();
     if (!client) {
-      throw new NotFoundException(`Client with ID ${id} not found in this shelter`);
+      throw new NotFoundException(`Client with ID ${id} not found`);
     }
 
-    // Check for duplicate email/phone if updating
+    // Determine the target shelterId (use new one if provided, otherwise keep current)
+    let targetShelterId: Types.ObjectId;
+    if (updateData.shelterId) {
+      // Validate that the new shelter exists
+      const newShelter = await this.shelterModel.findById(updateData.shelterId).exec();
+      if (!newShelter) {
+        throw new NotFoundException(`Shelter with ID ${updateData.shelterId} not found`);
+      }
+      targetShelterId = new Types.ObjectId(updateData.shelterId);
+    } else {
+      // Use current shelterId or the one from token
+      targetShelterId = client.shelterId || new Types.ObjectId(shelterId);
+    }
+
+    // Check for duplicate email/phone in the TARGET shelter (where client will be after update)
+    const targetShelterIdStr = targetShelterId.toString();
+
     if (updateData.email && updateData.email !== client.email) {
       const existing = await this.clientModel.findOne({
         email: updateData.email,
-        shelterId,
+        shelterId: targetShelterId,
         _id: { $ne: id },
       }).exec();
       if (existing) {
-        throw new ConflictException(`Client with email ${updateData.email} already exists in this shelter`);
+        throw new ConflictException(`Client with email ${updateData.email} already exists in the target shelter`);
+      }
+    } else if (updateData.shelterId && client.email) {
+      // If changing shelter, check if email conflicts in new shelter
+      const existing = await this.clientModel.findOne({
+        email: client.email,
+        shelterId: targetShelterId,
+        _id: { $ne: id },
+      }).exec();
+      if (existing) {
+        throw new ConflictException(`Client with email ${client.email} already exists in the target shelter`);
       }
     }
 
     if (updateData.phone && updateData.phone !== client.phone) {
       const existing = await this.clientModel.findOne({
         phone: updateData.phone,
-        shelterId,
+        shelterId: targetShelterId,
         _id: { $ne: id },
       }).exec();
       if (existing) {
-        throw new ConflictException(`Client with phone ${updateData.phone} already exists in this shelter`);
+        throw new ConflictException(`Client with phone ${updateData.phone} already exists in the target shelter`);
+      }
+    } else if (updateData.shelterId && client.phone) {
+      // If changing shelter, check if phone conflicts in new shelter
+      const existing = await this.clientModel.findOne({
+        phone: client.phone,
+        shelterId: targetShelterId,
+        _id: { $ne: id },
+      }).exec();
+      if (existing) {
+        throw new ConflictException(`Client with phone ${client.phone} already exists in the target shelter`);
       }
     }
 
+    // Update client data
     Object.assign(client, updateData);
+
+    // Set shelterId if it was provided in updateData
+    if (updateData.shelterId) {
+      client.shelterId = targetShelterId;
+    }
+
     return client.save();
   }
 
@@ -218,41 +267,81 @@ export class ClientsService {
 
   // Update client by employee (verify ownership)
   async updateByEmployee(id: string, employeeId: string, shelterId: string, updateData: Partial<CreateClientDto>) {
-    const shelterObjectId = new Types.ObjectId(shelterId);
     const employeeObjectId = new Types.ObjectId(employeeId);
+    // Find client by ID and employee (don't restrict by shelterId initially, in case we're changing shelter)
     const client = await this.clientModel.findOne({
       _id: id,
       createdByEmployeeId: employeeObjectId,
-      shelterId: shelterObjectId,
     }).exec();
     if (!client) {
       throw new NotFoundException(`Client with ID ${id} not found for this employee`);
     }
 
-    // Check for duplicate email/phone if updating
+    // Determine the target shelterId (use new one if provided, otherwise keep current)
+    let targetShelterId: Types.ObjectId;
+    if (updateData.shelterId) {
+      // Validate that the new shelter exists
+      const newShelter = await this.shelterModel.findById(updateData.shelterId).exec();
+      if (!newShelter) {
+        throw new NotFoundException(`Shelter with ID ${updateData.shelterId} not found`);
+      }
+      targetShelterId = new Types.ObjectId(updateData.shelterId);
+    } else {
+      // Use current shelterId or the one from token
+      targetShelterId = client.shelterId || new Types.ObjectId(shelterId);
+    }
+
+    // Check for duplicate email/phone in the TARGET shelter (where client will be after update)
     if (updateData.email && updateData.email !== client.email) {
       const existing = await this.clientModel.findOne({
         email: updateData.email,
-        shelterId: shelterObjectId,
+        shelterId: targetShelterId,
         _id: { $ne: id },
       }).exec();
       if (existing) {
-        throw new ConflictException(`Client with email ${updateData.email} already exists in this shelter`);
+        throw new ConflictException(`Client with email ${updateData.email} already exists in the target shelter`);
+      }
+    } else if (updateData.shelterId && client.email) {
+      // If changing shelter, check if email conflicts in new shelter
+      const existing = await this.clientModel.findOne({
+        email: client.email,
+        shelterId: targetShelterId,
+        _id: { $ne: id },
+      }).exec();
+      if (existing) {
+        throw new ConflictException(`Client with email ${client.email} already exists in the target shelter`);
       }
     }
 
     if (updateData.phone && updateData.phone !== client.phone) {
       const existing = await this.clientModel.findOne({
         phone: updateData.phone,
-        shelterId: shelterObjectId,
+        shelterId: targetShelterId,
         _id: { $ne: id },
       }).exec();
       if (existing) {
-        throw new ConflictException(`Client with phone ${updateData.phone} already exists in this shelter`);
+        throw new ConflictException(`Client with phone ${updateData.phone} already exists in the target shelter`);
+      }
+    } else if (updateData.shelterId && client.phone) {
+      // If changing shelter, check if phone conflicts in new shelter
+      const existing = await this.clientModel.findOne({
+        phone: client.phone,
+        shelterId: targetShelterId,
+        _id: { $ne: id },
+      }).exec();
+      if (existing) {
+        throw new ConflictException(`Client with phone ${client.phone} already exists in the target shelter`);
       }
     }
 
+    // Update client data
     Object.assign(client, updateData);
+
+    // Set shelterId if it was provided in updateData
+    if (updateData.shelterId) {
+      client.shelterId = targetShelterId;
+    }
+
     return client.save();
   }
 
@@ -269,6 +358,103 @@ export class ClientsService {
       throw new NotFoundException(`Client with ID ${id} not found for this employee`);
     }
     return this.clientModel.findByIdAndDelete(id).exec();
+  }
+
+  // Remove clients from external API (Yunatt) and local database
+  async removeClient(removeClientDto: RemoveClientDto) {
+    const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
+    const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+
+    // Prepare request body for external API
+    const requestBody = {
+      apiToken,
+      enrollId: removeClientDto.enrollId,
+    };
+
+    this.logger.log(`Removing clients from external API: ${removeClientDto.enrollId.join(', ')}`);
+    this.logger.log(`🔗 Calling API URL: ${baseUrl}/removeUser`);
+    this.logger.log(`Request payload: ${JSON.stringify(requestBody)}`);
+
+    let externalApiSuccess = false;
+    let externalApiResponse: any = null;
+    let externalApiError: string | null = null;
+
+    // Try to remove from external API first
+    try {
+      const response = await firstValueFrom(
+        this.httpService.post(`${baseUrl}/removeUser`, requestBody)
+      );
+
+      if (response.data.result !== 200) {
+        externalApiError = `External API error: ${response.data.msg || 'Unknown error'} (errCode: ${response.data.errCode})`;
+        this.logger.warn(externalApiError);
+      } else {
+        externalApiSuccess = true;
+        externalApiResponse = response.data;
+        this.logger.log(`Clients successfully removed from external API: ${response.data.msg || 'Success'}`);
+      }
+    } catch (error: any) {
+      externalApiError = error.message || 'Failed to connect to external API';
+      this.logger.warn(`External API call failed: ${externalApiError}. Will still remove from local database.`);
+    }
+
+    // Always remove from local database regardless of external API result
+    const removedClients: string[] = [];
+    const notFoundClients: string[] = [];
+
+    // Delete clients by IDs if provided
+    if (removeClientDto.clientIds && removeClientDto.clientIds.length > 0) {
+      for (const clientId of removeClientDto.clientIds) {
+        try {
+          if (!Types.ObjectId.isValid(clientId)) {
+            this.logger.warn(`Invalid client ID format: ${clientId}`);
+            notFoundClients.push(clientId);
+            continue;
+          }
+
+          const client = await this.clientModel.findById(clientId).exec();
+          if (client) {
+            await this.clientModel.findByIdAndDelete(clientId).exec();
+            removedClients.push(clientId);
+            this.logger.log(`Client removed from local database: ${clientId}`);
+          } else {
+            notFoundClients.push(clientId);
+            this.logger.warn(`Client not found in local database: ${clientId}`);
+          }
+        } catch (error: any) {
+          this.logger.error(`Error removing client ${clientId} from local database: ${error.message}`);
+          notFoundClients.push(clientId);
+        }
+      }
+    }
+
+    // Return result with status of both operations
+    const result: any = {
+      message: externalApiSuccess
+        ? 'Clients removed from external API and local database'
+        : 'Clients removed from local database (external API failed)',
+      localDatabase: {
+        removed: removedClients,
+        notFound: notFoundClients,
+        totalRequested: removeClientDto.clientIds?.length || 0,
+        totalRemoved: removedClients.length,
+        totalNotFound: notFoundClients.length,
+      },
+    };
+
+    if (externalApiSuccess) {
+      result.externalApiResponse = externalApiResponse;
+    } else {
+      result.externalApiError = externalApiError;
+    }
+
+    // If external API failed but we removed from local DB, still return success
+    // If external API failed and we couldn't remove from local DB, throw error
+    if (!externalApiSuccess && removedClients.length === 0 && removeClientDto.clientIds && removeClientDto.clientIds.length > 0) {
+      throw new Error(`Failed to remove clients: External API error - ${externalApiError}`);
+    }
+
+    return result;
   }
 }
 

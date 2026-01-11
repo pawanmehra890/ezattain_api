@@ -48,6 +48,15 @@ export class Shelter {
   // Logo URL (stored in Cloudinary)
   @Prop()
   logo?: string;
+
+  @Prop({ unique: true, sparse: true })
+  dhsid?: string;
+
+  @Prop()
+  zipCode?: string;
+
+  @Prop()
+  billingEmail?: string;
 }
 
 export const ShelterSchema = SchemaFactory.createForClass(Shelter);
@@ -55,3 +64,6 @@ export const ShelterSchema = SchemaFactory.createForClass(Shelter);
 // Ensure email index is sparse (allows multiple null values)
 // This fixes the duplicate key error when creating shelters without email
 ShelterSchema.index({ email: 1 }, { unique: true, sparse: true });
+
+// Ensure dhsid index is sparse (allows multiple null values)
+ShelterSchema.index({ dhsid: 1 }, { unique: true, sparse: true });

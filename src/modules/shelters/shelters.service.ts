@@ -63,6 +63,24 @@ export class SheltersService {
         { unique: true, sparse: true, name: 'phone_1' }
       );
       this.logger.log('Created sparse unique index on phone field');
+
+      // Fix dhsid index
+      try {
+        await this.shelterModel.collection.dropIndex('dhsid_1');
+        this.logger.log('Dropped existing dhsid index');
+      } catch (error: any) {
+        // Index might not exist, which is fine
+        if (error.code !== 27) { // 27 = IndexNotFound
+          this.logger.warn(`Error dropping dhsid index: ${error.message}`);
+        }
+      }
+
+      // Create sparse unique index on dhsid
+      await this.shelterModel.collection.createIndex(
+        { dhsid: 1 },
+        { unique: true, sparse: true, name: 'dhsid_1' }
+      );
+      this.logger.log('Created sparse unique index on dhsid field');
     } catch (error: any) {
       this.logger.error(`Error fixing indexes: ${error.message}`);
       // Don't throw - allow service to continue even if index fix fails
@@ -106,6 +124,16 @@ export class SheltersService {
             }
           }
 
+          // If dhsid is being changed, ensure new dhsid is unique
+          if (createShelterDto.dhsid && createShelterDto.dhsid !== shelter.dhsid) {
+            this.logger.log(`[CREATE SHELTER] Checking dhsid uniqueness: ${createShelterDto.dhsid}`);
+            const existingWithDhsid = await this.shelterModel.findOne({ dhsid: createShelterDto.dhsid });
+            if (existingWithDhsid) {
+              this.logger.error(`[CREATE SHELTER] DHSID already exists: ${createShelterDto.dhsid}`);
+              throw new ConflictException(`Shelter with DHSID ${createShelterDto.dhsid} already exists`);
+            }
+          }
+
           const updateData: Partial<Shelter> = {};
           if (createShelterDto.name !== undefined) updateData.name = createShelterDto.name;
           if (createShelterDto.code !== undefined) updateData.code = createShelterDto.code;
@@ -116,6 +144,9 @@ export class SheltersService {
           if (createShelterDto.token !== undefined) updateData.token = createShelterDto.token;
           if (createShelterDto.customerId !== undefined) updateData.customerId = createShelterDto.customerId;
           if (createShelterDto.isActive !== undefined) updateData.isActive = createShelterDto.isActive;
+          if (createShelterDto.dhsid !== undefined) updateData.dhsid = createShelterDto.dhsid;
+          if (createShelterDto.zipCode !== undefined) updateData.zipCode = createShelterDto.zipCode;
+          if (createShelterDto.billingEmail !== undefined) updateData.billingEmail = createShelterDto.billingEmail;
 
           this.logger.log(`[CREATE SHELTER] Update data: ${JSON.stringify(updateData)}`);
 
@@ -170,6 +201,16 @@ export class SheltersService {
         }
       }
 
+      // Check if dhsid already exists (if provided)
+      if (createShelterDto.dhsid) {
+        this.logger.log(`[CREATE SHELTER] Checking if dhsid exists: ${createShelterDto.dhsid}`);
+        const existingShelterWithDhsid = await this.shelterModel.findOne({ dhsid: createShelterDto.dhsid });
+        if (existingShelterWithDhsid) {
+          this.logger.error(`[CREATE SHELTER] DHSID already exists: ${createShelterDto.dhsid}`);
+          throw new ConflictException(`Shelter with DHSID ${createShelterDto.dhsid} already exists`);
+        }
+      }
+
       // Create shelter without email and password
       this.logger.log(`[CREATE SHELTER] Creating shelter in database...`);
       const shelterData: any = {
@@ -197,6 +238,15 @@ export class SheltersService {
       }
       if (createShelterDto.customerId !== undefined && createShelterDto.customerId !== null) {
         shelterData.customerId = createShelterDto.customerId;
+      }
+      if (createShelterDto.dhsid !== undefined && createShelterDto.dhsid !== null) {
+        shelterData.dhsid = createShelterDto.dhsid;
+      }
+      if (createShelterDto.zipCode !== undefined && createShelterDto.zipCode !== null) {
+        shelterData.zipCode = createShelterDto.zipCode;
+      }
+      if (createShelterDto.billingEmail !== undefined && createShelterDto.billingEmail !== null) {
+        shelterData.billingEmail = createShelterDto.billingEmail;
       }
 
       // Don't include email field at all when creating (not null, not undefined)

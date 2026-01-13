@@ -6,6 +6,7 @@ import { ClientsService } from './clients.service';
 import { Client, ClientSchema } from './entities/client.entity';
 import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
 import { Employee, EmployeeSchema } from '../employees/entities/employee.entity';
+import { Attendance, AttendanceSchema } from '../attendance/entities/attendance.entity';
 
 @Module({
   imports: [
@@ -13,6 +14,7 @@ import { Employee, EmployeeSchema } from '../employees/entities/employee.entity'
       { name: Client.name, schema: ClientSchema },
       { name: Shelter.name, schema: ShelterSchema },
       { name: Employee.name, schema: EmployeeSchema },
+      { name: Attendance.name, schema: AttendanceSchema },
     ]),
     HttpModule.register({
       timeout: 5000,
@@ -23,5 +25,5 @@ import { Employee, EmployeeSchema } from '../employees/entities/employee.entity'
   providers: [ClientsService],
   exports: [ClientsService],
 })
-export class ClientsModule {}
+export class ClientsModule { }
 

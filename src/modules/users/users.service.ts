@@ -13,6 +13,10 @@ import { RemoveUserDto } from './dto/remove-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
+import { Room, RoomDocument } from '../rooms/entities/room.entity';
+import { CheckInCheckOut, CheckInCheckOutDocument } from '../check-in-check-out/entities/check-in-check-out.entity';
+import { Client, ClientDocument } from '../clients/entities/client.entity';
+import { Attendance, AttendanceDocument } from '../attendance/entities/attendance.entity';
 
 @Injectable()
 export class UsersService {
@@ -21,6 +25,10 @@ export class UsersService {
   constructor(
     @InjectModel(StaffUser.name) private userModel: Model<StaffUserDocument>,
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
+    @InjectModel(Room.name) private roomModel: Model<RoomDocument>,
+    @InjectModel(CheckInCheckOut.name) private checkInCheckOutModel: Model<CheckInCheckOutDocument>,
+    @InjectModel(Client.name) private clientModel: Model<ClientDocument>,
+    @InjectModel(Attendance.name) private attendanceModel: Model<AttendanceDocument>,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
   ) { }
@@ -74,30 +82,208 @@ export class UsersService {
     };
   }
 
-  // Get all users (admin only) - optionally filtered by shelterId
-  async findAll(shelterId?: string) {
+  // Get all users (admin only) - optionally filtered by shelterId, clientId, mobile, bedNumber
+  async findAll(shelterId?: string, clientId?: string, mobile?: string, bedNumber?: string) {
     const query: any = {};
     if (shelterId) {
       query.shelterId = shelterId;
     }
+
+    // Filter by clientId - find client and get enrollId
+    // clientId can be: MongoDB ObjectId (client _id) OR enrollId (number)
+    let enrollIdFilter: number | string | undefined;
+    if (clientId) {
+      // First, try to find client by ObjectId if it's a valid ObjectId
+      if (Types.ObjectId.isValid(clientId)) {
+        const client = await this.clientModel.findById(clientId).lean().exec();
+        if (client) {
+          // Try to find user by matching client email/phone with user email/phone
+          const userByEmail = await this.userModel.findOne({ email: client.email }).lean().exec();
+          const userByPhone = await this.userModel.findOne({ phone: client.phone }).lean().exec();
+          const matchingUser = userByEmail || userByPhone;
+          if (matchingUser) {
+            enrollIdFilter = matchingUser.enrollId || matchingUser.id;
+          }
+        }
+      } else {
+        // If not a valid ObjectId, treat it as enrollId directly
+        const clientIdNum = parseInt(clientId, 10);
+        if (!isNaN(clientIdNum)) {
+          enrollIdFilter = clientIdNum;
+        }
+      }
+    }
+
+    // Filter by mobile number
+    if (mobile) {
+      const mobileConditions = [
+        { phone: { $regex: mobile, $options: 'i' } },
+        { mobile: { $regex: mobile, $options: 'i' } },
+      ];
+      if (query.$or) {
+        // Combine with existing $or conditions
+        query.$and = [
+          { $or: query.$or },
+          { $or: mobileConditions },
+        ];
+        delete query.$or;
+      } else {
+        query.$or = mobileConditions;
+      }
+    }
+
     // Sort by createdAt descending (newest first)
-    const users = await this.userModel.find(query).sort({ createdAt: -1 }).lean().exec();
+    let users = await this.userModel.find(query).sort({ createdAt: -1 }).lean().exec();
+
+    // Filter by enrollId if clientId was provided
+    if (enrollIdFilter) {
+      const enrollIdNum = typeof enrollIdFilter === 'string' ? parseInt(enrollIdFilter, 10) : enrollIdFilter;
+      users = users.filter(u => {
+        const userEnrollId = u.enrollId || u.id;
+        const userEnrollIdNum = typeof userEnrollId === 'string' ? parseInt(userEnrollId, 10) : userEnrollId;
+        return userEnrollIdNum === enrollIdNum || userEnrollId === enrollIdFilter || userEnrollId === enrollIdFilter.toString();
+      });
+    }
+
+    // Enrich with bed information
+    users = await this.enrichWithBedInfo(users, bedNumber);
+
     return this.enrichWithShelterName(users);
   }
 
-  // Get users by shelter
-  async findByShelter(shelterId: string) {
+  // Get users by shelter - with filtering
+  async findByShelter(shelterId: string, clientId?: string, mobile?: string, bedNumber?: string) {
+    const query: any = { shelterId };
+
+    // Filter by clientId - find client and get enrollId
+    // clientId can be: MongoDB ObjectId (client _id) OR enrollId (number)
+    let enrollIdFilter: number | string | undefined;
+    if (clientId) {
+      // First, try to find client by ObjectId if it's a valid ObjectId
+      if (Types.ObjectId.isValid(clientId)) {
+        const clientQuery: any = { _id: new Types.ObjectId(clientId), shelterId };
+        const client = await this.clientModel.findOne(clientQuery).lean().exec();
+        if (client) {
+          // Try to find user by matching client email/phone with user email/phone
+          const userByEmail = await this.userModel.findOne({ email: client.email, shelterId }).lean().exec();
+          const userByPhone = await this.userModel.findOne({ phone: client.phone, shelterId }).lean().exec();
+          const matchingUser = userByEmail || userByPhone;
+          if (matchingUser) {
+            enrollIdFilter = matchingUser.enrollId || matchingUser.id;
+          }
+        }
+      } else {
+        // If not a valid ObjectId, treat it as enrollId directly
+        const clientIdNum = parseInt(clientId, 10);
+        if (!isNaN(clientIdNum)) {
+          enrollIdFilter = clientIdNum;
+        }
+      }
+    }
+
+    // Filter by mobile number
+    if (mobile) {
+      const mobileConditions = [
+        { phone: { $regex: mobile, $options: 'i' } },
+        { mobile: { $regex: mobile, $options: 'i' } },
+      ];
+      if (query.$or) {
+        // Combine with existing $or conditions
+        query.$and = [
+          { $or: query.$or },
+          { $or: mobileConditions },
+        ];
+        delete query.$or;
+      } else {
+        query.$or = mobileConditions;
+      }
+    }
+
     // Sort by createdAt descending (newest first)
-    const users = await this.userModel.find({ shelterId }).sort({ createdAt: -1 }).lean().exec();
+    let users = await this.userModel.find(query).sort({ createdAt: -1 }).lean().exec();
+
+    // Filter by enrollId if clientId was provided
+    if (enrollIdFilter) {
+      const enrollIdNum = typeof enrollIdFilter === 'string' ? parseInt(enrollIdFilter, 10) : enrollIdFilter;
+      users = users.filter(u => {
+        const userEnrollId = u.enrollId || u.id;
+        const userEnrollIdNum = typeof userEnrollId === 'string' ? parseInt(userEnrollId, 10) : userEnrollId;
+        return userEnrollIdNum === enrollIdNum || userEnrollId === enrollIdFilter || userEnrollId === enrollIdFilter.toString();
+      });
+    }
+
+    // Enrich with bed information
+    users = await this.enrichWithBedInfo(users, bedNumber);
+
     return this.enrichWithShelterName(users);
   }
 
-  // Get users created by an employee
-  async findByEmployee(employeeId: string, shelterId: string) {
-    const users = await this.userModel.find({
+  // Get users created by an employee - with filtering
+  async findByEmployee(employeeId: string, shelterId: string, clientId?: string, mobile?: string, bedNumber?: string) {
+    const query: any = {
       createdByEmployeeId: employeeId,
       shelterId: shelterId
-    }).sort({ name: 1 }).lean().exec();
+    };
+
+    // Filter by clientId - find client and get enrollId
+    // clientId can be: MongoDB ObjectId (client _id) OR enrollId (number)
+    let enrollIdFilter: number | string | undefined;
+    if (clientId) {
+      // First, try to find client by ObjectId if it's a valid ObjectId
+      if (Types.ObjectId.isValid(clientId)) {
+        const clientQuery: any = { _id: new Types.ObjectId(clientId), shelterId };
+        const client = await this.clientModel.findOne(clientQuery).lean().exec();
+        if (client) {
+          // Try to find user by matching client email/phone with user email/phone
+          const userByEmail = await this.userModel.findOne({ email: client.email, shelterId, createdByEmployeeId: employeeId }).lean().exec();
+          const userByPhone = await this.userModel.findOne({ phone: client.phone, shelterId, createdByEmployeeId: employeeId }).lean().exec();
+          const matchingUser = userByEmail || userByPhone;
+          if (matchingUser) {
+            enrollIdFilter = matchingUser.enrollId || matchingUser.id;
+          }
+        }
+      } else {
+        // If not a valid ObjectId, treat it as enrollId directly
+        const clientIdNum = parseInt(clientId, 10);
+        if (!isNaN(clientIdNum)) {
+          enrollIdFilter = clientIdNum;
+        }
+      }
+    }
+
+    // Filter by mobile number
+    if (mobile) {
+      const mobileConditions = [
+        { phone: { $regex: mobile, $options: 'i' } },
+        { mobile: { $regex: mobile, $options: 'i' } },
+      ];
+      if (query.$or) {
+        // Combine with existing $or conditions
+        query.$and = [
+          { $or: query.$or },
+          { $or: mobileConditions },
+        ];
+        delete query.$or;
+      } else {
+        query.$or = mobileConditions;
+      }
+    }
+
+    let users = await this.userModel.find(query).sort({ name: 1 }).lean().exec();
+
+    // Filter by enrollId if clientId was provided
+    if (enrollIdFilter) {
+      const enrollIdNum = typeof enrollIdFilter === 'string' ? parseInt(enrollIdFilter, 10) : enrollIdFilter;
+      users = users.filter(u => {
+        const userEnrollId = u.enrollId || u.id;
+        const userEnrollIdNum = typeof userEnrollId === 'string' ? parseInt(userEnrollId, 10) : userEnrollId;
+        return userEnrollIdNum === enrollIdNum || userEnrollId === enrollIdFilter || userEnrollId === enrollIdFilter.toString();
+      });
+    }
+
+    // Enrich with bed information
+    users = await this.enrichWithBedInfo(users, bedNumber);
+
     return this.enrichWithShelterName(users);
   }
 
@@ -821,6 +1007,521 @@ export class UsersService {
     );
 
     return enrichedUsers;
+  }
+
+  // Helper: Enrich user objects with bed information
+  private async enrichWithBedInfo(users: Array<any>, bedNumberFilter?: string): Promise<Array<any>> {
+    if (!users || users.length === 0) return [];
+
+    // Get all enrollIds from users
+    const enrollIds = users
+      .map(u => {
+        const enrollId = u.enrollId || u.id;
+        if (typeof enrollId === 'string') {
+          const num = parseInt(enrollId, 10);
+          return isNaN(num) ? enrollId : num;
+        }
+        return enrollId;
+      })
+      .filter(id => id !== undefined && id !== null);
+
+    if (enrollIds.length === 0) {
+      return users.map(u => ({ ...u, bed: null }));
+    }
+
+    // Find all rooms with beds assigned to these enrollIds
+    // If bedNumber filter is provided, filter rooms by bedNumber
+    const roomQuery: any = {};
+    const rooms = await this.roomModel.find(roomQuery).lean().exec();
+    const enrollIdToBedMap = new Map<number | string, any>();
+
+    rooms.forEach(room => {
+      room.beds.forEach(bed => {
+        if (bed.assignedUserId) {
+          // If bedNumber filter is provided, only process matching beds
+          if (bedNumberFilter && bed.bedNumber !== bedNumberFilter) {
+            return;
+          }
+
+          const bedEnrollId = typeof bed.assignedUserId === 'string'
+            ? parseInt(bed.assignedUserId, 10)
+            : bed.assignedUserId;
+
+          // Check if this enrollId matches any user's enrollId
+          if (enrollIds.includes(bedEnrollId) || enrollIds.includes(bed.assignedUserId)) {
+            const bedInfo = {
+              roomId: room._id.toString(),
+              roomNumber: room.roomNumber,
+              bedNumber: bed.bedNumber,
+              floor: room.floor,
+            };
+            enrollIdToBedMap.set(bedEnrollId, bedInfo);
+            enrollIdToBedMap.set(bed.assignedUserId, bedInfo);
+            // Also store with string version
+            if (typeof bed.assignedUserId === 'string') {
+              enrollIdToBedMap.set(bed.assignedUserId, bedInfo);
+            }
+            if (typeof bedEnrollId === 'number') {
+              enrollIdToBedMap.set(bedEnrollId.toString(), bedInfo);
+            }
+          }
+        }
+      });
+    });
+
+    // Enrich users with bed information
+    const enrichedUsers = users.map(user => {
+      const userEnrollId = user.enrollId || user.id;
+      const userEnrollIdNum = typeof userEnrollId === 'string' ? parseInt(userEnrollId, 10) : userEnrollId;
+
+      const bed = enrollIdToBedMap.get(userEnrollId) ||
+        enrollIdToBedMap.get(userEnrollIdNum) ||
+        enrollIdToBedMap.get(userEnrollId?.toString()) ||
+        enrollIdToBedMap.get(userEnrollIdNum?.toString());
+
+      return {
+        ...user,
+        bed: bed || null,
+      };
+    });
+
+    // If bedNumber filter is provided, only return users with matching beds
+    if (bedNumberFilter) {
+      return enrichedUsers.filter(u => u.bed !== null && u.bed.bedNumber === bedNumberFilter);
+    }
+
+    return enrichedUsers;
+  }
+
+  // Get bed history by client ID
+  async getBedHistoryByClientId(clientId: string, shelterId?: string) {
+    // Find client - convert clientId to ObjectId if valid
+    let clientQuery: any = {};
+
+    if (Types.ObjectId.isValid(clientId)) {
+      clientQuery._id = new Types.ObjectId(clientId);
+    } else {
+      clientQuery._id = clientId;
+    }
+
+    // If shelterId is provided, convert to ObjectId and filter
+    if (shelterId) {
+      if (Types.ObjectId.isValid(shelterId)) {
+        clientQuery.shelterId = new Types.ObjectId(shelterId);
+      } else {
+        clientQuery.shelterId = shelterId;
+      }
+    }
+
+    const client = await this.clientModel.findOne(clientQuery).lean().exec();
+
+    if (!client) {
+      // Try to find client without shelterId filter to give better error message
+      let clientExists = false;
+      if (shelterId) {
+        const checkQuery: any = {};
+        if (Types.ObjectId.isValid(clientId)) {
+          checkQuery._id = new Types.ObjectId(clientId);
+        } else {
+          checkQuery._id = clientId;
+        }
+        const clientWithoutShelter = await this.clientModel.findOne(checkQuery).lean().exec();
+        if (clientWithoutShelter) {
+          clientExists = true;
+        }
+      }
+
+      if (clientExists) {
+        throw new BadRequestException(`Client with ID ${clientId} not found in this shelter. The client belongs to a different shelter.`);
+      } else {
+        throw new BadRequestException(`Client with ID ${clientId} not found`);
+      }
+    }
+
+    // Find user by matching client email/phone
+    const userQuery: any = {};
+    if (shelterId) {
+      // Convert shelterId to string for user query (users store shelterId as string)
+      userQuery.shelterId = shelterId;
+    }
+
+    const userByEmail = await this.userModel.findOne({ ...userQuery, email: client.email }).lean().exec();
+    const userByPhone = await this.userModel.findOne({ ...userQuery, phone: client.phone }).lean().exec();
+    const user = userByEmail || userByPhone;
+
+    if (!user) {
+      return {
+        client: {
+          id: client._id,
+          fullName: client.fullName,
+          email: client.email,
+          phone: client.phone,
+        },
+        user: null,
+        bedHistory: [],
+        message: 'No user found for this client',
+      };
+    }
+
+    const enrollId = user.enrollId || user.id;
+    const enrollIdNum = typeof enrollId === 'string' ? parseInt(enrollId, 10) : enrollId;
+
+    // Get all check-in/check-out records for this enrollId
+    const historyQuery: any = {
+      $or: [
+        { enrollId: enrollIdNum },
+        { enrollId: enrollId },
+        { enrollId: enrollId?.toString() },
+      ],
+    };
+    if (shelterId) {
+      // Convert shelterId to ObjectId for check-in/check-out query
+      if (Types.ObjectId.isValid(shelterId)) {
+        historyQuery.shelterId = new Types.ObjectId(shelterId);
+      } else {
+        historyQuery.shelterId = shelterId;
+      }
+    }
+
+    // Get check-in/check-out records
+    const checkInCheckOutHistory = await this.checkInCheckOutModel
+      .find(historyQuery)
+      .sort({ attendanceTime: -1 })
+      .lean()
+      .exec();
+
+    // Get attendance records with bed information (manual entries)
+    const attendanceHistory = await this.attendanceModel
+      .find({
+        ...historyQuery,
+        source: 'manual',
+        roomNumber: { $exists: true, $ne: null },
+        bedNumber: { $exists: true, $ne: null },
+      })
+      .sort({ arriveTime: -1, arriveTimeStr: -1 })
+      .lean()
+      .exec();
+
+    // Also get current bed assignment from rooms
+    const roomQuery: any = {};
+    if (shelterId) {
+      if (Types.ObjectId.isValid(shelterId)) {
+        roomQuery.shelterId = new Types.ObjectId(shelterId);
+      } else {
+        roomQuery.shelterId = shelterId;
+      }
+    }
+
+    const rooms = await this.roomModel.find(roomQuery).lean().exec();
+    let currentBed: any = null;
+
+    for (const room of rooms) {
+      const bed = room.beds.find((b: any) => {
+        const bedEnrollId = b.assignedUserId;
+        if (!bedEnrollId) return false;
+
+        const bedEnrollIdNum = typeof bedEnrollId === 'string' ? parseInt(bedEnrollId, 10) : bedEnrollId;
+        return bedEnrollIdNum === enrollIdNum ||
+          bedEnrollId === enrollIdNum ||
+          bedEnrollId === enrollIdNum.toString() ||
+          bedEnrollId === enrollId.toString();
+      });
+
+      if (bed) {
+        currentBed = {
+          roomId: room._id.toString(),
+          roomNumber: room.roomNumber,
+          bedNumber: bed.bedNumber,
+          floor: room.floor,
+          isActive: bed.isActive,
+        };
+        break;
+      }
+    }
+
+    // Combine and deduplicate bed history
+    const bedHistoryMap = new Map<string, any>();
+
+    // Add check-in/check-out records
+    checkInCheckOutHistory.forEach(record => {
+      const key = `${record.roomNumber}-${record.bedNumber}-${record.attendanceTime}`;
+      if (!bedHistoryMap.has(key)) {
+        bedHistoryMap.set(key, {
+          roomNumber: record.roomNumber,
+          roomId: record.roomId,
+          bedNumber: record.bedNumber,
+          action: record.action,
+          attendanceTime: record.attendanceTime,
+          userName: record.userName,
+          enrollId: record.enrollId,
+          source: 'check-in-check-out',
+        });
+      }
+    });
+
+    // Add attendance records (manual entries with bed info)
+    attendanceHistory.forEach(record => {
+      const timeKey = record.arriveTime || record.arriveTimeStr || Date.now();
+      const key = `${record.roomNumber}-${record.bedNumber}-${timeKey}`;
+      if (!bedHistoryMap.has(key)) {
+        bedHistoryMap.set(key, {
+          roomNumber: record.roomNumber,
+          roomId: null, // Attendance records don't have roomId
+          bedNumber: record.bedNumber,
+          action: record.inout === 0 ? 'check-in' : 'check-out',
+          attendanceTime: record.arriveTime ? new Date(record.arriveTime) : (record.arriveTimeStr ? new Date(record.arriveTimeStr) : new Date()),
+          arriveTimeStr: record.arriveTimeStr,
+          userName: record.staffName,
+          enrollId: record.enrollId,
+          source: 'attendance',
+        });
+      }
+    });
+
+    // Add current bed to history if it exists and not already in history
+    if (currentBed) {
+      const currentBedKey = `${currentBed.roomNumber}-${currentBed.bedNumber}-current`;
+      if (!bedHistoryMap.has(currentBedKey)) {
+        bedHistoryMap.set(currentBedKey, {
+          roomNumber: currentBed.roomNumber,
+          roomId: currentBed.roomId,
+          bedNumber: currentBed.bedNumber,
+          action: 'assigned',
+          attendanceTime: new Date(), // Use current time for display
+          userName: user.name,
+          enrollId: enrollIdNum,
+          source: 'current-assignment',
+          isCurrent: true,
+        });
+      }
+    }
+
+    // Convert map to array and sort by time
+    const allBedHistory = Array.from(bedHistoryMap.values()).sort((a, b) => {
+      const timeA = a.attendanceTime instanceof Date ? a.attendanceTime.getTime() : (typeof a.attendanceTime === 'number' ? a.attendanceTime : new Date(a.attendanceTime).getTime());
+      const timeB = b.attendanceTime instanceof Date ? b.attendanceTime.getTime() : (typeof b.attendanceTime === 'number' ? b.attendanceTime : new Date(b.attendanceTime).getTime());
+      return timeB - timeA; // Sort descending (newest first)
+    });
+
+    return {
+      client: {
+        id: client._id,
+        fullName: client.fullName,
+        email: client.email,
+        phone: client.phone,
+      },
+      user: {
+        id: user.id,
+        enrollId: user.enrollId,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+      },
+      currentBed: currentBed,
+      bedHistory: allBedHistory,
+    };
+  }
+
+  // Get bed history by enrollId
+  async getBedHistoryByEnrollId(enrollId: string | number, shelterId?: string) {
+    // Convert enrollId to number if it's a string
+    const enrollIdNum = typeof enrollId === 'string' ? parseInt(enrollId, 10) : enrollId;
+
+    if (isNaN(enrollIdNum)) {
+      throw new BadRequestException(`Invalid enrollId: ${enrollId}`);
+    }
+
+    // Find user by enrollId
+    const userQuery: any = {
+      $or: [
+        { enrollId: enrollIdNum.toString() },
+        { enrollId: enrollIdNum },
+        { id: enrollIdNum },
+      ],
+    };
+
+    if (shelterId) {
+      userQuery.shelterId = shelterId;
+    }
+
+    const user = await this.userModel.findOne(userQuery).lean().exec();
+
+    if (!user) {
+      throw new BadRequestException(`User with enrollId ${enrollId} not found${shelterId ? ' in this shelter' : ''}`);
+    }
+
+    // Find client by matching email/phone with user
+    const clientQuery: any = {
+      $or: [
+        { email: user.email },
+        { phone: user.phone },
+      ],
+    };
+
+    if (shelterId) {
+      if (Types.ObjectId.isValid(shelterId)) {
+        clientQuery.shelterId = new Types.ObjectId(shelterId);
+      } else {
+        clientQuery.shelterId = shelterId;
+      }
+    }
+
+    const client = await this.clientModel.findOne(clientQuery).lean().exec();
+
+    // Get all check-in/check-out records for this enrollId
+    const historyQuery: any = {
+      $or: [
+        { enrollId: enrollIdNum },
+        { enrollId: enrollIdNum.toString() },
+        { enrollId: enrollId.toString() },
+      ],
+    };
+
+    if (shelterId) {
+      if (Types.ObjectId.isValid(shelterId)) {
+        historyQuery.shelterId = new Types.ObjectId(shelterId);
+      } else {
+        historyQuery.shelterId = shelterId;
+      }
+    }
+
+    // Get check-in/check-out records
+    const checkInCheckOutHistory = await this.checkInCheckOutModel
+      .find(historyQuery)
+      .sort({ attendanceTime: -1 })
+      .lean()
+      .exec();
+
+    // Get attendance records with bed information (manual entries)
+    const attendanceHistory = await this.attendanceModel
+      .find({
+        ...historyQuery,
+        source: 'manual',
+        roomNumber: { $exists: true, $ne: null },
+        bedNumber: { $exists: true, $ne: null },
+      })
+      .sort({ arriveTime: -1, arriveTimeStr: -1 })
+      .lean()
+      .exec();
+
+    // Combine and deduplicate bed history
+    const bedHistoryMap = new Map<string, any>();
+
+    // Add check-in/check-out records
+    checkInCheckOutHistory.forEach(record => {
+      const key = `${record.roomNumber}-${record.bedNumber}-${record.attendanceTime}`;
+      if (!bedHistoryMap.has(key)) {
+        bedHistoryMap.set(key, {
+          roomNumber: record.roomNumber,
+          roomId: record.roomId,
+          bedNumber: record.bedNumber,
+          action: record.action,
+          attendanceTime: record.attendanceTime,
+          userName: record.userName,
+          enrollId: record.enrollId,
+          source: 'check-in-check-out',
+        });
+      }
+    });
+
+    // Add attendance records (manual entries with bed info)
+    attendanceHistory.forEach(record => {
+      const timeKey = record.arriveTime || record.arriveTimeStr || Date.now();
+      const key = `${record.roomNumber}-${record.bedNumber}-${timeKey}`;
+      if (!bedHistoryMap.has(key)) {
+        bedHistoryMap.set(key, {
+          roomNumber: record.roomNumber,
+          roomId: null, // Attendance records don't have roomId
+          bedNumber: record.bedNumber,
+          action: record.inout === 0 ? 'check-in' : 'check-out',
+          attendanceTime: record.arriveTime ? new Date(record.arriveTime) : (record.arriveTimeStr ? new Date(record.arriveTimeStr) : new Date()),
+          arriveTimeStr: record.arriveTimeStr,
+          userName: record.staffName,
+          enrollId: record.enrollId,
+          source: 'attendance',
+        });
+      }
+    });
+
+    // Also get current bed assignment from rooms
+    const roomQuery: any = {};
+    if (shelterId) {
+      if (Types.ObjectId.isValid(shelterId)) {
+        roomQuery.shelterId = new Types.ObjectId(shelterId);
+      } else {
+        roomQuery.shelterId = shelterId;
+      }
+    }
+
+    const rooms = await this.roomModel.find(roomQuery).lean().exec();
+    let currentBed: any = null;
+
+    for (const room of rooms) {
+      const bed = room.beds.find((b: any) => {
+        const bedEnrollId = b.assignedUserId;
+        if (!bedEnrollId) return false;
+
+        const bedEnrollIdNum = typeof bedEnrollId === 'string' ? parseInt(bedEnrollId, 10) : bedEnrollId;
+        return bedEnrollIdNum === enrollIdNum ||
+          bedEnrollId === enrollIdNum ||
+          bedEnrollId === enrollIdNum.toString() ||
+          bedEnrollId === enrollId.toString();
+      });
+
+      if (bed) {
+        currentBed = {
+          roomId: room._id.toString(),
+          roomNumber: room.roomNumber,
+          bedNumber: bed.bedNumber,
+          floor: room.floor,
+          isActive: bed.isActive,
+        };
+        break;
+      }
+    }
+
+    // Add current bed to history if it exists and not already in history
+    if (currentBed) {
+      const currentBedKey = `${currentBed.roomNumber}-${currentBed.bedNumber}-current`;
+      if (!bedHistoryMap.has(currentBedKey)) {
+        bedHistoryMap.set(currentBedKey, {
+          roomNumber: currentBed.roomNumber,
+          roomId: currentBed.roomId,
+          bedNumber: currentBed.bedNumber,
+          action: 'assigned',
+          attendanceTime: new Date(), // Use current time for display
+          userName: user.name,
+          enrollId: enrollIdNum,
+          source: 'current-assignment',
+          isCurrent: true,
+        });
+      }
+    }
+
+    // Convert map to array and sort by time
+    const allBedHistory = Array.from(bedHistoryMap.values()).sort((a, b) => {
+      const timeA = a.attendanceTime instanceof Date ? a.attendanceTime.getTime() : (typeof a.attendanceTime === 'number' ? a.attendanceTime : new Date(a.attendanceTime).getTime());
+      const timeB = b.attendanceTime instanceof Date ? b.attendanceTime.getTime() : (typeof b.attendanceTime === 'number' ? b.attendanceTime : new Date(b.attendanceTime).getTime());
+      return timeB - timeA; // Sort descending (newest first)
+    });
+
+    return {
+      user: {
+        id: user.id,
+        enrollId: user.enrollId,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+      },
+      client: client ? {
+        id: client._id,
+        fullName: client.fullName,
+        email: client.email,
+        phone: client.phone,
+      } : null,
+      currentBed: currentBed,
+      bedHistory: allBedHistory,
+    };
   }
 }
 

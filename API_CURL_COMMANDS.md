@@ -200,3 +200,43 @@ curl -X GET "http://localhost:3003/api/rooms/beds" \
   -H "Authorization: Bearer YOUR_JWT_TOKEN"
 ```
 
+---
+
+## Clients API - Get Clients with Assigned Beds
+
+### Get Clients with Assigned Beds
+Returns a list of all clients who currently have beds assigned to them.
+
+**For Admin Users**: Returns all clients with assigned beds across all shelters.
+**For Shelter/Staff Users**: Returns only clients from their shelter with assigned beds.
+
+```bash
+curl -X GET "http://localhost:3003/api/clients/with-beds" \
+  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
+  -H "Content-Type: application/json"
+```
+
+**Response Example:**
+```json
+[
+  {
+    "_id": "69629ffa63ad074dbfde7cf2",
+    "fullName": "John Doe",
+    "email": "john@example.com",
+    "phone": "1234567890",
+    "shelterId": "69550a1460957ca713897f69",
+    "enrollId": 767676,
+    "bed": {
+      "roomId": "69550a1460957ca713897f70",
+      "roomNumber": "101",
+      "bedNumber": "1",
+      "floor": 1,
+      "shelterId": "69550a1460957ca713897f69"
+    }
+  }
+]
+```
+
+**Note**: This endpoint automatically creates bed assignment history records when beds are assigned via:
+- `POST /api/rooms/:roomId/beds/:bedNumber/assign` (manual assignment)
+- `POST /api/check-in-check-out/check-in` (check-in assignment)

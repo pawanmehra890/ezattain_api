@@ -55,6 +55,7 @@ export class AuthService {
 
         let shelterId: string | undefined = user.shelterId;
         let employeeId: string | undefined = undefined;
+        let shelterCode: string | undefined = undefined;
         let shelter: ShelterDocument | null = null;
 
         // If shelterId is not in auth user, try to find it from shelter or employee
@@ -64,12 +65,13 @@ export class AuthService {
                 shelter = await this.shelterModel.findOne({ email: user.email }).exec();
                 if (shelter) {
                     shelterId = shelter._id.toString();
+                    shelterCode = shelter.code; // Get shelter code
                     // Update auth user with shelterId
                     await this.userModel.findByIdAndUpdate(user._id, { shelterId }).exec();
                 }
             } else if (user.role === 'staff') {
                 // Find employee by email (exclude soft-deleted)
-                const employee = await this.employeeModel.findOne({ 
+                const employee = await this.employeeModel.findOne({
                     email: user.email,
                     isDeleted: { $ne: true }
                 }).exec();
@@ -82,9 +84,12 @@ export class AuthService {
                     employeeId = employee._id.toString(); // Get employee ID
                     // Update auth user with shelterId
                     await this.userModel.findByIdAndUpdate(user._id, { shelterId }).exec();
-                    // Get shelter to check if it's active
+                    // Get shelter to check if it's active and get shelter code
                     if (shelterId) {
                         shelter = await this.shelterModel.findById(shelterId).exec();
+                        if (shelter) {
+                            shelterCode = shelter.code; // Get shelter code for staff user
+                        }
                     }
                 } else {
                     throw new UnauthorizedException('Your account is deleted or inactive');
@@ -94,9 +99,14 @@ export class AuthService {
             // Get shelter to check if it's active
             shelter = await this.shelterModel.findById(shelterId).exec();
 
+            // Get shelter code for both shelter and staff users
+            if (shelter) {
+                shelterCode = shelter.code;
+            }
+
             if (user.role === 'staff') {
                 // If shelterId exists, still get employeeId (exclude soft-deleted)
-                const employee = await this.employeeModel.findOne({ 
+                const employee = await this.employeeModel.findOne({
                     email: user.email,
                     isDeleted: { $ne: true }
                 }).exec();
@@ -128,6 +138,7 @@ export class AuthService {
             userId: user._id.toString(),
             shelterId: shelterId,
             employeeId: employeeId, // Include employeeId for staff users
+            shelterCode: shelterCode, // Include shelterCode for shelter and staff users
         };
     }
 
@@ -148,6 +159,7 @@ export class AuthService {
                 email: user.email,
                 role: user.role,
                 shelterId: user.shelterId,
+                shelterCode: user.shelterCode, // Include shelterCode for shelter and staff users
             },
         };
     }

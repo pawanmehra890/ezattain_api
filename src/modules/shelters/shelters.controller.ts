@@ -20,7 +20,7 @@ import { UpdateShelterCredentialsDto } from './dto/update-shelter-credentials.dt
 export class SheltersController {
   private readonly logger = new Logger(SheltersController.name);
 
-  constructor(private readonly sheltersService: SheltersService) {}
+  constructor(private readonly sheltersService: SheltersService) { }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)

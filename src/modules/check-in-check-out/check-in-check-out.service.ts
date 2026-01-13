@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { CheckInCheckOut, CheckInCheckOutDocument } from './entities/check-in-check-out.entity';
@@ -10,6 +10,8 @@ import { StaffUser, StaffUserDocument } from '../users/entities/user.entity';
 
 @Injectable()
 export class CheckInCheckOutService {
+  private readonly logger = new Logger(CheckInCheckOutService.name);
+
   constructor(
     @InjectModel(CheckInCheckOut.name) private checkInCheckOutModel: Model<CheckInCheckOutDocument>,
     @InjectModel(Attendance.name) private attendanceModel: Model<AttendanceDocument>,

@@ -9,6 +9,7 @@ import { CreateClientDto } from './dto/create-client.dto';
 import { RemoveClientDto } from './dto/remove-client.dto';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 import { Employee, EmployeeDocument } from '../employees/entities/employee.entity';
+import { Attendance, AttendanceDocument } from '../attendance/entities/attendance.entity';
 
 @Injectable()
 export class ClientsService {
@@ -18,6 +19,7 @@ export class ClientsService {
     @InjectModel(Client.name) private clientModel: Model<ClientDocument>,
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     @InjectModel(Employee.name) private employeeModel: Model<EmployeeDocument>,
+    @InjectModel(Attendance.name) private attendanceModel: Model<AttendanceDocument>,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
   ) {
@@ -131,15 +133,22 @@ export class ClientsService {
     return client.save();
   }
 
-  // Get all clients (no filtering)
+  // Get all clients (filtered to only active clients)
   async findAll() {
-    return this.clientModel.find().sort({ fullName: 1 }).exec();
+    return this.clientModel.find({
+      isActive: true,
+      status: 'active'
+    }).sort({ fullName: 1 }).exec();
   }
 
-  // Get all clients for a shelter
+  // Get all clients for a shelter (filtered to only active clients)
   async findAllByShelter(shelterId: string) {
     const shelterObjectId = new Types.ObjectId(shelterId);
-    return this.clientModel.find({ shelterId: shelterObjectId }).sort({ fullName: 1 }).exec();
+    return this.clientModel.find({
+      shelterId: shelterObjectId,
+      isActive: true,
+      status: 'active'
+    }).sort({ fullName: 1 }).exec();
   }
 
   // Get client by ID (within shelter)
@@ -152,13 +161,15 @@ export class ClientsService {
     return client;
   }
 
-  // Get clients created by an employee
+  // Get clients created by an employee (filtered to only active clients)
   async findByEmployee(employeeId: string, shelterId: string) {
     const shelterObjectId = new Types.ObjectId(shelterId);
     const employeeObjectId = new Types.ObjectId(employeeId);
     return this.clientModel.find({
       createdByEmployeeId: employeeObjectId,
       shelterId: shelterObjectId,
+      isActive: true,
+      status: 'active',
     }).sort({ fullName: 1 }).exec();
   }
 
@@ -247,6 +258,17 @@ export class ClientsService {
     if (!client) {
       throw new NotFoundException(`Client with ID ${id} not found in this shelter`);
     }
+
+    // Delete related attendance records by matching client name with staffName
+    // and ensuring they belong to the same shelter
+    const deletedAttendanceCount = await this.attendanceModel.deleteMany({
+      staffName: client.fullName,
+      shelterId: shelterObjectId,
+    }).exec();
+
+    this.logger.log(`Deleted ${deletedAttendanceCount.deletedCount} attendance records for client ${client.fullName} (ID: ${id})`);
+
+    // Delete the client
     return this.clientModel.findByIdAndDelete(id).exec();
   }
 
@@ -357,6 +379,17 @@ export class ClientsService {
     if (!client) {
       throw new NotFoundException(`Client with ID ${id} not found for this employee`);
     }
+
+    // Delete related attendance records by matching client name with staffName
+    // and ensuring they belong to the same shelter
+    const deletedAttendanceCount = await this.attendanceModel.deleteMany({
+      staffName: client.fullName,
+      shelterId: shelterObjectId,
+    }).exec();
+
+    this.logger.log(`Deleted ${deletedAttendanceCount.deletedCount} attendance records for client ${client.fullName} (ID: ${id})`);
+
+    // Delete the client
     return this.clientModel.findByIdAndDelete(id).exec();
   }
 
@@ -402,6 +435,25 @@ export class ClientsService {
     const removedClients: string[] = [];
     const notFoundClients: string[] = [];
 
+    // Delete attendance records by enrollId first (before deleting clients)
+    // Handle both number and string formats for enrollId
+    if (removeClientDto.enrollId && removeClientDto.enrollId.length > 0) {
+      const enrollIds = removeClientDto.enrollId.map(id => {
+        if (typeof id === 'string') {
+          return parseInt(id, 10);
+        }
+        return id;
+      }).filter(id => !isNaN(id) && id > 0); // Filter out invalid numbers
+
+      if (enrollIds.length > 0) {
+        // Delete attendance records by enrollId (enrollId is stored as number in attendance records)
+        const deletedAttendanceCount = await this.attendanceModel.deleteMany({
+          enrollId: { $in: enrollIds },
+        }).exec();
+        this.logger.log(`Deleted ${deletedAttendanceCount.deletedCount} attendance records for enrollIds: ${removeClientDto.enrollId.join(', ')}`);
+      }
+    }
+
     // Delete clients by IDs if provided
     if (removeClientDto.clientIds && removeClientDto.clientIds.length > 0) {
       for (const clientId of removeClientDto.clientIds) {
@@ -414,6 +466,16 @@ export class ClientsService {
 
           const client = await this.clientModel.findById(clientId).exec();
           if (client) {
+            // Delete related attendance records by matching client name with staffName
+            // and ensuring they belong to the same shelter
+            if (client.shelterId) {
+              const deletedAttendanceCount = await this.attendanceModel.deleteMany({
+                staffName: client.fullName,
+                shelterId: client.shelterId,
+              }).exec();
+              this.logger.log(`Deleted ${deletedAttendanceCount.deletedCount} attendance records for client ${client.fullName} (ID: ${clientId})`);
+            }
+
             await this.clientModel.findByIdAndDelete(clientId).exec();
             removedClients.push(clientId);
             this.logger.log(`Client removed from local database: ${clientId}`);

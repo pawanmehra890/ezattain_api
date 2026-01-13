@@ -6,12 +6,20 @@ import { UsersService } from './users.service';
 import { UsersCronService } from './users-cron.service';
 import { StaffUser, StaffUserSchema } from './entities/user.entity';
 import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
+import { Room, RoomSchema } from '../rooms/entities/room.entity';
+import { CheckInCheckOut, CheckInCheckOutSchema } from '../check-in-check-out/entities/check-in-check-out.entity';
+import { Client, ClientSchema } from '../clients/entities/client.entity';
+import { Attendance, AttendanceSchema } from '../attendance/entities/attendance.entity';
 
 @Module({
   imports: [
     MongooseModule.forFeature([
       { name: StaffUser.name, schema: StaffUserSchema },
       { name: Shelter.name, schema: ShelterSchema },
+      { name: Room.name, schema: RoomSchema },
+      { name: CheckInCheckOut.name, schema: CheckInCheckOutSchema },
+      { name: Client.name, schema: ClientSchema },
+      { name: Attendance.name, schema: AttendanceSchema },
     ]),
     HttpModule.register({
       timeout: 5000,

@@ -19,28 +19,38 @@ export class CheckInCheckOutService {
     @InjectModel(StaffUser.name) private userModel: Model<StaffUserDocument>,
   ) { }
 
-  // Get all beds by room number - ONLY OCCUPIED BEDS
+  // Get all beds by room number - ALL BEDS (vacant, occupied, and out of order)
   async getBedsByRoomNumber(roomNumber: string) {
     const room = await this.roomModel.findOne({ roomNumber }).exec();
     if (!room) {
       throw new NotFoundException(`Room with number ${roomNumber} not found`);
     }
 
-    // Filter only occupied beds (beds with assignedUserId)
-    const occupiedBeds = room.beds
-      .filter(bed => bed.assignedUserId) // Only occupied beds
-      .map(bed => ({
+    // Return all beds with their status
+    const allBeds = room.beds.map(bed => {
+      // Determine bed status: occupied > out of order > vacant
+      let bedStatus = bed.status || 'vacant';
+      if (bed.assignedUserId) {
+        bedStatus = 'occupied';
+      }
+
+      return {
         bedNumber: bed.bedNumber,
-        status: bed.status || 'vacant',
-        assignedUserId: bed.assignedUserId,
-      }));
+        status: bedStatus,
+        assignedUserId: bed.assignedUserId || null,
+        assignedClientName: bed.assignedClientName || null,
+      };
+    });
 
     return {
       roomId: room._id.toString(),
       roomNumber: room.roomNumber,
       floor: room.floor,
-      totalOccupiedBeds: occupiedBeds.length,
-      beds: occupiedBeds,
+      totalBeds: allBeds.length,
+      occupiedBeds: allBeds.filter(bed => bed.status === 'occupied').length,
+      vacantBeds: allBeds.filter(bed => bed.status === 'vacant').length,
+      outOfOrderBeds: allBeds.filter(bed => bed.status === 'out of order').length,
+      beds: allBeds,
     };
   }
 

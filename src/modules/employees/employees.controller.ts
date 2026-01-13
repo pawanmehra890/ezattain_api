@@ -38,6 +38,7 @@ export class EmployeesController {
     @Request() req: any,
     @Query('shelterId') shelterIdParam?: string,
     @Query('departmentId') departmentIdParam?: string,
+    @Query('search') search?: string,
   ) {
     // Get shelterId and role from authenticated user token
     const tokenShelterId = req.user?.shelterId;
@@ -46,18 +47,19 @@ export class EmployeesController {
 
     // If user is a shelter (has shelterId in token), always restrict to that shelter
     if (tokenShelterId) {
-      // Optional department filter
+      // Optional department and search filters (search in phone and email)
       // Shelter users should NOT see deleted employees
       return this.employeesService.findByShelter(
         tokenShelterId,
         departmentIdParam,
         false, // showDeleted = false for shelter users
+        search,
       );
     }
 
-    // Admin / non-shelter: can filter by shelterId and/or departmentId from query
+    // Admin / non-shelter: can filter by shelterId, departmentId, and/or search from query
     // Admin can see ALL employees including deleted
-    return this.employeesService.findAll(shelterIdParam, departmentIdParam, isAdmin);
+    return this.employeesService.findAll(shelterIdParam, departmentIdParam, isAdmin, search);
   }
 
   @Get(':id')

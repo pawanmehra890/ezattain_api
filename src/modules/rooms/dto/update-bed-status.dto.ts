@@ -1,12 +1,13 @@
-import { IsString, IsNotEmpty, IsBoolean } from 'class-validator';
+import { IsString, IsNotEmpty, IsIn } from 'class-validator';
 
 export class UpdateBedStatusDto {
     @IsString()
     @IsNotEmpty()
     bedNumber: string;
 
-    @IsBoolean()
+    @IsString()
     @IsNotEmpty()
-    isActive: boolean;
+    @IsIn(['vacant', 'out of order'], { message: 'Status must be either "vacant" or "out of order"' })
+    status: string; // 'vacant' or 'out of order'
 }
 

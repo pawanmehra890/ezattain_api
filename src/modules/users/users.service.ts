@@ -82,8 +82,8 @@ export class UsersService {
     };
   }
 
-  // Get all users (admin only) - optionally filtered by shelterId, clientId, mobile, bedNumber
-  async findAll(shelterId?: string, clientId?: string, mobile?: string, bedNumber?: string) {
+  // Get all users (admin only) - optionally filtered by shelterId, clientId, mobile, roomNumber
+  async findAll(shelterId?: string, clientId?: string, mobile?: string, roomNumber?: string) {
     const query: any = {};
     if (shelterId) {
       query.shelterId = shelterId;
@@ -146,13 +146,13 @@ export class UsersService {
     }
 
     // Enrich with bed information
-    users = await this.enrichWithBedInfo(users, bedNumber);
+    users = await this.enrichWithBedInfo(users, roomNumber);
 
     return this.enrichWithShelterName(users);
   }
 
   // Get users by shelter - with filtering
-  async findByShelter(shelterId: string, clientId?: string, mobile?: string, bedNumber?: string) {
+  async findByShelter(shelterId: string, clientId?: string, mobile?: string, roomNumber?: string) {
     const query: any = { shelterId };
 
     // Filter by clientId - find client and get enrollId
@@ -213,13 +213,13 @@ export class UsersService {
     }
 
     // Enrich with bed information
-    users = await this.enrichWithBedInfo(users, bedNumber);
+    users = await this.enrichWithBedInfo(users, roomNumber);
 
     return this.enrichWithShelterName(users);
   }
 
   // Get users created by an employee - with filtering
-  async findByEmployee(employeeId: string, shelterId: string, clientId?: string, mobile?: string, bedNumber?: string) {
+  async findByEmployee(employeeId: string, shelterId: string, clientId?: string, mobile?: string, roomNumber?: string) {
     const query: any = {
       createdByEmployeeId: employeeId,
       shelterId: shelterId
@@ -282,7 +282,7 @@ export class UsersService {
     }
 
     // Enrich with bed information
-    users = await this.enrichWithBedInfo(users, bedNumber);
+    users = await this.enrichWithBedInfo(users, roomNumber);
 
     return this.enrichWithShelterName(users);
   }
@@ -1010,7 +1010,7 @@ export class UsersService {
   }
 
   // Helper: Enrich user objects with bed information
-  private async enrichWithBedInfo(users: Array<any>, bedNumberFilter?: string): Promise<Array<any>> {
+  private async enrichWithBedInfo(users: Array<any>, roomNumberFilter?: string): Promise<Array<any>> {
     if (!users || users.length === 0) return [];
 
     // Get all enrollIds from users
@@ -1030,19 +1030,17 @@ export class UsersService {
     }
 
     // Find all rooms with beds assigned to these enrollIds
-    // If bedNumber filter is provided, filter rooms by bedNumber
+    // If roomNumber filter is provided, filter rooms by roomNumber
     const roomQuery: any = {};
+    if (roomNumberFilter) {
+      roomQuery.roomNumber = roomNumberFilter;
+    }
     const rooms = await this.roomModel.find(roomQuery).lean().exec();
     const enrollIdToBedMap = new Map<number | string, any>();
 
     rooms.forEach(room => {
       room.beds.forEach(bed => {
         if (bed.assignedUserId) {
-          // If bedNumber filter is provided, only process matching beds
-          if (bedNumberFilter && bed.bedNumber !== bedNumberFilter) {
-            return;
-          }
-
           const bedEnrollId = typeof bed.assignedUserId === 'string'
             ? parseInt(bed.assignedUserId, 10)
             : bed.assignedUserId;
@@ -1085,9 +1083,9 @@ export class UsersService {
       };
     });
 
-    // If bedNumber filter is provided, only return users with matching beds
-    if (bedNumberFilter) {
-      return enrichedUsers.filter(u => u.bed !== null && u.bed.bedNumber === bedNumberFilter);
+    // If roomNumber filter is provided, only return users with beds in matching rooms
+    if (roomNumberFilter) {
+      return enrichedUsers.filter(u => u.bed !== null && u.bed.roomNumber === roomNumberFilter);
     }
 
     return enrichedUsers;
@@ -1228,12 +1226,18 @@ export class UsersService {
       });
 
       if (bed) {
+        // Determine bed status: occupied > out of order > vacant
+        let bedStatus = bed.status || 'vacant';
+        if (bed.assignedUserId) {
+          bedStatus = 'occupied';
+        }
+
         currentBed = {
           roomId: room._id.toString(),
           roomNumber: room.roomNumber,
           bedNumber: bed.bedNumber,
           floor: room.floor,
-          isActive: bed.isActive,
+          status: bedStatus,
         };
         break;
       }
@@ -1469,12 +1473,18 @@ export class UsersService {
       });
 
       if (bed) {
+        // Determine bed status: occupied > out of order > vacant
+        let bedStatus = bed.status || 'vacant';
+        if (bed.assignedUserId) {
+          bedStatus = 'occupied';
+        }
+
         currentBed = {
           roomId: room._id.toString(),
           roomNumber: room.roomNumber,
           bedNumber: bed.bedNumber,
           floor: room.floor,
-          isActive: bed.isActive,
+          status: bedStatus,
         };
         break;
       }

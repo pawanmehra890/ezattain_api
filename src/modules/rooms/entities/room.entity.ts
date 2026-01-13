@@ -9,11 +9,14 @@ export class Bed {
     @Prop({ required: true })
     bedNumber: string;
 
-    @Prop({ default: true })
-    isActive: boolean;
+    @Prop({ default: 'vacant', enum: ['vacant', 'out of order'] })
+    status: string; // 'vacant' or 'out of order'
 
     @Prop({ required: false })
     assignedUserId?: number; // enrollId of the assigned user/client
+
+    @Prop({ required: false })
+    assignedClientName?: string; // Client name (optional)
 }
 
 export const BedSchema = SchemaFactory.createForClass(Bed);

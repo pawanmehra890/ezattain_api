@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsNumber, IsArray, ValidateNested, IsOptional, IsBoolean } from 'class-validator';
+import { IsString, IsNotEmpty, IsNumber, IsArray, ValidateNested, IsOptional, IsIn } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class BedDto {
@@ -6,9 +6,10 @@ export class BedDto {
     @IsNotEmpty()
     bedNumber: string;
 
-    @IsBoolean()
+    @IsString()
     @IsOptional()
-    isActive?: boolean;
+    @IsIn(['vacant', 'out of order'], { message: 'Status must be either "vacant" or "out of order"' })
+    status?: string; // 'vacant' or 'out of order' (default: 'vacant')
 }
 
 export class CreateRoomWithBedDto {

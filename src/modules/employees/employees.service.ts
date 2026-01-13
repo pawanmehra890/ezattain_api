@@ -178,7 +178,8 @@ export class EmployeesService {
   // - shelterId: filter by shelter
   // - departmentId: filter by department (Yunatt dept id)
   // - showDeleted: if true, show all employees including deleted (admin only); if false, exclude deleted (shelter users)
-  async findAll(shelterId?: string, departmentId?: string, showDeleted: boolean = false) {
+  // - search: search in both phone and email fields (partial match, case-insensitive)
+  async findAll(shelterId?: string, departmentId?: string, showDeleted: boolean = false, search?: string) {
     const query: any = {};
     // Only show deleted employees if showDeleted is true (admin)
     if (!showDeleted) {
@@ -190,6 +191,13 @@ export class EmployeesService {
     if (departmentId) {
       // department field stores the department id from Yunatt as string/number
       query.department = departmentId;
+    }
+    if (search) {
+      // Search in both phone and email fields (partial match, case-insensitive)
+      query.$or = [
+        { phone: { $regex: search, $options: 'i' } },
+        { email: { $regex: search, $options: 'i' } },
+      ];
     }
 
     const employees = await this.employeeModel
@@ -235,8 +243,8 @@ export class EmployeesService {
     };
   }
 
-  async findByShelter(shelterId: string, departmentId?: string, showDeleted: boolean = false) {
-    return this.findAll(shelterId, departmentId, showDeleted);
+  async findByShelter(shelterId: string, departmentId?: string, showDeleted: boolean = false, search?: string) {
+    return this.findAll(shelterId, departmentId, showDeleted, search);
   }
 
   async findByEmail(email: string, shelterId?: string, showDeleted: boolean = false) {

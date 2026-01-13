@@ -41,15 +41,23 @@ export class DevicesController {
     }
 
     @Get()
-    async findAll(@Request() req: any) {
+    async findAll(
+        @Request() req: any,
+        @Query('shelterId') shelterIdParam?: string,
+    ) {
         // Get shelterId from authenticated user token
-        const shelterId = req.user?.shelterId;
-        if (!shelterId) {
-            // Admin can see all devices
-            return this.devicesService.findAll();
+        const tokenShelterId = req.user?.shelterId;
+        const userRole = req.user?.role;
+        const isAdmin = userRole === 'admin';
+
+        // If user is a shelter (has shelterId in token), always restrict to that shelter
+        if (tokenShelterId) {
+            // Shelter users can only see their own devices (ignore query param if provided)
+            return this.devicesService.findByShelter(tokenShelterId);
         }
-        // Shelter users can only see their own devices
-        return this.devicesService.findByShelter(shelterId);
+
+        // Admin / non-shelter: can filter by shelterId from query param, or get all
+        return this.devicesService.findAll(shelterIdParam);
     }
 
     @Get('series/:series')

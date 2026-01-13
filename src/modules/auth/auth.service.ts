@@ -71,7 +71,7 @@ export class AuthService {
                 }
             } else if (user.role === 'staff') {
                 // Find employee by email (exclude soft-deleted)
-                const employee = await this.employeeModel.findOne({
+                const employee = await this.employeeModel.findOne({ 
                     email: user.email,
                     isDeleted: { $ne: true }
                 }).exec();
@@ -106,7 +106,7 @@ export class AuthService {
 
             if (user.role === 'staff') {
                 // If shelterId exists, still get employeeId (exclude soft-deleted)
-                const employee = await this.employeeModel.findOne({
+                const employee = await this.employeeModel.findOne({ 
                     email: user.email,
                     isDeleted: { $ne: true }
                 }).exec();

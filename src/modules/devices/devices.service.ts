@@ -108,9 +108,18 @@ export class DevicesService {
     }
   }
 
-  // Get all devices with shelter name
-  async findAll() {
-    const devices = await this.deviceModel.find().sort({ name: 1 }).lean().exec();
+  // Get all devices with shelter name - optional shelterId filter for admin
+  async findAll(shelterId?: string) {
+    const query: any = {};
+    if (shelterId) {
+      // Handle both ObjectId and string formats
+      if (Types.ObjectId.isValid(shelterId)) {
+        query.shelterId = new Types.ObjectId(shelterId);
+      } else {
+        query.shelterId = shelterId;
+      }
+    }
+    const devices = await this.deviceModel.find(query).sort({ name: 1 }).lean().exec();
     return this.enrichWithShelterName(devices);
   }
 

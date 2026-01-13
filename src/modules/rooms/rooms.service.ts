@@ -10,6 +10,9 @@ import { UpdateBedStatusDto } from './dto/update-bed-status.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
 import { AssignUserToBedDto } from './dto/assign-user-to-bed.dto';
 import { StaffUser, StaffUserDocument } from '../users/entities/user.entity';
+import { BedAssignmentHistory, BedAssignmentHistoryDocument } from './entities/bed-assignment-history.entity';
+import { Client, ClientDocument } from '../clients/entities/client.entity';
+import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 
 @Injectable()
 export class RoomsService {
@@ -18,6 +21,9 @@ export class RoomsService {
   constructor(
     @InjectModel(Room.name) private roomModel: Model<RoomDocument>,
     @InjectModel(StaffUser.name) private userModel: Model<StaffUserDocument>,
+    @InjectModel(BedAssignmentHistory.name) private bedAssignmentHistoryModel: Model<BedAssignmentHistoryDocument>,
+    @InjectModel(Client.name) private clientModel: Model<ClientDocument>,
+    @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
   ) { }
 
   // Parse Base64 Excel file and process rooms
@@ -78,7 +84,7 @@ export class RoomsService {
           const roomNumber = this.getFieldValue(row, ['Room Number', 'roomNumber', 'RoomNumber', 'room_number', 'Room_Number']);
           const floorStr = this.getFieldValue(row, ['Floor', 'floor']);
           const bedNumber = this.getFieldValue(row, ['Bed Number', 'bedNumber', 'BedNumber', 'bed_number', 'Bed_Number']);
-          const isActiveStr = this.getFieldValue(row, ['Is Active', 'isActive', 'IsActive', 'is_active', 'Is_Active', 'Active', 'active']);
+          const statusStr = this.getFieldValue(row, ['Status', 'status', 'Bed Status', 'bedStatus', 'bed_status', 'Is Active', 'isActive', 'IsActive', 'is_active', 'Is_Active', 'Active', 'active']);
 
           // Debug: Log row data to see what Excel is parsing
           console.log(`Row ${rowNumber} data:`, JSON.stringify(row));
@@ -112,11 +118,17 @@ export class RoomsService {
 
           // Process bed if bed number is provided
           if (bedNumber && bedNumber.trim() !== '') {
-            // Parse isActive (accepts true/false, 1/0, "true"/"false")
-            let isActive = true; // default
-            if (isActiveStr !== undefined && isActiveStr !== null && isActiveStr !== '') {
-              const isActiveLower = String(isActiveStr).toLowerCase().trim();
-              isActive = isActiveLower === 'true' || isActiveLower === '1' || isActiveLower === 'yes';
+            // Parse status (accepts "vacant", "out of order", "outoforder", or old values true/false/1/0)
+            let status = 'vacant'; // default
+            if (statusStr !== undefined && statusStr !== null && statusStr !== '') {
+              const statusLower = String(statusStr).toLowerCase().trim();
+              if (statusLower === 'out of order' || statusLower === 'outoforder' || statusLower === 'out_of_order' || statusLower === 'false' || statusLower === '0' || statusLower === 'no') {
+                status = 'out of order';
+              } else if (statusLower === 'vacant' || statusLower === 'true' || statusLower === '1' || statusLower === 'yes') {
+                status = 'vacant';
+              } else {
+                status = 'vacant'; // default to vacant if unknown value
+              }
             }
 
             // Check for duplicate bed number in this room
@@ -124,13 +136,13 @@ export class RoomsService {
             if (!existingBed) {
               roomData.beds.push({
                 bedNumber: bedNumber.trim(),
-                isActive: isActive,
+                status: status,
               });
-              console.log(`Added bed ${bedNumber} to room ${roomNumber}`);
+              console.log(`Added bed ${bedNumber} to room ${roomNumber} with status ${status}`);
             } else {
               // Update existing bed status
-              existingBed.isActive = isActive;
-              console.log(`Updated bed ${bedNumber} status in room ${roomNumber}`);
+              existingBed.status = status;
+              console.log(`Updated bed ${bedNumber} status in room ${roomNumber} to ${status}`);
             }
           } else {
             console.log(`Row ${rowNumber}: No bed number provided, skipping bed`);
@@ -164,7 +176,7 @@ export class RoomsService {
               const existingBedIndex = existingRoom.beds.findIndex(b => b.bedNumber === newBed.bedNumber);
               if (existingBedIndex !== -1) {
                 // Update existing bed
-                existingRoom.beds[existingBedIndex].isActive = newBed.isActive;
+                existingRoom.beds[existingBedIndex].status = newBed.status;
                 console.log(`Updated bed ${newBed.bedNumber} in existing room`);
               } else {
                 // Add new bed
@@ -229,57 +241,191 @@ export class RoomsService {
   }
 
   // Get all rooms (with beds) - optional shelterId filter for admin
-  async findAll(shelterId?: string) {
+  async findAll(shelterId?: string, roomNumber?: string, status?: string, includeShelterName: boolean = false) {
     const query: any = {};
     if (shelterId) {
       query.shelterId = shelterId; // Filter by shelter if provided
     }
-    const rooms = await this.roomModel.find(query).exec();
+    if (roomNumber) {
+      // Filter by room number (case-insensitive partial match)
+      query.roomNumber = { $regex: roomNumber, $options: 'i' };
+    }
 
-    // Format rooms with bed status
-    const formattedRooms = rooms.map(room => {
-      const bedsWithStatus = room.beds.map(bed => ({
-        bedNumber: bed.bedNumber,
-        isActive: bed.isActive,
-        assignedUserId: bed.assignedUserId || null,
-        status: bed.assignedUserId ? 'occupied' : 'available', // Dynamic status: occupied if assigned, available if not
-      }));
+    const rooms = await this.roomModel.find(query).sort({ createdAt: -1 }).lean().exec(); // Sort by newest first
+
+    // Format rooms with bed status and apply status filter
+    let formattedRooms = rooms.map(room => {
+      const bedsWithStatus = room.beds.map(bed => {
+        // Determine bed status: occupied > out of order > vacant
+        let bedStatus = bed.status || 'vacant';
+        if (bed.assignedUserId) {
+          bedStatus = 'occupied';
+        }
+
+        return {
+          bedNumber: bed.bedNumber,
+          status: bedStatus,
+          assignedUserId: bed.assignedUserId || null,
+          assignedClientName: bed.assignedClientName || null,
+        };
+      });
+
+      // Convert shelterId to string if it exists (handle both ObjectId and string formats)
+      let shelterIdStr: string | null = null;
+      if (room.shelterId) {
+        if (typeof room.shelterId === 'string') {
+          shelterIdStr = room.shelterId;
+        } else if (room.shelterId.toString) {
+          shelterIdStr = room.shelterId.toString();
+        } else {
+          shelterIdStr = String(room.shelterId);
+        }
+      }
 
       return {
         _id: room._id,
         roomNumber: room.roomNumber,
         floor: room.floor,
+        shelterId: shelterIdStr,
         beds: bedsWithStatus,
         createdAt: (room as any).createdAt,
         updatedAt: (room as any).updatedAt,
       };
     });
+
+    // Apply status filter on beds
+    if (status) {
+      const statusLower = status.toLowerCase();
+      formattedRooms = formattedRooms.map(room => {
+        let filteredBeds = room.beds;
+
+        if (statusLower === 'vacant') {
+          filteredBeds = room.beds.filter(bed => bed.status === 'vacant');
+        } else if (statusLower === 'out of order' || statusLower === 'outoforder') {
+          filteredBeds = room.beds.filter(bed => bed.status === 'out of order');
+        } else if (statusLower === 'occupied') {
+          filteredBeds = room.beds.filter(bed => bed.status === 'occupied');
+        }
+
+        return {
+          ...room,
+          beds: filteredBeds,
+        };
+      }).filter(room => room.beds.length > 0); // Remove rooms with no beds after filtering
+    }
+
+    // Enrich with shelter name if requested (for admin users)
+    if (includeShelterName) {
+      return this.enrichWithShelterName(formattedRooms);
+    }
 
     return formattedRooms;
   }
 
   // Get all rooms for a shelter
-  async findByShelter(shelterId: string) {
-    const rooms = await this.roomModel.find({ shelterId }).exec();
+  async findByShelter(shelterId: string, roomNumber?: string, status?: string) {
+    if (!shelterId) {
+      this.logger.warn('findByShelter called with empty shelterId');
+      return [];
+    }
 
-    // Format rooms with bed status
-    const formattedRooms = rooms.map(room => {
-      const bedsWithStatus = room.beds.map(bed => ({
-        bedNumber: bed.bedNumber,
-        isActive: bed.isActive,
-        assignedUserId: bed.assignedUserId || null,
-        status: bed.assignedUserId ? 'occupied' : 'available',
-      }));
+    // Handle both ObjectId string and regular string formats
+    let shelterObjectId: Types.ObjectId | string;
+    if (Types.ObjectId.isValid(shelterId)) {
+      shelterObjectId = new Types.ObjectId(shelterId);
+    } else {
+      shelterObjectId = shelterId;
+    }
+
+    // Build query
+    const query: any = { shelterId: shelterObjectId };
+    if (roomNumber) {
+      // Filter by room number (case-insensitive partial match)
+      query.roomNumber = { $regex: roomNumber, $options: 'i' };
+    }
+
+    // Query rooms - try with ObjectId first, then with string if needed
+    let rooms = await this.roomModel.find(query).sort({ createdAt: -1 }).lean().exec(); // Sort by newest first
+
+    // If no rooms found and shelterId is a valid ObjectId string, try querying with string format
+    if (rooms.length === 0 && Types.ObjectId.isValid(shelterId)) {
+      this.logger.debug(`No rooms found with ObjectId format, trying string format for shelterId: ${shelterId}`);
+      const fallbackQuery: any = {
+        $or: [
+          { shelterId: shelterId },
+          { shelterId: new Types.ObjectId(shelterId) }
+        ]
+      };
+      if (roomNumber) {
+        fallbackQuery.roomNumber = { $regex: roomNumber, $options: 'i' };
+      }
+      rooms = await this.roomModel.find(fallbackQuery as any).sort({ createdAt: -1 }).lean().exec(); // Sort by newest first
+    }
+
+    this.logger.log(`Found ${rooms.length} rooms for shelterId: ${shelterId}`);
+
+    // Format rooms with bed status and apply status filter
+    let formattedRooms = rooms.map(room => {
+      const bedsWithStatus = room.beds.map(bed => {
+        // Determine bed status: occupied > out of order > vacant
+        let bedStatus = bed.status || 'vacant';
+        if (bed.assignedUserId) {
+          bedStatus = 'occupied';
+        }
+
+        return {
+          bedNumber: bed.bedNumber,
+          status: bedStatus,
+          assignedUserId: bed.assignedUserId || null,
+          assignedClientName: bed.assignedClientName || null,
+        };
+      });
+
+      // Convert shelterId to string if it exists (handle both ObjectId and string formats)
+      let shelterIdStr: string | null = null;
+      if (room.shelterId) {
+        if (typeof room.shelterId === 'string') {
+          shelterIdStr = room.shelterId;
+        } else if (room.shelterId.toString) {
+          shelterIdStr = room.shelterId.toString();
+        } else {
+          shelterIdStr = String(room.shelterId);
+        }
+      } else {
+        this.logger.warn(`Room ${room.roomNumber} (${room._id}) has no shelterId`);
+      }
 
       return {
         _id: room._id,
         roomNumber: room.roomNumber,
         floor: room.floor,
+        shelterId: shelterIdStr,
         beds: bedsWithStatus,
         createdAt: (room as any).createdAt,
         updatedAt: (room as any).updatedAt,
       };
     });
+
+    // Apply status filter on beds
+    if (status) {
+      const statusLower = status.toLowerCase();
+      formattedRooms = formattedRooms.map(room => {
+        let filteredBeds = room.beds;
+
+        if (statusLower === 'vacant') {
+          filteredBeds = room.beds.filter(bed => bed.status === 'vacant');
+        } else if (statusLower === 'out of order' || statusLower === 'outoforder') {
+          filteredBeds = room.beds.filter(bed => bed.status === 'out of order');
+        } else if (statusLower === 'occupied') {
+          filteredBeds = room.beds.filter(bed => bed.status === 'occupied');
+        }
+
+        return {
+          ...room,
+          beds: filteredBeds,
+        };
+      }).filter(room => room.beds.length > 0); // Remove rooms with no beds after filtering
+    }
 
     return formattedRooms;
   }
@@ -368,10 +514,10 @@ export class RoomsService {
       throw new NotFoundException(`Bed with number ${bedNumber} not found in room ${room.roomNumber}`);
     }
 
-    // Check if bed is active - if active, throw error
-    if (bed.isActive) {
+    // Check if bed is not out of order - if not out of order, throw error
+    if (bed.status !== 'out of order') {
       throw new BadRequestException({
-        message: `Cannot delete bed ${bedNumber} because it is currently active. Please deactivate the bed first.`,
+        message: `Cannot delete bed ${bedNumber} because it is not out of order. Please set the bed status to "out of order" first.`,
       });
     }
 
@@ -398,7 +544,7 @@ export class RoomsService {
     }
 
     // Check if any bed in the room is active
-    const activeBeds = room.beds.filter(b => b.isActive);
+    const activeBeds = room.beds.filter(b => b.status !== 'out of order');
     if (activeBeds.length > 0) {
       const activeBedNumbers = activeBeds.map(b => b.bedNumber).join(', ');
       throw new BadRequestException({
@@ -432,10 +578,10 @@ export class RoomsService {
       shelterId: shelterId,
     });
 
-    // Prepare beds array with default isActive = true if not provided
+    // Prepare beds array with default status = 'vacant' if not provided
     const beds: Bed[] = createRoomWithBedDto.beds.map(bed => ({
       bedNumber: bed.bedNumber,
-      isActive: bed.isActive !== undefined ? bed.isActive : true,
+      status: bed.status || 'vacant',
     }));
 
     // Check for duplicate bed numbers in the new beds array
@@ -466,7 +612,7 @@ export class RoomsService {
       for (const bedToUpdate of bedsToUpdate) {
         const existingBedIndex = existing.beds.findIndex(b => b.bedNumber === bedToUpdate.bedNumber);
         if (existingBedIndex !== -1) {
-          existing.beds[existingBedIndex].isActive = bedToUpdate.isActive;
+          existing.beds[existingBedIndex].status = bedToUpdate.status;
         }
       }
 
@@ -511,7 +657,7 @@ export class RoomsService {
     // Add new bed
     const newBed: Bed = {
       bedNumber: addBedToRoomDto.bedNumber,
-      isActive: addBedToRoomDto.isActive !== undefined ? addBedToRoomDto.isActive : true,
+      status: addBedToRoomDto.status || 'vacant',
     };
 
     room.beds.push(newBed);
@@ -538,7 +684,7 @@ export class RoomsService {
     }
 
     // Update bed status
-    bed.isActive = updateBedStatusDto.isActive;
+    bed.status = updateBedStatusDto.status;
     await room.save();
 
     return room;
@@ -561,10 +707,10 @@ export class RoomsService {
       throw new NotFoundException(`Bed with number ${bedNumber} not found in this room`);
     }
 
-    // Check if bed is active
-    if (!bed.isActive) {
+    // Check if bed is out of order
+    if (bed.status === 'out of order') {
       throw new BadRequestException({
-        message: `Cannot assign user to bed ${bedNumber} because it is inactive. Please activate the bed first.`,
+        message: `Cannot assign user to bed ${bedNumber} because it is out of order. Please set the bed status to vacant first.`,
       });
     }
 
@@ -576,18 +722,67 @@ export class RoomsService {
 
     // Check if user is already assigned to another bed
     const allRooms = await this.roomModel.find().exec();
+    let previousAssignment: { roomId: string; roomNumber: string; bedNumber: string } | null = null;
     for (const r of allRooms) {
       const existingBed = r.beds.find(b => b.assignedUserId === assignUserToBedDto.enrollId);
       if (existingBed) {
+        previousAssignment = {
+          roomId: r._id.toString(),
+          roomNumber: r.roomNumber,
+          bedNumber: existingBed.bedNumber,
+        };
         throw new BadRequestException({
           message: `User with enrollId ${assignUserToBedDto.enrollId} is already assigned to bed ${existingBed.bedNumber} in room ${r.roomNumber}. Please unassign them first.`,
         });
       }
     }
 
+    // Check if bed is already assigned to someone else
+    if (bed.assignedUserId && bed.assignedUserId !== assignUserToBedDto.enrollId) {
+      // Create history record for unassignment of previous user
+      const previousEnrollId = bed.assignedUserId;
+      const shelterObjectId = Types.ObjectId.isValid(shelterId || '')
+        ? new Types.ObjectId(shelterId)
+        : (room.shelterId || shelterId);
+
+      await this.bedAssignmentHistoryModel.create({
+        roomId: room._id,
+        roomNumber: room.roomNumber,
+        bedNumber: bedNumber,
+        enrollId: previousEnrollId,
+        action: 'unassigned',
+        shelterId: shelterObjectId,
+      });
+    }
+
     // Assign user to bed
     bed.assignedUserId = assignUserToBedDto.enrollId;
+    if (assignUserToBedDto.clientName) {
+      bed.assignedClientName = assignUserToBedDto.clientName;
+    } else {
+      bed.assignedClientName = undefined;
+    }
+
+    // Mark the beds array as modified to ensure Mongoose saves the subdocument changes
+    room.markModified('beds');
     await room.save();
+
+    this.logger.log(`Assigned user ${assignUserToBedDto.enrollId} to bed ${bedNumber} with clientName: ${assignUserToBedDto.clientName || 'N/A'}`);
+
+    // Create history record for new assignment
+    const shelterObjectId = Types.ObjectId.isValid(shelterId || '')
+      ? new Types.ObjectId(shelterId)
+      : (room.shelterId || shelterId);
+
+    await this.bedAssignmentHistoryModel.create({
+      roomId: room._id,
+      roomNumber: room.roomNumber,
+      bedNumber: bedNumber,
+      enrollId: assignUserToBedDto.enrollId,
+      clientName: assignUserToBedDto.clientName || undefined,
+      action: 'assigned',
+      shelterId: shelterObjectId,
+    });
 
     // Return room with user details
     const updatedRoom = await this.roomModel.findById(roomId).exec();
@@ -620,9 +815,27 @@ export class RoomsService {
       });
     }
 
+    // Get the enrollId before unassigning
+    const enrollId = bed.assignedUserId;
+
     // Unassign user from bed
     bed.assignedUserId = undefined;
+    bed.assignedClientName = undefined;
     await room.save();
+
+    // Create history record for unassignment
+    const shelterObjectId = Types.ObjectId.isValid(shelterId || '')
+      ? new Types.ObjectId(shelterId)
+      : (room.shelterId || shelterId);
+
+    await this.bedAssignmentHistoryModel.create({
+      roomId: room._id,
+      roomNumber: room.roomNumber,
+      bedNumber: bedNumber,
+      enrollId: enrollId,
+      action: 'unassigned',
+      shelterId: shelterObjectId,
+    });
 
     return room;
   }
@@ -639,7 +852,7 @@ export class RoomsService {
       roomNumber: string;
       floor: number;
       bedNumber: string;
-      isActive: boolean;
+      status: string;
       assignedUser: {
         enrollId: string | undefined;
         staffNumber: string | undefined;
@@ -658,12 +871,13 @@ export class RoomsService {
 
           const user = await this.userModel.findOne({ enrollId: bed.assignedUserId.toString() }).exec();
 
+          const bedStatus = bed.status || 'vacant';
           assignments.push({
             roomId: room._id.toString(),
             roomNumber: room.roomNumber,
             floor: room.floor,
             bedNumber: bed.bedNumber,
-            isActive: bed.isActive,
+            status: bed.assignedUserId ? 'occupied' : bedStatus,
             assignedUser: user ? {
               enrollId: user.enrollId,
               staffNumber: user.staffNumber,
@@ -717,12 +931,17 @@ export class RoomsService {
               }
             }
 
+            // Determine bed status: occupied > out of order > vacant
+            let bedStatus = bed.status || 'vacant';
+            if (bed.assignedUserId) {
+              bedStatus = 'occupied';
+            }
+
             return {
               bedNumber: bed.bedNumber,
-              isActive: bed.isActive,
+              status: bedStatus,
               assignedUserId: bed.assignedUserId || null,
               assignedUser: assignedUser,
-              status: bed.assignedUserId ? 'active' : 'inactive', // Dynamic status
             };
           })
         );
@@ -732,7 +951,7 @@ export class RoomsService {
           roomNumber: room.roomNumber,
           floor: room.floor,
           totalBeds: room.beds.length,
-          activeBeds: room.beds.filter(b => b.isActive).length,
+          activeBeds: room.beds.filter(b => b.status !== 'out of order').length,
           assignedBeds: room.beds.filter(b => b.assignedUserId).length,
           beds: bedsWithUsers,
           createdAt: (room as any).createdAt,
@@ -749,11 +968,37 @@ export class RoomsService {
 
   // API 8: Get complete data - all rooms, all beds, and all user connections
   async getCompleteRoomBedUserData(shelterId?: string) {
-    const query: any = {};
+    let rooms: any[] = [];
+
     if (shelterId) {
-      query.shelterId = shelterId; // Filter by shelter if provided
+      // Handle both ObjectId and string formats - similar to findByShelter
+      let shelterObjectId: Types.ObjectId | string;
+      if (Types.ObjectId.isValid(shelterId)) {
+        shelterObjectId = new Types.ObjectId(shelterId);
+      } else {
+        shelterObjectId = shelterId;
+      }
+
+      // Query rooms - try with ObjectId first
+      rooms = await this.roomModel.find({ shelterId: shelterObjectId }).sort({ createdAt: -1 }).lean().exec(); // Sort by newest first
+
+      // If no rooms found and shelterId is a valid ObjectId string, try querying with string format
+      if (rooms.length === 0 && Types.ObjectId.isValid(shelterId)) {
+        this.logger.debug(`No rooms found with ObjectId format, trying string format for shelterId: ${shelterId}`);
+        rooms = await this.roomModel.find({
+          $or: [
+            { shelterId: shelterId },
+            { shelterId: new Types.ObjectId(shelterId) }
+          ]
+        } as any).sort({ createdAt: -1 }).lean().exec(); // Sort by newest first
+      }
+
+      this.logger.log(`Found ${rooms.length} rooms for shelterId: ${shelterId}`);
+    } else {
+      // No shelterId - get all rooms
+      rooms = await this.roomModel.find({}).sort({ createdAt: -1 }).lean().exec(); // Sort by newest first
+      this.logger.log(`Found ${rooms.length} rooms (no shelterId filter)`);
     }
-    const rooms = await this.roomModel.find(query).exec();
 
     const completeData = await Promise.all(
       rooms.map(async (room) => {
@@ -790,12 +1035,55 @@ export class RoomsService {
               }
             }
 
+            // Get bed assignment history (only "assigned" actions)
+            // Convert room._id to ObjectId if it's a string (lean documents)
+            const roomIdForQuery = Types.ObjectId.isValid(room._id)
+              ? (typeof room._id === 'string' ? new Types.ObjectId(room._id) : room._id)
+              : room._id;
+
+            const historyQuery: any = {
+              roomId: roomIdForQuery,
+              bedNumber: bed.bedNumber,
+              action: 'assigned',
+            };
+
+            // If shelterId is provided, also filter by shelterId
+            if (shelterId) {
+              if (Types.ObjectId.isValid(shelterId)) {
+                historyQuery.shelterId = new Types.ObjectId(shelterId);
+              } else {
+                historyQuery.shelterId = shelterId;
+              }
+            }
+
+            const bedHistory = await this.bedAssignmentHistoryModel
+              .find(historyQuery)
+              .sort({ createdAt: -1 }) // Most recent first
+              .lean()
+              .exec();
+
+            // Format history data
+            const assignmentHistory = bedHistory.map((history: any) => ({
+              enrollId: history.enrollId,
+              clientName: history.clientName || null,
+              assignedAt: history.createdAt || history.assignedAt,
+              assignedBy: history.assignedBy || null,
+              notes: history.notes || null,
+            }));
+
+            // Determine bed status: occupied > out of order > vacant
+            let bedStatus = bed.status || 'vacant';
+            if (bed.assignedUserId) {
+              bedStatus = 'occupied';
+            }
+
             return {
               bedNumber: bed.bedNumber,
-              isActive: bed.isActive,
+              status: bedStatus,
               assignedUserId: bed.assignedUserId || null,
+              assignedClientName: bed.assignedClientName || null,
               assignedUser: assignedUser,
-              status: bed.assignedUserId ? 'occupied' : 'available',
+              assignmentHistory: assignmentHistory, // History of all assignments to this bed
             };
           })
         );
@@ -805,9 +1093,9 @@ export class RoomsService {
           roomNumber: room.roomNumber,
           floor: room.floor,
           totalBeds: room.beds.length,
-          activeBeds: room.beds.filter(b => b.isActive).length,
+          activeBeds: room.beds.filter(b => b.status !== 'out of order').length,
           occupiedBeds: room.beds.filter(b => b.assignedUserId).length,
-          availableBeds: room.beds.filter(b => !b.assignedUserId && b.isActive).length,
+          availableBeds: room.beds.filter(b => !b.assignedUserId && b.status === 'vacant').length,
           beds: bedsWithCompleteUserData,
           createdAt: (room as any).createdAt,
           updatedAt: (room as any).updatedAt,
@@ -863,22 +1151,26 @@ export class RoomsService {
       roomNumber: string;
       floor: number;
       bedNumber: string;
-      isActive: boolean;
+      status: string;
       assignedUserId: number | null;
-      status: 'occupied' | 'available' | 'inactive';
     }> = [];
 
     for (const room of rooms) {
       for (const bed of room.beds) {
+        // Determine bed status: occupied > out of order > vacant
+        let bedStatus = bed.status || 'vacant';
+        if (bed.assignedUserId) {
+          bedStatus = 'occupied';
+        }
+
         allBedrooms.push({
           bedId: `${room._id.toString()}_${bed.bedNumber}`, // Unique identifier
           roomId: room._id.toString(),
           roomNumber: room.roomNumber,
           floor: room.floor,
           bedNumber: bed.bedNumber,
-          isActive: bed.isActive,
+          status: bedStatus,
           assignedUserId: bed.assignedUserId || null,
-          status: !bed.isActive ? 'inactive' : bed.assignedUserId ? 'occupied' : 'available',
         });
       }
     }
@@ -897,22 +1189,215 @@ export class RoomsService {
     return {
       total: allBedrooms.length,
       occupied: allBedrooms.filter(b => b.status === 'occupied').length,
-      available: allBedrooms.filter(b => b.status === 'available').length,
-      inactive: allBedrooms.filter(b => b.status === 'inactive').length,
+      vacant: allBedrooms.filter(b => b.status === 'vacant').length,
+      outOfOrder: allBedrooms.filter(b => b.status === 'out of order').length,
       bedrooms: allBedrooms,
     };
+  }
+
+  // Get all users that are NOT assigned to any bed
+  // NOTE: This works only with Yunatt users (staff_users collection), it does NOT use local clients.
+  async getUnassignedClients(shelterId?: string) {
+    // 1) Get all users (optionally filtered by shelter)
+    const userQuery: any = {};
+    if (shelterId) {
+      // In staff_users, shelterId is stored as string
+      userQuery.shelterId = shelterId;
+    }
+    const allUsers = await this.userModel.find(userQuery).lean().exec();
+
+    if (allUsers.length === 0) {
+      this.logger.log('No users found when computing unassigned clients');
+      return [];
+    }
+
+    // 2) Get all rooms for this shelter - try both ObjectId and string formats
+    let rooms: any[] = [];
+    if (shelterId) {
+      // Try with ObjectId first
+      if (Types.ObjectId.isValid(shelterId)) {
+        const shelterObjectId = new Types.ObjectId(shelterId);
+        rooms = await this.roomModel.find({ shelterId: shelterObjectId }).lean().exec();
+
+        // If no rooms found, try with string format
+        if (rooms.length === 0) {
+          rooms = await this.roomModel.find({ shelterId: shelterId }).lean().exec();
+        }
+      } else {
+        rooms = await this.roomModel.find({ shelterId: shelterId }).lean().exec();
+      }
+    } else {
+      // No shelterId - get all rooms
+      rooms = await this.roomModel.find({}).lean().exec();
+    }
+
+    this.logger.log(`Found ${rooms.length} rooms for shelterId: ${shelterId || 'ALL'}`);
+
+    // 3) Collect all assigned enrollIds from beds
+    const assignedEnrollIds = new Set<number | string>();
+    rooms.forEach(room => {
+      if (room.beds && Array.isArray(room.beds)) {
+        room.beds.forEach((bed: any) => {
+          if (bed.assignedUserId !== undefined && bed.assignedUserId !== null) {
+            assignedEnrollIds.add(bed.assignedUserId);
+          }
+        });
+      }
+    });
+
+    this.logger.log(`Found ${assignedEnrollIds.size} assigned enrollIds: ${Array.from(assignedEnrollIds).slice(0, 10).join(', ')}${assignedEnrollIds.size > 10 ? '...' : ''}`);
+
+    // If no beds are assigned, all users are unassigned
+    if (assignedEnrollIds.size === 0) {
+      this.logger.log(`All ${allUsers.length} users are unassigned (no beds have assignedUserId)`);
+      return allUsers;
+    }
+
+    // 4) Build a fast lookup for assigned enrollIds as numbers and strings
+    const assignedEnrollIdNums = new Set<number>();
+    const assignedEnrollIdStrs = new Set<string>();
+    assignedEnrollIds.forEach(id => {
+      if (typeof id === 'number') {
+        assignedEnrollIdNums.add(id);
+        assignedEnrollIdStrs.add(id.toString());
+      } else {
+        assignedEnrollIdStrs.add(id);
+        const num = parseInt(id, 10);
+        if (!isNaN(num)) {
+          assignedEnrollIdNums.add(num);
+        }
+      }
+    });
+
+    // 5) Filter out users whose enrollId/id matches an assigned enrollId
+    let excludedCount = 0;
+    const unassignedUsers = allUsers.filter(user => {
+      const enrollIdRaw = user.enrollId || user.id;
+      if (!enrollIdRaw) {
+        // No enrollId/id → cannot be assigned to a bed, include them
+        return true;
+      }
+
+      // Convert user's enrollId to number for comparison
+      let userEnrollIdNum: number | null = null;
+      let userEnrollIdStr: string = '';
+
+      if (typeof enrollIdRaw === 'number') {
+        userEnrollIdNum = enrollIdRaw;
+        userEnrollIdStr = enrollIdRaw.toString();
+      } else {
+        userEnrollIdStr = enrollIdRaw.toString();
+        userEnrollIdNum = parseInt(userEnrollIdStr, 10);
+        if (isNaN(userEnrollIdNum)) {
+          userEnrollIdNum = null;
+        }
+      }
+
+      // Check if this user's enrollId matches any assigned enrollId
+      if (userEnrollIdNum !== null && assignedEnrollIdNums.has(userEnrollIdNum)) {
+        excludedCount++;
+        return false; // Exclude - user has bed assigned
+      }
+
+      if (assignedEnrollIdStrs.has(userEnrollIdStr)) {
+        excludedCount++;
+        return false; // Exclude - user has bed assigned
+      }
+
+      // User is not assigned to any bed - include them
+      return true;
+    });
+
+    this.logger.log(`Excluded ${excludedCount} users that have beds assigned`);
+
+    this.logger.log(
+      `Found ${unassignedUsers.length} unassigned users out of ${allUsers.length} total users (shelterId: ${shelterId || 'ALL'})`,
+    );
+
+    return unassignedUsers;
+  }
+
+  // Helper method to enrich rooms with shelter name
+  private async enrichWithShelterName(rooms: any[]) {
+    if (!rooms || rooms.length === 0) {
+      return rooms;
+    }
+
+    // Get all unique shelterIds
+    const shelterIds = [...new Set(
+      rooms
+        .map(room => room.shelterId)
+        .filter((id): id is any => !!id)
+        .map(id => {
+          // Convert to string for consistent handling
+          if (typeof id === 'string') return id;
+          if (id && typeof id.toString === 'function') return id.toString();
+          return String(id);
+        })
+    )];
+
+    if (shelterIds.length === 0) {
+      // No shelterIds, just return rooms with shelterName null
+      return rooms.map(room => ({
+        ...room,
+        shelterName: null,
+      }));
+    }
+
+    // Convert valid ObjectIds for querying
+    const objectIds = shelterIds
+      .filter(id => Types.ObjectId.isValid(id))
+      .map(id => new Types.ObjectId(id));
+
+    // Fetch shelters by ObjectId
+    const shelters = await this.shelterModel
+      .find({ _id: { $in: objectIds } })
+      .select('_id name')
+      .lean()
+      .exec();
+
+    // Create map of shelterId (in multiple formats) -> shelterName
+    const shelterMap = new Map<string, string>();
+    shelters.forEach(shelter => {
+      const shelterIdStr = shelter._id.toString();
+      shelterMap.set(shelterIdStr, shelter.name);
+      if (shelter._id instanceof Types.ObjectId) {
+        shelterMap.set(shelter._id.toHexString(), shelter.name);
+      }
+    });
+
+    // Enrich rooms with shelterName
+    return rooms.map(room => {
+      const shelterIdStr = room.shelterId
+        ? (typeof room.shelterId === 'string'
+          ? room.shelterId
+          : room.shelterId.toString())
+        : null;
+
+      return {
+        ...room,
+        shelterName: shelterIdStr ? (shelterMap.get(shelterIdStr) || null) : null,
+      };
+    });
   }
 
   // Helper method to format room with user details
   private async formatRoomWithUserDetails(room: RoomDocument) {
     const bedsWithUserDetails = await Promise.all(
       room.beds.map(async (bed) => {
+        // Determine bed status: occupied > out of order > vacant
+        let bedStatus = bed.status || 'vacant';
+        if (bed.assignedUserId) {
+          bedStatus = 'occupied';
+        }
+
         if (bed.assignedUserId) {
           const user = await this.userModel.findOne({ enrollId: bed.assignedUserId.toString() }).exec();
           return {
             bedNumber: bed.bedNumber,
-            isActive: bed.isActive,
+            status: bedStatus,
             assignedUserId: bed.assignedUserId,
+            assignedClientName: bed.assignedClientName || null,
             assignedUser: user ? {
               enrollId: user.enrollId,
               staffNumber: user.staffNumber,
@@ -925,8 +1410,9 @@ export class RoomsService {
         }
         return {
           bedNumber: bed.bedNumber,
-          isActive: bed.isActive,
+          status: bedStatus,
           assignedUserId: bed.assignedUserId,
+          assignedClientName: bed.assignedClientName || null,
           assignedUser: null,
         };
       })

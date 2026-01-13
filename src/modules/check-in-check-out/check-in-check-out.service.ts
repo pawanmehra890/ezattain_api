@@ -31,9 +31,8 @@ export class CheckInCheckOutService {
       .filter(bed => bed.assignedUserId) // Only occupied beds
       .map(bed => ({
         bedNumber: bed.bedNumber,
-        isActive: bed.isActive,
+        status: bed.status || 'vacant',
         assignedUserId: bed.assignedUserId,
-        status: 'occupied',
       }));
 
     return {
@@ -58,10 +57,11 @@ export class CheckInCheckOutService {
     }
 
     if (!bed.assignedUserId) {
+      // Determine bed status: out of order > vacant
+      const bedStatus = bed.status || 'vacant';
       return {
         bedNumber: bed.bedNumber,
-        isActive: bed.isActive,
-        status: 'available',
+        status: bedStatus,
         assignedUser: null,
         message: 'This bed is not assigned to any user',
       };
@@ -75,8 +75,7 @@ export class CheckInCheckOutService {
 
     return {
       bedNumber: bed.bedNumber,
-      isActive: bed.isActive,
-      status: 'occupied',
+      status: 'occupied', // Bed is occupied when assigned
       assignedUser: {
         enrollId: user.enrollId,
         staffNumber: user.staffNumber,
@@ -100,9 +99,9 @@ export class CheckInCheckOutService {
       throw new NotFoundException(`Bed with number ${checkInDto.bedNumber} not found in room ${checkInDto.roomNumber}`);
     }
 
-    if (!bed.isActive) {
+    if (bed.status === 'out of order') {
       throw new BadRequestException({
-        message: `Cannot check in to bed ${checkInDto.bedNumber} because it is inactive. Please activate the bed first.`,
+        message: `Cannot check in to bed ${checkInDto.bedNumber} because it is out of order. Please set the bed status to vacant first.`,
       });
     }
 

@@ -48,17 +48,22 @@ export class RoomsController {
     async findAll(
         @Request() req: any,
         @Query('shelterId') shelterIdParam?: string,
+        @Query('room') roomNumber?: string,
+        @Query('status') status?: string,
     ) {
         const tokenShelterId = req.user?.shelterId;
+        const userRole = req.user?.role;
 
         // If user is a shelter (has shelterId in token), always restrict to that shelter
         if (tokenShelterId) {
             // Shelter users can only see their own rooms (ignore query param if provided)
-            return this.roomsService.findByShelter(tokenShelterId);
+            return this.roomsService.findByShelter(tokenShelterId, roomNumber, status);
         }
 
         // Admin / non-shelter: can filter by shelterId from query param, or get all
-        return this.roomsService.findAll(shelterIdParam);
+        // Include shelter name for admin users
+        const includeShelterName = userRole === 'admin';
+        return this.roomsService.findAll(shelterIdParam, roomNumber, status, includeShelterName);
     }
 
     @Get('room-number/:roomNumber')
@@ -123,7 +128,7 @@ export class RoomsController {
         return this.roomsService.addBedToRoom(id, addBedToRoomDto, shelterId);
     }
 
-    // API 3: Update bed status (active/inactive)
+    // API 3: Update bed status (vacant/out of order)
     @Patch(':id/beds/status')
     @HttpCode(HttpStatus.OK)
     async updateBedStatus(
@@ -204,6 +209,23 @@ export class RoomsController {
             throw new BadRequestException('Shelter ID is required');
         }
         return this.roomsService.getAllBedrooms(shelterId);
+    }
+
+    // API 11: Get all clients that are NOT assigned to any bed
+    @Get('unassigned-clients')
+    @HttpCode(HttpStatus.OK)
+    async getUnassignedClients(@Request() req: any) {
+        const tokenShelterId = req.user?.shelterId;
+        const userRole = req.user?.role;
+
+        // Admin can see all unassigned clients, shelter/staff see only their shelter's
+        if (userRole === 'admin') {
+            return this.roomsService.getUnassignedClients();
+        } else if (tokenShelterId) {
+            return this.roomsService.getUnassignedClients(tokenShelterId);
+        } else {
+            throw new BadRequestException('Shelter ID not found in token');
+        }
     }
 }
 

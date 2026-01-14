@@ -1,10 +1,11 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, BadRequestException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as bcrypt from 'bcrypt';
 import { AuthUser, AuthUserDocument } from './entities/auth-user.entity';
 import { LoginDto } from './dto/login.dto';
+import { UpdateAdminPasswordDto } from './dto/update-admin-password.dto';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 import { Employee, EmployeeDocument } from '../employees/entities/employee.entity';
 
@@ -161,6 +162,51 @@ export class AuthService {
                 shelterId: user.shelterId,
                 shelterCode: user.shelterCode, // Include shelterCode for shelter and staff users
             },
+        };
+    }
+
+    // Get admin data (admin only)
+    async getAdminData(email: string) {
+        const user = await this.userModel.findOne({ email, role: 'admin' }).exec();
+        if (!user) {
+            throw new UnauthorizedException('Admin user not found');
+        }
+
+        if (!user.isActive) {
+            throw new UnauthorizedException('Admin account is inactive');
+        }
+
+        return {
+            email: user.email,
+            role: user.role,
+            userId: user._id.toString(),
+            isActive: user.isActive,
+            createdAt: (user as any).createdAt,
+            updatedAt: (user as any).updatedAt,
+        };
+    }
+
+    // Update admin password (admin only)
+    async updateAdminPassword(email: string, updatePasswordDto: UpdateAdminPasswordDto) {
+        const user = await this.userModel.findOne({ email, role: 'admin' }).exec();
+        if (!user) {
+            throw new UnauthorizedException('Admin user not found');
+        }
+
+        if (!user.isActive) {
+            throw new UnauthorizedException('Admin account is inactive');
+        }
+
+        // Hash the new password
+        const hashedPassword = await bcrypt.hash(updatePasswordDto.password, 10);
+
+        // Update password
+        user.password = hashedPassword;
+        await user.save();
+
+        return {
+            message: 'Password updated successfully',
+            email: user.email,
         };
     }
 }

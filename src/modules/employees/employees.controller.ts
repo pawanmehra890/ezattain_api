@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Put,
+  Patch,
   Delete,
   Body,
   Param,
@@ -15,6 +16,7 @@ import {
 import { EmployeesService } from './employees.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
+import { UpdateEmployeeProfileDto } from './dto/update-employee-profile.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
 
 @Controller('employees')
@@ -62,6 +64,25 @@ export class EmployeesController {
     return this.employeesService.findAll(shelterIdParam, departmentIdParam, isAdmin, search);
   }
 
+  // Get employee data (employee only - using token)
+  // IMPORTANT: This must be defined BEFORE @Get(':id') to avoid route conflicts
+  @Get('me')
+  @HttpCode(HttpStatus.OK)
+  async getEmployeeData(@Request() req: any) {
+    const userRole = req.user?.role;
+    const userEmail = req.user?.email;
+
+    if (userRole !== 'staff') {
+      throw new BadRequestException('Only employee users can access this endpoint');
+    }
+
+    if (!userEmail) {
+      throw new BadRequestException('Email not found in token');
+    }
+
+    return this.employeesService.getEmployeeData(userEmail);
+  }
+
   @Get(':id')
   async findOne(@Param('id') id: string, @Request() req: any) {
     const shelterId = req.user?.shelterId;
@@ -94,6 +115,25 @@ export class EmployeesController {
       throw new Error('Shelter ID not found in token. Only shelter users can upload employees.');
     }
     return this.employeesService.bulkUpload(uploadExcelDto, shelterId);
+  }
+
+  // Update employee profile (employee only - using token)
+  // IMPORTANT: This must be defined BEFORE @Put(':id') to avoid route conflicts
+  @Patch('me')
+  @HttpCode(HttpStatus.OK)
+  async updateEmployeeProfile(@Request() req: any, @Body() updateProfileDto: UpdateEmployeeProfileDto) {
+    const userRole = req.user?.role;
+    const userEmail = req.user?.email;
+
+    if (userRole !== 'staff') {
+      throw new BadRequestException('Only employee users can update their profile');
+    }
+
+    if (!userEmail) {
+      throw new BadRequestException('Email not found in token');
+    }
+
+    return this.employeesService.updateEmployeeProfile(userEmail, updateProfileDto);
   }
 
   @Put(':id')

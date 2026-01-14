@@ -263,9 +263,9 @@ export class RoomsService {
         }
 
         return {
-          bedNumber: bed.bedNumber,
+        bedNumber: bed.bedNumber,
           status: bedStatus,
-          assignedUserId: bed.assignedUserId || null,
+        assignedUserId: bed.assignedUserId || null,
           assignedClientName: bed.assignedClientName || null,
         };
       });
@@ -374,9 +374,9 @@ export class RoomsService {
         }
 
         return {
-          bedNumber: bed.bedNumber,
+        bedNumber: bed.bedNumber,
           status: bedStatus,
-          assignedUserId: bed.assignedUserId || null,
+        assignedUserId: bed.assignedUserId || null,
           assignedClientName: bed.assignedClientName || null,
         };
       });

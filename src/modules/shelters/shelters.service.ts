@@ -5,6 +5,7 @@ import * as bcrypt from 'bcrypt';
 import { Shelter, ShelterDocument } from './entities/shelter.entity';
 import { CreateShelterDto } from './dto/create-shelter.dto';
 import { UpdateShelterCredentialsDto } from './dto/update-shelter-credentials.dto';
+import { UpdateShelterProfileDto } from './dto/update-shelter-profile.dto';
 import { AuthUser, AuthUserDocument } from '../auth/entities/auth-user.entity';
 import { EmailService } from '../email/email.service';
 
@@ -441,6 +442,113 @@ export class SheltersService {
   async findByEmail(email: string) {
     const shelter = await this.shelterModel.findOne({ email }).select('-password').exec();
     return shelter;
+  }
+
+  // Get shelter data by email (for "me" endpoint)
+  async getShelterData(email: string) {
+    const shelter = await this.shelterModel.findOne({ email, role: 'shelter' }).select('-password').exec();
+    if (!shelter) {
+      throw new NotFoundException('Shelter not found');
+    }
+    if (!shelter.isActive || shelter.isDeleted) {
+      throw new BadRequestException('Shelter account is inactive or deleted');
+    }
+    return shelter;
+  }
+
+  // Update shelter profile (including password)
+  async updateShelterProfile(email: string, updateProfileDto: UpdateShelterProfileDto) {
+    const shelter = await this.shelterModel.findOne({ email, role: 'shelter' }).exec();
+    if (!shelter) {
+      throw new NotFoundException('Shelter not found');
+    }
+    if (!shelter.isActive || shelter.isDeleted) {
+      throw new BadRequestException('Shelter account is inactive or deleted');
+    }
+
+    // Check if email is being updated and if it already exists
+    if (updateProfileDto.email && updateProfileDto.email !== shelter.email) {
+      const existingShelter = await this.shelterModel.findOne({ 
+        email: updateProfileDto.email,
+        _id: { $ne: shelter._id }
+      });
+      if (existingShelter) {
+        throw new ConflictException(`Shelter with email ${updateProfileDto.email} already exists`);
+      }
+
+      // Check auth users
+      const existingAuthUser = await this.authUserModel.findOne({ email: updateProfileDto.email });
+      if (existingAuthUser) {
+        throw new ConflictException(`User with email ${updateProfileDto.email} already exists`);
+      }
+    }
+
+    // Check if dhsid is being updated and if it already exists
+    if (updateProfileDto.dhsid && updateProfileDto.dhsid !== shelter.dhsid) {
+      const existingShelter = await this.shelterModel.findOne({ 
+        dhsid: updateProfileDto.dhsid,
+        _id: { $ne: shelter._id }
+      });
+      if (existingShelter) {
+        throw new ConflictException(`Shelter with dhsid ${updateProfileDto.dhsid} already exists`);
+      }
+    }
+
+    // Prepare update data
+    const updateData: any = {};
+    if (updateProfileDto.name !== undefined) updateData.name = updateProfileDto.name;
+    if (updateProfileDto.address !== undefined) updateData.address = updateProfileDto.address;
+    if (updateProfileDto.city !== undefined) updateData.city = updateProfileDto.city;
+    if (updateProfileDto.phone !== undefined) updateData.phone = updateProfileDto.phone;
+    if (updateProfileDto.state !== undefined) updateData.state = updateProfileDto.state;
+    if (updateProfileDto.zipCode !== undefined) updateData.zipCode = updateProfileDto.zipCode;
+    if (updateProfileDto.email !== undefined) updateData.email = updateProfileDto.email;
+    if (updateProfileDto.billingEmail !== undefined) updateData.billingEmail = updateProfileDto.billingEmail;
+    if (updateProfileDto.token !== undefined) updateData.token = updateProfileDto.token;
+    if (updateProfileDto.customerId !== undefined) updateData.customerId = updateProfileDto.customerId;
+    if (updateProfileDto.dhsid !== undefined) updateData.dhsid = updateProfileDto.dhsid;
+
+    // Handle password update (also update auth user)
+    if (updateProfileDto.password) {
+      const hashedPassword = await bcrypt.hash(updateProfileDto.password, 10);
+      updateData.password = hashedPassword;
+
+      // Update auth user password
+      const authUser = await this.authUserModel.findOne({ email: shelter.email }).exec();
+      if (authUser) {
+        authUser.password = hashedPassword;
+        await authUser.save();
+        this.logger.log(`Auth user password updated for shelter: ${shelter.email}`);
+      }
+    }
+
+    // Update shelter
+    const updated = await this.shelterModel.findByIdAndUpdate(
+      shelter._id,
+      updateData,
+      { new: true, runValidators: true }
+    ).select('-password').exec();
+
+    if (!updated) {
+      throw new NotFoundException('Failed to update shelter');
+    }
+
+    // Update auth user email if it was changed
+    if (updateProfileDto.email && updateProfileDto.email !== shelter.email) {
+      const authUser = await this.authUserModel.findOne({ email: shelter.email }).exec();
+      if (authUser) {
+        authUser.email = updateProfileDto.email;
+        await authUser.save();
+        this.logger.log(`Auth user email updated from ${shelter.email} to ${updateProfileDto.email}`);
+      }
+    }
+
+    this.logger.log(`Shelter profile updated: ${updated.name} (${updated.email || shelter.email})`);
+
+    return {
+      message: 'Shelter profile updated successfully',
+      shelter: updated,
+    };
   }
 
   // Soft delete shelter (sets isActive to false)

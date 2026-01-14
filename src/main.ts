@@ -5,6 +5,7 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 import { getConnectionToken } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
+import * as express from 'express';
 
 // Handle unhandled promise rejections
 process.on('unhandledRejection', (reason, promise) => {
@@ -21,7 +22,16 @@ process.on('uncaughtException', (error) => {
 async function bootstrap() {
   try {
     console.log('🚀 Starting NestJS application...');
-    const app = await NestFactory.create(AppModule);
+    const app = await NestFactory.create(AppModule, {
+      bodyParser: false, // Disable default body parser to configure our own
+      rawBody: false,
+    });
+
+    // Configure body parser with 10MB limit (for logo uploads up to 5MB)
+    const expressApp = app.getHttpAdapter().getInstance();
+    expressApp.use(express.json({ limit: '10mb' }));
+    expressApp.use(express.urlencoded({ limit: '10mb', extended: true }));
+
     console.log('✅ App module created successfully');
 
     // Set global API prefix

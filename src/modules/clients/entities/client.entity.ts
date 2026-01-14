@@ -36,6 +36,8 @@ export class Client {
 
   @Prop()
   notes?: string;
+  @Prop()
+  caresId?: string;
 
   // Relationships
   @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })

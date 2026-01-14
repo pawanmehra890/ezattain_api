@@ -147,6 +147,10 @@ export class CreateUserDto {
 
   @IsString()
   @IsOptional()
+  caresId?: string;
+
+  @IsString()
+  @IsOptional()
   shelterId?: string;
 
   @IsString()

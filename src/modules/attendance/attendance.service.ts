@@ -498,8 +498,9 @@ export class AttendanceService {
           }
           query.$and = andConditions;
         } else {
-          // Just date filter, add the $or structure directly
-          query.$or = dateFilter.$or;
+          // Just date filter, add directly (when no other conditions exist)
+          // Merge dateFilter into query (dateFilter has $or structure)
+          Object.assign(query, dateFilter);
         }
       }
       this.logger.log(`Date filter (UTC timestamps): ${startTimestamp} (${startDateUTC.toISOString()}) to ${endTimestamp} (${endDateUTC.toISOString()})`);

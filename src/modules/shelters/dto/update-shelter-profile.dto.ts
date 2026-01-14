@@ -1,0 +1,54 @@
+import { IsString, IsOptional, IsEmail, MinLength } from 'class-validator';
+
+export class UpdateShelterProfileDto {
+  @IsString()
+  @IsOptional()
+  name?: string;
+
+  @IsString()
+  @IsOptional()
+  address?: string;
+
+  @IsString()
+  @IsOptional()
+  city?: string;
+
+  @IsString()
+  @IsOptional()
+  phone?: string;
+
+  @IsString()
+  @IsOptional()
+  state?: string;
+
+  @IsString()
+  @IsOptional()
+  zipCode?: string;
+
+  @IsEmail()
+  @IsOptional()
+  email?: string;
+
+  @IsEmail()
+  @IsOptional()
+  billingEmail?: string;
+
+  @IsString()
+  @IsOptional()
+  token?: string;
+
+  @IsString()
+  @IsOptional()
+  customerId?: string;
+
+  @IsString()
+  @IsOptional()
+  dhsid?: string;
+
+  @IsString()
+  @IsOptional()
+  @MinLength(6, { message: 'Password must be at least 6 characters long' })
+  password?: string;
+
+  // Note: code, role, isActive, isDeleted cannot be updated via this endpoint (system-managed)
+}

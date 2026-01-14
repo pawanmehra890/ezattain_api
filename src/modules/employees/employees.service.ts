@@ -6,6 +6,7 @@ import * as XLSX from 'xlsx';
 import { Employee, EmployeeDocument } from './entities/employee.entity';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
+import { UpdateEmployeeProfileDto } from './dto/update-employee-profile.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
 import { AuthUser, AuthUserDocument } from '../auth/entities/auth-user.entity';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
@@ -292,6 +293,130 @@ export class EmployeesService {
     return {
       ...enriched,
       status: enriched.isDeleted ? 'deleted' : enriched.status,
+    };
+  }
+
+  // Get employee data by email (for "me" endpoint)
+  async getEmployeeData(email: string) {
+    const employee = await this.employeeModel
+      .findOne({ email, role: 'staff', isDeleted: { $ne: true } })
+      .select('-password')
+      .populate('shelterId', 'name code')
+      .lean()
+      .exec();
+    
+    if (!employee) {
+      throw new NotFoundException('Employee not found');
+    }
+    
+    if (!employee.isActive) {
+      throw new BadRequestException('Employee account is inactive');
+    }
+
+    const [enriched] = await this.enrichWithDepartmentName([employee]);
+    return {
+      ...enriched,
+      status: enriched.isDeleted ? 'deleted' : enriched.status,
+    };
+  }
+
+  // Update employee profile (including password) by email
+  async updateEmployeeProfile(email: string, updateProfileDto: UpdateEmployeeProfileDto) {
+    const employee = await this.employeeModel.findOne({ email, role: 'staff' }).exec();
+    if (!employee) {
+      throw new NotFoundException('Employee not found');
+    }
+    if (employee.isDeleted) {
+      throw new BadRequestException('Employee account is deleted and cannot be updated');
+    }
+    if (!employee.isActive) {
+      throw new BadRequestException('Employee account is inactive');
+    }
+
+    // Check if email is being updated and if it already exists
+    if (updateProfileDto.email && updateProfileDto.email !== employee.email) {
+      const existingEmployeeByEmail = await this.employeeModel.findOne({
+        email: updateProfileDto.email,
+        _id: { $ne: employee._id },
+        shelterId: employee.shelterId,
+      });
+      if (existingEmployeeByEmail) {
+        throw new ConflictException(`Employee with email ${updateProfileDto.email} already exists in this shelter`);
+      }
+
+      // Also check auth users (email must be globally unique)
+      const existingAuthUser = await this.authUserModel.findOne({
+        email: updateProfileDto.email,
+      });
+      if (existingAuthUser) {
+        throw new ConflictException(`User with email ${updateProfileDto.email} already exists`);
+      }
+    }
+
+    // Check if phone is being updated and if it already exists
+    if (updateProfileDto.phone && updateProfileDto.phone !== employee.phone) {
+      const existingEmployeeByPhone = await this.employeeModel.findOne({
+        phone: updateProfileDto.phone,
+        _id: { $ne: employee._id },
+        shelterId: employee.shelterId,
+      });
+      if (existingEmployeeByPhone) {
+        throw new ConflictException(`Employee with phone ${updateProfileDto.phone} already exists in this shelter`);
+      }
+    }
+
+    // Prepare update data
+    const updateData: any = {};
+    if (updateProfileDto.fullName !== undefined) updateData.fullName = updateProfileDto.fullName;
+    if (updateProfileDto.email !== undefined) updateData.email = updateProfileDto.email;
+    if (updateProfileDto.phone !== undefined) updateData.phone = updateProfileDto.phone;
+    if (updateProfileDto.department !== undefined) updateData.department = updateProfileDto.department;
+    if (updateProfileDto.sex !== undefined) updateData.sex = updateProfileDto.sex;
+    if (updateProfileDto.status !== undefined) updateData.status = updateProfileDto.status;
+
+    // Handle password update (also update auth user)
+    if (updateProfileDto.password) {
+      const hashedPassword = await bcrypt.hash(updateProfileDto.password, 10);
+      updateData.password = hashedPassword;
+
+      // Update auth user password
+      const authUser = await this.authUserModel.findOne({ email: employee.email }).exec();
+      if (authUser) {
+        authUser.password = hashedPassword;
+        await authUser.save();
+        this.logger.log(`Auth user password updated for employee: ${employee.email}`);
+      }
+    }
+
+    // Update employee
+    const updated = await this.employeeModel.findByIdAndUpdate(
+      employee._id,
+      updateData,
+      { new: true, runValidators: true }
+    ).select('-password').populate('shelterId', 'name code').lean().exec();
+
+    if (!updated) {
+      throw new NotFoundException('Failed to update employee');
+    }
+
+    // Update auth user email if it was changed
+    if (updateProfileDto.email && updateProfileDto.email !== employee.email) {
+      const authUser = await this.authUserModel.findOne({ email: employee.email }).exec();
+      if (authUser) {
+        authUser.email = updateProfileDto.email;
+        await authUser.save();
+        this.logger.log(`Auth user email updated from ${employee.email} to ${updateProfileDto.email}`);
+      }
+    }
+
+    // Enrich with department info
+    const [enriched] = await this.enrichWithDepartmentName([updated]);
+
+    this.logger.log(`Employee profile updated: ${enriched.fullName} (${enriched.email})`);
+
+    return {
+      message: 'Employee profile updated successfully',
+      employee: enriched,
     };
   }
 

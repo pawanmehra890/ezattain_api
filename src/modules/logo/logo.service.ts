@@ -24,6 +24,34 @@ export class LogoService {
   }
 
   /**
+   * Validate file size (5 MB limit)
+   */
+  private validateFileSize(base64String: string, maxSizeMB: number = 5): void {
+    // Remove data URL prefix if present to get pure base64
+    let base64Data = base64String;
+    if (base64String.includes(',')) {
+      base64Data = base64String.split(',')[1];
+    } else {
+      base64Data = base64String.replace(/^data:.*;base64,/, '');
+    }
+
+    // Calculate actual file size from base64
+    // Base64 encoding increases size by ~33%, so actual size = (base64Length * 3) / 4
+    const base64Length = base64Data.length;
+    const actualFileSizeBytes = (base64Length * 3) / 4;
+    const maxSizeBytes = maxSizeMB * 1024 * 1024; // Convert MB to bytes
+
+    if (actualFileSizeBytes > maxSizeBytes) {
+      const fileSizeMB = (actualFileSizeBytes / (1024 * 1024)).toFixed(2);
+      throw new BadRequestException(
+        `File size (${fileSizeMB} MB) exceeds the maximum allowed size of ${maxSizeMB} MB`,
+      );
+    }
+
+    this.logger.log(`File size validated: ${(actualFileSizeBytes / (1024 * 1024)).toFixed(2)} MB`);
+  }
+
+  /**
    * Upload image to Cloudinary
    */
   private async uploadToCloudinary(
@@ -32,6 +60,9 @@ export class LogoService {
     publicId?: string,
   ): Promise<string> {
     try {
+      // Validate file size (5 MB limit)
+      this.validateFileSize(file, 5);
+
       // Remove data URL prefix if present
       let base64Data = file;
       if (file.includes(',')) {
@@ -59,6 +90,9 @@ export class LogoService {
       return result.secure_url;
     } catch (error) {
       this.logger.error(`Error uploading to Cloudinary: ${error.message}`, error.stack);
+      if (error instanceof BadRequestException) {
+        throw error; // Re-throw validation errors
+      }
       throw new BadRequestException(`Failed to upload image: ${error.message}`);
     }
   }

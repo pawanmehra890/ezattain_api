@@ -27,7 +27,15 @@ export class AddUserDto {
 
   @IsString()
   @IsOptional()
-  @Matches(/^[\d\s\-\+\(\)]+$/, { message: 'Phone number must contain only digits, spaces, hyphens, plus signs, and parentheses' })
+  @Matches(/^[\d\s\-\+\(\)]+$/, {
+    message:
+      'Phone number must contain only digits, spaces, hyphens, plus signs, and parentheses',
+  })
   phone?: string;
+
+  // Optional caresId stored only in local DB, not sent to external API
+  @IsString()
+  @IsOptional()
+  caresId?: string;
 }
 

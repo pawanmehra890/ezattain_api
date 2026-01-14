@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Put,
+  Patch,
   Delete,
   Body,
   Param,
@@ -15,6 +16,7 @@ import {
 import { SheltersService } from './shelters.service';
 import { CreateShelterDto } from './dto/create-shelter.dto';
 import { UpdateShelterCredentialsDto } from './dto/update-shelter-credentials.dto';
+import { UpdateShelterProfileDto } from './dto/update-shelter-profile.dto';
 
 @Controller('shelters')
 export class SheltersController {
@@ -65,6 +67,42 @@ export class SheltersController {
     // For other roles (staff) or no role, return empty array or all shelters
     // You can adjust this based on your requirements
     return this.sheltersService.findAll();
+  }
+
+  // Get shelter data (shelter only - using token)
+  @Get('me')
+  @HttpCode(HttpStatus.OK)
+  async getShelterData(@Request() req: any) {
+    const userRole = req.user?.role;
+    const userEmail = req.user?.email;
+
+    if (userRole !== 'shelter') {
+      throw new BadRequestException('Only shelter users can access this endpoint');
+    }
+
+    if (!userEmail) {
+      throw new BadRequestException('Email not found in token');
+    }
+
+    return this.sheltersService.getShelterData(userEmail);
+  }
+
+  // Update shelter profile (shelter only - using token)
+  @Patch('me')
+  @HttpCode(HttpStatus.OK)
+  async updateShelterProfile(@Request() req: any, @Body() updateProfileDto: UpdateShelterProfileDto) {
+    const userRole = req.user?.role;
+    const userEmail = req.user?.email;
+
+    if (userRole !== 'shelter') {
+      throw new BadRequestException('Only shelter users can update their profile');
+    }
+
+    if (!userEmail) {
+      throw new BadRequestException('Email not found in token');
+    }
+
+    return this.sheltersService.updateShelterProfile(userEmail, updateProfileDto);
   }
 
   @Get(':id')

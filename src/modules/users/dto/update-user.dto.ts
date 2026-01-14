@@ -1,5 +1,4 @@
 import { IsNumber, IsString, IsNotEmpty, IsOptional, IsEmail, Matches } from 'class-validator';
-import { Type, Transform } from 'class-transformer';
 
 export class UpdateUserDto {
   @IsNumber()
@@ -28,7 +27,10 @@ export class UpdateUserDto {
 
   @IsString()
   @IsOptional()
-  @Matches(/^[\d\s\-\+\(\)]+$/, { message: 'Phone number must contain only digits, spaces, hyphens, plus signs, and parentheses' })
+  @Matches(/^[\d\s\-\+\(\)]+$/, {
+    message:
+      'Phone number must contain only digits, spaces, hyphens, plus signs, and parentheses',
+  })
   phone?: string;
 
   // Additional optional fields that can be updated
@@ -48,19 +50,13 @@ export class UpdateUserDto {
   @IsOptional()
   address?: string;
 
-  // Gender can be number (0=male, 1=female) or string ("Male", "Female", etc.)
-  @Transform(({ value }) => {
-    if (typeof value === 'number') {
-      // Convert number to string: 0 = "Male", 1 = "Female"
-      return value === 0 ? 'Male' : value === 1 ? 'Female' : 'Other';
-    }
-    return value;
-  })
+  // Gender string used only for local DB update (mapped to sex in service)
   @IsString()
   @IsOptional()
-  gender?: string; // "Male", "Female", "Other", etc.
+  gender?: string;
 
+  // Allow changing user's shelter in update
   @IsString()
   @IsOptional()
-  shelterId?: string; // Can be updated to change user's shelter
+  shelterId?: string;
 }

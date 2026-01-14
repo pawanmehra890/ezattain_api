@@ -47,6 +47,10 @@ export class CreateClientDto {
 
   @IsString()
   @IsOptional()
+   caresId?: string;
+
+  @IsString()
+  @IsOptional()
   shelterId?: string; // Can be updated when updating a client
 }
 

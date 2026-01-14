@@ -385,7 +385,7 @@ export class UsersService {
       this.logger.log(`User successfully added to external API: ${response.data.msg || 'Success'}`);
 
       // Save to local database
-      // NOTE: email, phone, shelterId, and createdByEmployeeId are ONLY for our local database, NOT sent to external API
+      // NOTE: email, phone, caresId, shelterId, and createdByEmployeeId are ONLY for our local database, NOT sent to external API
       const userData: CreateUserDto = {
         id: addUserDto.enrollId, // Use enrollId as id
         enrollId: addUserDto.enrollId.toString(),
@@ -395,6 +395,7 @@ export class UsersService {
         punchPwd: addUserDto.punchPwd,
         email: addUserDto.email, // Email is ONLY stored in our local database, NOT sent to external API
         phone: addUserDto.phone, // Phone is ONLY stored in our local database, NOT sent to external API
+        caresId: addUserDto.caresId, // caresId is ONLY stored in our local database, NOT sent to external API
         customerId: parseInt(customerId, 10),
         shelterId: shelterId, // Only for our local database - NOT sent to external API
         createdByEmployeeId: employeeId, // Only for our local database - NOT sent to external API

@@ -18,11 +18,36 @@ import { CreateRoomWithBedDto } from './dto/create-room-with-bed.dto';
 import { AddBedToRoomDto } from './dto/add-bed-to-room.dto';
 import { UpdateBedStatusDto } from './dto/update-bed-status.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
+import { UploadExcelAdminDto } from './dto/upload-excel-admin.dto';
 import { AssignUserToBedDto } from './dto/assign-user-to-bed.dto';
 
 @Controller('rooms')
 export class RoomsController {
     constructor(private readonly roomsService: RoomsService) { }
+
+    // Admin endpoint: Upload Excel with shelterId parameter
+    // IMPORTANT: This must be defined BEFORE @Post('upload-excel') to avoid route conflicts
+    @Post('admin/upload-excel')
+    @HttpCode(HttpStatus.OK)
+    async uploadExcelAdmin(@Body() uploadExcelAdminDto: UploadExcelAdminDto, @Request() req: any) {
+        const userRole = req.user?.role;
+        
+        // Only admin users can access this endpoint
+        if (userRole !== 'admin') {
+            throw new BadRequestException('Only admin users can access this endpoint');
+        }
+
+        if (!uploadExcelAdminDto.shelterId) {
+            throw new BadRequestException('Shelter ID is required');
+        }
+
+        // Create a DTO with just the file for the service method
+        const uploadExcelDto: UploadExcelDto = {
+            file: uploadExcelAdminDto.file,
+        };
+
+        return this.roomsService.uploadExcel(uploadExcelDto, uploadExcelAdminDto.shelterId);
+    }
 
     @Post('upload-excel')
     @HttpCode(HttpStatus.OK)

@@ -263,9 +263,9 @@ export class RoomsService {
         }
 
         return {
-        bedNumber: bed.bedNumber,
+          bedNumber: bed.bedNumber,
           status: bedStatus,
-        assignedUserId: bed.assignedUserId || null,
+          assignedUserId: bed.assignedUserId || null,
           assignedClientName: bed.assignedClientName || null,
         };
       });
@@ -374,9 +374,9 @@ export class RoomsService {
         }
 
         return {
-        bedNumber: bed.bedNumber,
+          bedNumber: bed.bedNumber,
           status: bedStatus,
-        assignedUserId: bed.assignedUserId || null,
+          assignedUserId: bed.assignedUserId || null,
           assignedClientName: bed.assignedClientName || null,
         };
       });
@@ -514,10 +514,17 @@ export class RoomsService {
       throw new NotFoundException(`Bed with number ${bedNumber} not found in room ${room.roomNumber}`);
     }
 
-    // Check if bed is not out of order - if not out of order, throw error
-    if (bed.status !== 'out of order') {
+    // Check if bed is occupied - cannot delete if assigned to a user
+    if (bed.assignedUserId) {
       throw new BadRequestException({
-        message: `Cannot delete bed ${bedNumber} because it is not out of order. Please set the bed status to "out of order" first.`,
+        message: `Cannot delete bed ${bedNumber} because it is currently occupied. Please unassign the user first.`,
+      });
+    }
+
+    // Allow deletion if bed is vacant or out of order
+    if (bed.status !== 'out of order' && bed.status !== 'vacant') {
+      throw new BadRequestException({
+        message: `Cannot delete bed ${bedNumber}. Bed must be either "vacant" or "out of order" to be deleted.`,
       });
     }
 

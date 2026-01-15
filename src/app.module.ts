@@ -21,6 +21,7 @@ import { CheckInCheckOutModule } from './modules/check-in-check-out/check-in-che
 import { ClientsModule } from './modules/clients/clients.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { LogoModule } from './modules/logo/logo.module';
+import { WorkOrdersModule } from './modules/work-orders/work-orders.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
 @Module({
@@ -48,6 +49,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     ClientsModule,
     DashboardModule,
     LogoModule,
+    WorkOrdersModule,
   ],
 
 

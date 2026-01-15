@@ -2,6 +2,10 @@ import { Controller, Post, Get, Patch, Body, HttpCode, HttpStatus, Request, BadR
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { UpdateAdminPasswordDto } from './dto/update-admin-password.dto';
+import { RequestOtpDto } from './dto/request-otp.dto';
+import { VerifyOtpDto } from './dto/verify-otp.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
+import { VerifyOtpResetPasswordDto } from './dto/verify-otp-reset-password.dto';
 import { Public } from '../../common/decorators/public.decorator';
 
 @Controller('auth')
@@ -49,6 +53,30 @@ export class AuthController {
         }
 
         return this.authService.updateAdminPassword(userEmail, updatePasswordDto);
+    }
+
+    // Request OTP for password reset (public endpoint)
+    @Post('forgot-password/request-otp')
+    @Public()
+    @HttpCode(HttpStatus.OK)
+    async requestOtp(@Body() requestOtpDto: RequestOtpDto) {
+        return this.authService.requestOtp(requestOtpDto);
+    }
+
+    // Verify OTP (public endpoint)
+    @Post('forgot-password/verify-otp')
+    @Public()
+    @HttpCode(HttpStatus.OK)
+    async verifyOtp(@Body() verifyOtpDto: VerifyOtpDto) {
+        return this.authService.verifyOtp(verifyOtpDto);
+    }
+
+    // Reset password after OTP verification (public endpoint)
+    @Post('forgot-password/reset-password')
+    @Public()
+    @HttpCode(HttpStatus.OK)
+    async resetPassword(@Body() resetPasswordDto: ResetPasswordDto) {
+        return this.authService.resetPassword(resetPasswordDto);
     }
 }
 

@@ -181,28 +181,49 @@ export class EmployeesService {
   // - showDeleted: if true, show all employees including deleted (admin only); if false, exclude deleted (shelter users)
   // - search: search in both phone and email fields (partial match, case-insensitive)
   async findAll(shelterId?: string, departmentId?: string, showDeleted: boolean = false, search?: string) {
-    const query: any = {};
+    const baseConditions: any = {};
+
     // Only show deleted employees if showDeleted is true (admin)
     if (!showDeleted) {
-      query.isDeleted = { $ne: true }; // Exclude deleted employees for shelter users
+      baseConditions.isDeleted = { $ne: true }; // Exclude deleted employees for shelter users
     }
     if (shelterId) {
-      query.shelterId = shelterId;
+      baseConditions.shelterId = shelterId;
     }
     if (departmentId) {
       // department field stores the department id from Yunatt as string/number
-      query.department = departmentId;
+      baseConditions.department = departmentId;
     }
+    
+    let finalQuery: any;
     if (search) {
-      // Search in both phone and email fields (partial match, case-insensitive)
-      query.$or = [
-        { phone: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
+      const searchTrimmed = search.trim();
+      // Search in fullName, phone, and email fields (partial match, case-insensitive)
+      const searchConditions = [
+        { fullName: { $regex: searchTrimmed, $options: 'i' } },
+        { phone: { $regex: searchTrimmed, $options: 'i' } },
+        { email: { $regex: searchTrimmed, $options: 'i' } },
       ];
+
+      // Combine base conditions with search using $and
+      if (Object.keys(baseConditions).length > 0) {
+        finalQuery = {
+          $and: [
+            baseConditions,
+            { $or: searchConditions },
+          ],
+        };
+      } else {
+        // No base conditions, just use $or for search
+        finalQuery = { $or: searchConditions };
+      }
+    } else {
+      // No search, just use base conditions
+      finalQuery = baseConditions;
     }
 
     const employees = await this.employeeModel
-      .find(query)
+      .find(finalQuery)
       .select('-password')
       .populate('shelterId', 'name code')
       .sort({ createdAt: -1 }) // Latest first (descending order)

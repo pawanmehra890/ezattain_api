@@ -91,6 +91,16 @@ export class Attendance {
 
   @Prop()
   bedNumber?: string;
+
+  // Creator information for manual attendance records
+  @Prop()
+  createdByType?: string; // 'employee' or 'shelter'
+
+  @Prop()
+  createdById?: string; // Employee ID or Shelter ID
+
+  @Prop()
+  createdByName?: string; // Employee name or Shelter name
 }
 
 export const AttendanceSchema = SchemaFactory.createForClass(Attendance);

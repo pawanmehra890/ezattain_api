@@ -1,0 +1,487 @@
+import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, Types } from 'mongoose';
+import { WorkOrder, WorkOrderDocument } from './entities/work-order.entity';
+import { CreateWorkOrderDto } from './dto/create-work-order.dto';
+import { UpdateWorkOrderDto } from './dto/update-work-order.dto';
+import { SendWorkOrderEmailDto } from './dto/send-work-order-email.dto';
+import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
+import { EmailService } from '../email/email.service';
+
+@Injectable()
+export class WorkOrdersService {
+  private readonly logger = new Logger(WorkOrdersService.name);
+
+  constructor(
+    @InjectModel(WorkOrder.name) private workOrderModel: Model<WorkOrderDocument>,
+    @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
+    private readonly emailService: EmailService,
+  ) { }
+
+  /**
+   * Create a new work order (shelter only)
+   */
+  async create(createWorkOrderDto: CreateWorkOrderDto, shelterId: string) {
+    // Verify shelter exists
+    const shelter = await this.shelterModel.findById(shelterId).exec();
+    if (!shelter) {
+      throw new NotFoundException(`Shelter with ID ${shelterId} not found`);
+    }
+
+    if (!shelter.isActive || shelter.isDeleted) {
+      throw new BadRequestException('Shelter is inactive or deleted');
+    }
+
+    // Create work order
+    const workOrder = new this.workOrderModel({
+      ...createWorkOrderDto,
+      requestDate: new Date(createWorkOrderDto.requestDate),
+      shelterId: new Types.ObjectId(shelterId),
+      status: 'pending',
+    });
+
+    const savedWorkOrder = await workOrder.save();
+
+    this.logger.log(`Work order created: ${savedWorkOrder._id} by shelter ${shelterId}`);
+
+    return savedWorkOrder;
+  }
+
+  /**
+   * Get all work orders (admin sees all, shelter sees only their own)
+   */
+  async findAll(shelterId?: string, page: number = 1, limit: number = 10) {
+    const skip = (page - 1) * limit;
+    const query: any = {};
+
+    // Filter by shelter if provided
+    if (shelterId) {
+      query.shelterId = new Types.ObjectId(shelterId);
+    }
+
+    const [workOrders, total] = await Promise.all([
+      this.workOrderModel
+        .find(query)
+        .populate('shelterId', 'name code')
+        .sort({ createdAt: -1 }) // Newest first
+        .skip(skip)
+        .limit(limit)
+        .exec(),
+      this.workOrderModel.countDocuments(query).exec(),
+    ]);
+
+    return {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+      data: workOrders,
+    };
+  }
+
+  /**
+   * Get a single work order by ID
+   */
+  async findOne(id: string, shelterId?: string) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new BadRequestException('Invalid work order ID');
+    }
+
+    const query: any = { _id: new Types.ObjectId(id) };
+
+    // If shelterId provided, ensure work order belongs to that shelter
+    if (shelterId) {
+      query.shelterId = new Types.ObjectId(shelterId);
+    }
+
+    const workOrder = await this.workOrderModel
+      .findOne(query)
+      .populate('shelterId', 'name code')
+      .exec();
+
+    if (!workOrder) {
+      throw new NotFoundException(`Work order with ID ${id} not found`);
+    }
+
+    return workOrder;
+  }
+
+  /**
+   * Update a work order
+   */
+  async update(id: string, updateWorkOrderDto: UpdateWorkOrderDto, shelterId?: string) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new BadRequestException('Invalid work order ID');
+    }
+
+    const query: any = { _id: new Types.ObjectId(id) };
+
+    // If shelterId provided, ensure work order belongs to that shelter
+    if (shelterId) {
+      query.shelterId = new Types.ObjectId(shelterId);
+    }
+
+    const workOrder = await this.workOrderModel.findOne(query).exec();
+    if (!workOrder) {
+      throw new NotFoundException(`Work order with ID ${id} not found`);
+    }
+
+    // Prepare update data - only include fields that are actually provided
+    const updateData: any = {};
+
+    // Only update fields that are provided (not undefined)
+    if (updateWorkOrderDto.email !== undefined) {
+      updateData.email = updateWorkOrderDto.email;
+    }
+    if (updateWorkOrderDto.requesterName !== undefined) {
+      updateData.requesterName = updateWorkOrderDto.requesterName;
+    }
+    if (updateWorkOrderDto.title !== undefined) {
+      updateData.title = updateWorkOrderDto.title;
+    }
+    if (updateWorkOrderDto.floor !== undefined) {
+      updateData.floor = updateWorkOrderDto.floor;
+    }
+    if (updateWorkOrderDto.roomNo !== undefined) {
+      updateData.roomNo = updateWorkOrderDto.roomNo;
+    }
+    if (updateWorkOrderDto.bedNo !== undefined) {
+      updateData.bedNo = updateWorkOrderDto.bedNo;
+    }
+    if (updateWorkOrderDto.priorityLevel !== undefined) {
+      updateData.priorityLevel = updateWorkOrderDto.priorityLevel;
+    }
+    if (updateWorkOrderDto.description !== undefined) {
+      updateData.description = updateWorkOrderDto.description;
+    }
+    if (updateWorkOrderDto.workCompletedBy !== undefined) {
+      updateData.workCompletedBy = updateWorkOrderDto.workCompletedBy;
+    }
+    if (updateWorkOrderDto.completedWorkInspected !== undefined) {
+      updateData.completedWorkInspected = updateWorkOrderDto.completedWorkInspected;
+    }
+    if (updateWorkOrderDto.status !== undefined) {
+      updateData.status = updateWorkOrderDto.status;
+    }
+
+    // Convert date strings to Date objects if provided
+    if (updateWorkOrderDto.requestDate !== undefined) {
+      updateData.requestDate = new Date(updateWorkOrderDto.requestDate);
+    }
+    if (updateWorkOrderDto.completedDate !== undefined) {
+      try {
+        let dateStr = updateWorkOrderDto.completedDate.trim();
+
+        // Handle "MM-DD-YYYY" format (e.g., "01-15-2026")
+        if (/^\d{2}-\d{2}-\d{4}$/.test(dateStr)) {
+          const [month, day, year] = dateStr.split('-');
+          dateStr = `${year}-${month}-${day}`;
+        }
+
+        // If format is "YYYY-MM-DDTHH:mm" (missing seconds), add ":00"
+        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(dateStr)) {
+          dateStr = dateStr + ':00';
+        }
+        // If format is "YYYY-MM-DDTHH:mm:ss" but missing timezone, add 'Z' for UTC
+        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(dateStr)) {
+          dateStr = dateStr + 'Z';
+        }
+        const dateObj = new Date(dateStr);
+        if (isNaN(dateObj.getTime())) {
+          throw new BadRequestException(`Invalid completedDate format: ${updateWorkOrderDto.completedDate}`);
+        }
+        updateData.completedDate = dateObj;
+      } catch (error) {
+        if (error instanceof BadRequestException) {
+          throw error;
+        }
+        throw new BadRequestException(`Invalid completedDate format: ${updateWorkOrderDto.completedDate}`);
+      }
+    }
+    if (updateWorkOrderDto.completedWorkInspectedDate !== undefined) {
+      updateData.completedWorkInspectedDate = new Date(updateWorkOrderDto.completedWorkInspectedDate);
+    }
+
+    // Update work order - only update fields that were provided
+    Object.keys(updateData).forEach(key => {
+      (workOrder as any)[key] = updateData[key];
+    });
+    const updatedWorkOrder = await workOrder.save();
+
+    this.logger.log(`Work order updated: ${id}`);
+
+    return updatedWorkOrder;
+  }
+
+  /**
+   * Delete a work order
+   */
+  async remove(id: string, shelterId?: string) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new BadRequestException('Invalid work order ID');
+    }
+
+    const query: any = { _id: new Types.ObjectId(id) };
+
+    // If shelterId provided, ensure work order belongs to that shelter
+    if (shelterId) {
+      query.shelterId = new Types.ObjectId(shelterId);
+    }
+
+    const workOrder = await this.workOrderModel.findOneAndDelete(query).exec();
+
+    if (!workOrder) {
+      throw new NotFoundException(`Work order with ID ${id} not found`);
+    }
+
+    this.logger.log(`Work order deleted: ${id}`);
+
+    return {
+      message: 'Work order deleted successfully',
+      id: id,
+    };
+  }
+
+  /**
+   * Send work order details via email
+   */
+  async sendWorkOrderEmail(sendWorkOrderEmailDto: SendWorkOrderEmailDto) {
+    const { workOrderId, email } = sendWorkOrderEmailDto;
+
+    if (!Types.ObjectId.isValid(workOrderId)) {
+      throw new BadRequestException('Invalid work order ID');
+    }
+
+    // Fetch work order with populated shelter
+    const workOrder = await this.workOrderModel
+      .findById(workOrderId)
+      .populate('shelterId', 'name code address city state zipCode')
+      .exec();
+
+    if (!workOrder) {
+      throw new NotFoundException(`Work order with ID ${workOrderId} not found`);
+    }
+
+    const workOrderData = workOrder.toObject();
+    const shelter = workOrderData.shelterId as any;
+
+    // Format dates
+    const formatDate = (date: Date | undefined): string => {
+      if (!date) return 'N/A';
+      const d = new Date(date);
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      const year = d.getFullYear();
+      return `${month}-${day}-${year}`;
+    };
+
+    const formatDateTime = (date: Date | undefined): string => {
+      if (!date) return 'N/A';
+      const d = new Date(date);
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      const year = d.getFullYear();
+      const hours = String(d.getHours()).padStart(2, '0');
+      const minutes = String(d.getMinutes()).padStart(2, '0');
+      return `${month}-${day}-${year} ${hours}:${minutes}`;
+    };
+
+    // Build location string
+    const locationParts: string[] = [];
+    if (workOrderData.floor) locationParts.push(`Floor ${workOrderData.floor}`);
+    if (workOrderData.roomNo) locationParts.push(`Room ${workOrderData.roomNo}`);
+    if (workOrderData.bedNo) locationParts.push(`Bed ${workOrderData.bedNo}`);
+    const location = locationParts.length > 0 ? locationParts.join(', ') : 'N/A';
+
+    // Priority level display
+    const priorityDisplay = workOrderData.priorityLevel
+      ? workOrderData.priorityLevel.charAt(0).toUpperCase() + workOrderData.priorityLevel.slice(1)
+      : 'N/A';
+
+    // Status display
+    const statusDisplay = workOrderData.status
+      ? workOrderData.status.charAt(0).toUpperCase() + workOrderData.status.slice(1).replace('_', ' ')
+      : 'N/A';
+
+    // Send email using EmailService
+    const emailResult = await this.emailService.sendEmail({
+      to: email,
+      subject: `Work Order Details - ${workOrderData.title}`,
+      html: `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <title>Work Order Details</title>
+        </head>
+        <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; max-width: 700px; margin: 0 auto; padding: 20px; background-color: #f5f5f5;">
+          <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
+            <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Shelterly</h1>
+            <p style="color: #ffffff; margin: 10px 0 0 0; font-size: 16px;">Work Order Details</p>
+          </div>
+          <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+            <h2 style="color: #667eea; margin-top: 0; font-size: 24px; border-bottom: 2px solid #667eea; padding-bottom: 10px;">${workOrderData.title || 'N/A'}</h2>
+            
+            <div style="background-color: #f8f9fa; padding: 25px; border-radius: 8px; margin: 30px 0; border-left: 4px solid #667eea;">
+              <h3 style="color: #667eea; margin-top: 0; font-size: 18px;">Work Order Information</h3>
+              <table style="width: 100%; border-collapse: collapse;">
+                <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333; width: 180px;">Title:</td>
+                  <td style="padding: 10px 0; color: #555;">${workOrderData.title || 'N/A'}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333;">Requester Name:</td>
+                  <td style="padding: 10px 0; color: #555;">${workOrderData.requesterName || 'N/A'}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333;">Requester Email:</td>
+                  <td style="padding: 10px 0; color: #555;">${workOrderData.email || 'N/A'}</td>
+                </tr>
+                <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333;">Status:</td>
+                  <td style="padding: 10px 0; color: #555;">
+                    <span style="background-color: ${workOrderData.status === 'completed' ? '#28a745' : workOrderData.status === 'in_progress' ? '#ffc107' : workOrderData.status === 'cancelled' ? '#dc3545' : '#6c757d'}; color: white; padding: 4px 12px; border-radius: 4px; font-size: 12px; font-weight: bold;">
+                      ${statusDisplay}
+                    </span>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333;">Priority Level:</td>
+                  <td style="padding: 10px 0; color: #555;">
+                    <span style="background-color: ${workOrderData.priorityLevel === 'urgent' ? '#dc3545' : workOrderData.priorityLevel === 'high' ? '#fd7e14' : workOrderData.priorityLevel === 'medium' ? '#ffc107' : '#28a745'}; color: white; padding: 4px 12px; border-radius: 4px; font-size: 12px; font-weight: bold;">
+                      ${priorityDisplay}
+                    </span>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333;">Request Date:</td>
+                  <td style="padding: 10px 0; color: #555;">${formatDateTime(workOrderData.requestDate)}</td>
+                </tr>
+              </table>
+            </div>
+
+            <div style="background-color: #e7f3ff; padding: 25px; border-radius: 8px; margin: 30px 0; border-left: 4px solid #2196F3;">
+              <h3 style="color: #2196F3; margin-top: 0; font-size: 18px;">Location Details</h3>
+              <table style="width: 100%; border-collapse: collapse;">
+                <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333; width: 180px;">Shelter:</td>
+                  <td style="padding: 10px 0; color: #555;">${shelter?.name || 'N/A'}</td>
+                </tr>
+                ${shelter?.address ? `
+                <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333;">Address:</td>
+                  <td style="padding: 10px 0; color: #555;">${shelter.address}${shelter.city ? `, ${shelter.city}` : ''}${shelter.state ? `, ${shelter.state}` : ''}${shelter.zipCode ? ` ${shelter.zipCode}` : ''}</td>
+                </tr>
+                ` : ''}
+                <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333;">Location:</td>
+                  <td style="padding: 10px 0; color: #555;">${location}</td>
+                </tr>
+                ${workOrderData.floor ? `
+                <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333;">Floor:</td>
+                  <td style="padding: 10px 0; color: #555;">${workOrderData.floor}</td>
+                </tr>
+                ` : ''}
+                ${workOrderData.roomNo ? `
+                <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333;">Room Number:</td>
+                  <td style="padding: 10px 0; color: #555;">${workOrderData.roomNo}</td>
+                </tr>
+                ` : ''}
+                ${workOrderData.bedNo ? `
+                <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333;">Bed Number:</td>
+                  <td style="padding: 10px 0; color: #555;">${workOrderData.bedNo}</td>
+                </tr>
+                ` : ''}
+              </table>
+            </div>
+
+            ${workOrderData.description ? `
+            <div style="background-color: #fff3cd; padding: 25px; border-radius: 8px; margin: 30px 0; border-left: 4px solid #ffc107;">
+              <h3 style="color: #856404; margin-top: 0; font-size: 18px;">Description</h3>
+              <p style="color: #856404; margin: 0; white-space: pre-wrap;">${workOrderData.description}</p>
+            </div>
+            ` : ''}
+
+            ${workOrderData.workCompletedBy || workOrderData.completedDate ? `
+            <div style="background-color: #d1ecf1; padding: 25px; border-radius: 8px; margin: 30px 0; border-left: 4px solid #0c5460;">
+              <h3 style="color: #0c5460; margin-top: 0; font-size: 18px;">Completion Details</h3>
+              <table style="width: 100%; border-collapse: collapse;">
+                ${workOrderData.workCompletedBy ? `
+                <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333; width: 180px;">Completed By:</td>
+                  <td style="padding: 10px 0; color: #555;">${workOrderData.workCompletedBy}</td>
+                </tr>
+                ` : ''}
+                ${workOrderData.completedDate ? `
+                <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333;">Completed Date:</td>
+                  <td style="padding: 10px 0; color: #555;">${formatDateTime(workOrderData.completedDate)}</td>
+                </tr>
+                ` : ''}
+                <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333;">Work Inspected:</td>
+                  <td style="padding: 10px 0; color: #555;">${workOrderData.completedWorkInspected ? 'Yes' : 'No'}</td>
+                </tr>
+                ${workOrderData.completedWorkInspectedDate ? `
+                <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333;">Inspection Date:</td>
+                  <td style="padding: 10px 0; color: #555;">${formatDateTime(workOrderData.completedWorkInspectedDate)}</td>
+                </tr>
+                ` : ''}
+              </table>
+            </div>
+            ` : ''}
+
+            <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 30px 0;">
+            
+            <p style="color: #999; font-size: 12px; text-align: center; margin: 0;">
+              This is an automated message from Shelterly. Please do not reply to this email.<br>
+              For any questions or concerns, please contact your administrator.
+            </p>
+          </div>
+        </body>
+        </html>
+      `,
+      text: `
+        Work Order Details - ${workOrderData.title || 'N/A'}
+
+        Work Order Information:
+        Title: ${workOrderData.title || 'N/A'}
+        Requester Name: ${workOrderData.requesterName || 'N/A'}
+        Requester Email: ${workOrderData.email || 'N/A'}
+        Status: ${statusDisplay}
+        Priority Level: ${priorityDisplay}
+        Request Date: ${formatDateTime(workOrderData.requestDate)}
+
+        Location Details:
+        Shelter: ${shelter?.name || 'N/A'}
+        ${shelter?.address ? `Address: ${shelter.address}${shelter.city ? `, ${shelter.city}` : ''}${shelter.state ? `, ${shelter.state}` : ''}${shelter.zipCode ? ` ${shelter.zipCode}` : ''}\n` : ''}Location: ${location}
+        ${workOrderData.floor ? `Floor: ${workOrderData.floor}\n` : ''}${workOrderData.roomNo ? `Room Number: ${workOrderData.roomNo}\n` : ''}${workOrderData.bedNo ? `Bed Number: ${workOrderData.bedNo}\n` : ''}
+        ${workOrderData.description ? `Description:\n${workOrderData.description}\n\n` : ''}${workOrderData.workCompletedBy || workOrderData.completedDate ? `
+        Completion Details:
+        ${workOrderData.workCompletedBy ? `Completed By: ${workOrderData.workCompletedBy}\n` : ''}${workOrderData.completedDate ? `Completed Date: ${formatDateTime(workOrderData.completedDate)}\n` : ''}Work Inspected: ${workOrderData.completedWorkInspected ? 'Yes' : 'No'}
+        ${workOrderData.completedWorkInspectedDate ? `Inspection Date: ${formatDateTime(workOrderData.completedWorkInspectedDate)}\n` : ''}
+        ` : ''}
+        This is an automated message from Shelterly. Please do not reply to this email.
+        For any questions or concerns, please contact your administrator.
+      `,
+    });
+
+    if (!emailResult.success) {
+      throw new BadRequestException(`Failed to send email: ${emailResult.error || 'Unknown error'}`);
+    }
+
+    this.logger.log(`Work order details email sent to ${email} for work order ${workOrderId}`);
+
+    return {
+      success: true,
+      message: 'Work order details sent successfully',
+      email: email,
+      workOrderId: workOrderId,
+    };
+  }
+}

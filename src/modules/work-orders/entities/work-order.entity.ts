@@ -1,0 +1,55 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Document, Types } from 'mongoose';
+
+export type WorkOrderDocument = WorkOrder & Document;
+
+@Schema({ timestamps: true, collection: 'work_orders' })
+export class WorkOrder {
+  @Prop({ required: true })
+  email: string; // Email ID
+
+  @Prop({ required: true })
+  requesterName: string;
+
+  @Prop({ required: true })
+  title: string;
+
+  @Prop()
+  floor?: number;
+
+  @Prop()
+  roomNo?: string;
+
+  @Prop()
+  bedNo?: string;
+
+  @Prop({ required: true })
+  priorityLevel: string; // e.g., 'low', 'medium', 'high', 'urgent'
+
+  @Prop({ required: true })
+  requestDate: Date;
+
+  @Prop()
+  description?: string;
+
+  @Prop()
+  workCompletedBy?: string;
+
+  @Prop()
+  completedDate?: Date;
+
+  @Prop({ default: false })
+  completedWorkInspected: boolean;
+
+  @Prop()
+  completedWorkInspectedDate?: Date;
+
+  // Relationships
+  @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })
+  shelterId: Types.ObjectId;
+
+  @Prop({ default: 'pending' })
+  status: string; // 'pending', 'in_progress', 'completed', 'cancelled'
+}
+
+export const WorkOrderSchema = SchemaFactory.createForClass(WorkOrder);

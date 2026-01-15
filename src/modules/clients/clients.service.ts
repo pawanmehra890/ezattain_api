@@ -134,11 +134,44 @@ export class ClientsService {
   }
 
   // Get all clients (filtered to only active clients)
-  async findAll() {
-    return this.clientModel.find({
+  // Optional filters: shelterId, search
+  // If no filters provided, returns all active clients
+  async findAll(shelterId?: string, search?: string) {
+    const baseConditions: any = {
       isActive: true,
       status: 'active'
-    }).sort({ fullName: 1 }).exec();
+    };
+
+    // Filter by shelterId if provided
+    if (shelterId) {
+      baseConditions.shelterId = new Types.ObjectId(shelterId);
+    }
+
+    let finalQuery: any;
+    
+    // Search functionality - searches in fullName, email, phone, caresId
+    if (search) {
+      const searchTrimmed = search.trim();
+      const searchConditions = [
+        { fullName: { $regex: searchTrimmed, $options: 'i' } },
+        { email: { $regex: searchTrimmed, $options: 'i' } },
+        { phone: { $regex: searchTrimmed, $options: 'i' } },
+        { caresId: { $regex: searchTrimmed, $options: 'i' } },
+      ];
+
+      // Combine base conditions with search using $and
+      finalQuery = {
+        $and: [
+          baseConditions,
+          { $or: searchConditions },
+        ],
+      };
+    } else {
+      // No search, just use base conditions
+      finalQuery = baseConditions;
+    }
+
+    return this.clientModel.find(finalQuery).sort({ fullName: 1 }).exec();
   }
 
   // Get all clients for a shelter (filtered to only active clients)

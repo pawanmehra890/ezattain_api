@@ -6,6 +6,8 @@ import { CheckInCheckOut, CheckInCheckOutSchema } from './entities/check-in-chec
 import { Attendance, AttendanceSchema } from '../attendance/entities/attendance.entity';
 import { Room, RoomSchema } from '../rooms/entities/room.entity';
 import { StaffUser, StaffUserSchema } from '../users/entities/user.entity';
+import { Employee, EmployeeSchema } from '../employees/entities/employee.entity';
+import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
 
 @Module({
   imports: [
@@ -14,6 +16,8 @@ import { StaffUser, StaffUserSchema } from '../users/entities/user.entity';
       { name: Attendance.name, schema: AttendanceSchema },
       { name: Room.name, schema: RoomSchema },
       { name: StaffUser.name, schema: StaffUserSchema },
+      { name: Employee.name, schema: EmployeeSchema },
+      { name: Shelter.name, schema: ShelterSchema },
     ]),
   ],
   controllers: [CheckInCheckOutController],

@@ -7,6 +7,8 @@ import { CheckInDto } from './dto/check-in.dto';
 import { CheckOutDto } from './dto/check-out.dto';
 import { Room, RoomDocument } from '../rooms/entities/room.entity';
 import { StaffUser, StaffUserDocument } from '../users/entities/user.entity';
+import { Employee, EmployeeDocument } from '../employees/entities/employee.entity';
+import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 
 @Injectable()
 export class CheckInCheckOutService {
@@ -17,7 +19,70 @@ export class CheckInCheckOutService {
     @InjectModel(Attendance.name) private attendanceModel: Model<AttendanceDocument>,
     @InjectModel(Room.name) private roomModel: Model<RoomDocument>,
     @InjectModel(StaffUser.name) private userModel: Model<StaffUserDocument>,
+    @InjectModel(Employee.name) private employeeModel: Model<EmployeeDocument>,
+    @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
   ) { }
+
+  // Helper method to get creator information from user token
+  private async getCreatorInfo(user: any): Promise<{ createdByType: string; createdById: string; createdByName: string }> {
+    if (!user) {
+      return {
+        createdByType: 'unknown',
+        createdById: '',
+        createdByName: 'Unknown',
+      };
+    }
+
+    const userRole = user.role;
+    const userEmail = user.email;
+
+    if (userRole === 'staff' && user.employeeId) {
+      // Employee created the record
+      try {
+        const employee = await this.employeeModel.findById(user.employeeId).lean().exec();
+        if (employee) {
+          return {
+            createdByType: 'employee',
+            createdById: user.employeeId,
+            createdByName: employee.fullName || userEmail || 'Employee',
+          };
+        }
+      } catch (error) {
+        this.logger.warn(`Failed to fetch employee ${user.employeeId}: ${error.message}`);
+      }
+      return {
+        createdByType: 'employee',
+        createdById: user.employeeId,
+        createdByName: userEmail || 'Employee',
+      };
+    } else if (userRole === 'shelter' && user.shelterId) {
+      // Shelter created the record
+      try {
+        const shelter = await this.shelterModel.findById(user.shelterId).lean().exec();
+        if (shelter) {
+          return {
+            createdByType: 'shelter',
+            createdById: user.shelterId,
+            createdByName: shelter.name || userEmail || 'Shelter',
+          };
+        }
+      } catch (error) {
+        this.logger.warn(`Failed to fetch shelter ${user.shelterId}: ${error.message}`);
+      }
+      return {
+        createdByType: 'shelter',
+        createdById: user.shelterId,
+        createdByName: userEmail || 'Shelter',
+      };
+    }
+
+    // Fallback
+    return {
+      createdByType: userRole || 'unknown',
+      createdById: user.employeeId || user.shelterId || '',
+      createdByName: userEmail || 'Unknown',
+    };
+  }
 
   // Get all beds by room number - ALL BEDS (vacant, occupied, and out of order)
   async getBedsByRoomNumber(roomNumber: string) {
@@ -98,7 +163,7 @@ export class CheckInCheckOutService {
   }
 
   // Check-in: Assign user to bed and record check-in
-  async checkIn(checkInDto: CheckInDto) {
+  async checkIn(checkInDto: CheckInDto, requestUser?: any) {
     const room = await this.roomModel.findOne({ roomNumber: checkInDto.roomNumber }).exec();
     if (!room) {
       throw new NotFoundException(`Room with number ${checkInDto.roomNumber} not found`);
@@ -167,6 +232,9 @@ export class CheckInCheckOutService {
     // Generate unique ID for manual attendance (use timestamp + enrollId)
     const uniqueId = Date.now() * 1000 + checkInDto.enrollId;
 
+    // Get creator information from token
+    const creatorInfo = await this.getCreatorInfo(requestUser);
+
     // Save to attendance table with source='manual' and action='arrive' (inout=0)
     const attendanceRecord = new this.attendanceModel({
       id: uniqueId,
@@ -187,6 +255,9 @@ export class CheckInCheckOutService {
       deptName: user.departmentId ? `Department ${user.departmentId}` : undefined,
       customerId: user.customerId,
       shelterId: room.shelterId,
+      createdByType: creatorInfo.createdByType,
+      createdById: creatorInfo.createdById,
+      createdByName: creatorInfo.createdByName,
     });
     await attendanceRecord.save();
 
@@ -217,7 +288,7 @@ export class CheckInCheckOutService {
   }
 
   // Check-out: Unassign user from bed and record check-out
-  async checkOut(checkOutDto: CheckOutDto) {
+  async checkOut(checkOutDto: CheckOutDto, requestUser?: any) {
     const room = await this.roomModel.findOne({ roomNumber: checkOutDto.roomNumber }).exec();
     if (!room) {
       throw new NotFoundException(`Room with number ${checkOutDto.roomNumber} not found`);
@@ -283,6 +354,9 @@ export class CheckInCheckOutService {
     // Generate unique ID for manual attendance (use timestamp + enrollId)
     const uniqueId = Date.now() * 1000 + checkOutDto.enrollId;
 
+    // Get creator information from token
+    const creatorInfo = await this.getCreatorInfo(requestUser);
+
     // Save to attendance table with source='manual' and action='departure' (inout=1)
     const attendanceRecord = new this.attendanceModel({
       id: uniqueId,
@@ -303,6 +377,9 @@ export class CheckInCheckOutService {
       deptName: user.departmentId ? `Department ${user.departmentId}` : undefined,
       customerId: user.customerId,
       shelterId: room.shelterId,
+      createdByType: creatorInfo.createdByType,
+      createdById: creatorInfo.createdById,
+      createdByName: creatorInfo.createdByName,
     });
     await attendanceRecord.save();
 

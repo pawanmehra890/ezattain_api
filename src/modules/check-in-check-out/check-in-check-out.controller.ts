@@ -5,6 +5,7 @@ import {
   Body,
   Param,
   Query,
+  Request,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -37,9 +38,9 @@ export class CheckInCheckOutController {
   // Check-in API
   @Post('check-in')
   @HttpCode(HttpStatus.OK)
-  async checkIn(@Body() checkInDto: CheckInDto) {
+  async checkIn(@Body() checkInDto: CheckInDto, @Request() req: any) {
     try {
-      return await this.checkInCheckOutService.checkIn(checkInDto);
+      return await this.checkInCheckOutService.checkIn(checkInDto, req.user);
     } catch (error) {
       throw ApiErrorHandler.handleSyncError(error);
     }
@@ -48,9 +49,9 @@ export class CheckInCheckOutController {
   // Check-out API
   @Post('check-out')
   @HttpCode(HttpStatus.OK)
-  async checkOut(@Body() checkOutDto: CheckOutDto) {
+  async checkOut(@Body() checkOutDto: CheckOutDto, @Request() req: any) {
     try {
-      return await this.checkInCheckOutService.checkOut(checkOutDto);
+      return await this.checkInCheckOutService.checkOut(checkOutDto, req.user);
     } catch (error) {
       throw ApiErrorHandler.handleSyncError(error);
     }

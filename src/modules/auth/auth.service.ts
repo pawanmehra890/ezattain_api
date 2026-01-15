@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, BadRequestException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, BadRequestException, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -6,19 +6,40 @@ import * as bcrypt from 'bcrypt';
 import { AuthUser, AuthUserDocument } from './entities/auth-user.entity';
 import { LoginDto } from './dto/login.dto';
 import { UpdateAdminPasswordDto } from './dto/update-admin-password.dto';
+import { RequestOtpDto } from './dto/request-otp.dto';
+import { VerifyOtpResetPasswordDto } from './dto/verify-otp-reset-password.dto';
+import { VerifyOtpDto } from './dto/verify-otp.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 import { Employee, EmployeeDocument } from '../employees/entities/employee.entity';
+import { EmailService } from '../email/email.service';
+
+interface OtpData {
+    otp: string;
+    email: string;
+    role: string;
+    expiresAt: number;
+    verified: boolean; // Track if OTP has been verified
+}
 
 @Injectable()
 export class AuthService {
+    private readonly logger = new Logger(AuthService.name);
+    // Store OTPs in memory: key = email_role, value = { otp, email, role, expiresAt }
+    private otpStore: Map<string, OtpData> = new Map();
+    private readonly OTP_EXPIRY_TIME = 10 * 60 * 1000; // 10 minutes in milliseconds
+
     constructor(
         @InjectModel(AuthUser.name) private userModel: Model<AuthUserDocument>,
         @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
         @InjectModel(Employee.name) private employeeModel: Model<EmployeeDocument>,
         private jwtService: JwtService,
+        private emailService: EmailService,
     ) {
         // Initialize admin user on service creation
         this.initializeAdmin();
+        // Clean up expired OTPs every 5 minutes
+        setInterval(() => this.cleanupExpiredOtps(), 5 * 60 * 1000);
     }
 
     async initializeAdmin() {
@@ -208,6 +229,393 @@ export class AuthService {
             message: 'Password updated successfully',
             email: user.email,
         };
+    }
+
+    /**
+     * Generate a 6-digit OTP
+     */
+    private generateOtp(): string {
+        return Math.floor(100000 + Math.random() * 900000).toString();
+    }
+
+    /**
+     * Clean up expired OTPs from memory
+     */
+    private cleanupExpiredOtps() {
+        const now = Date.now();
+        for (const [key, data] of this.otpStore.entries()) {
+            if (data.expiresAt < now) {
+                this.otpStore.delete(key);
+            }
+        }
+    }
+
+    /**
+     * Detect role from auth table by email
+     * Maps 'staff' from auth table to 'employee' for DTO
+     */
+    private async detectRoleFromAuth(email: string): Promise<'admin' | 'shelter' | 'employee'> {
+        const authUser = await this.userModel.findOne({ email, isActive: true }).exec();
+        
+        if (!authUser) {
+            throw new BadRequestException('No active account found with this email address');
+        }
+
+        // Map 'staff' from auth table to 'employee' for DTO
+        if (authUser.role === 'staff') {
+            return 'employee';
+        }
+
+        // For 'admin' and 'shelter', return as is
+        if (authUser.role === 'admin' || authUser.role === 'shelter') {
+            return authUser.role as 'admin' | 'shelter';
+        }
+
+        throw new BadRequestException(`Unsupported role: ${authUser.role}`);
+    }
+
+    /**
+     * Request OTP for password reset
+     */
+    async requestOtp(requestOtpDto: RequestOtpDto) {
+        let { email, role } = requestOtpDto;
+
+        // If role is not provided, detect it from auth table
+        if (!role) {
+            role = await this.detectRoleFromAuth(email);
+        }
+
+        // Verify user exists based on role
+        let user: any = null;
+        let userName = 'User';
+
+        if (role === 'admin') {
+            user = await this.userModel.findOne({ email, role: 'admin' }).exec();
+            if (user) {
+                userName = 'Admin';
+            }
+        } else if (role === 'shelter') {
+            user = await this.shelterModel.findOne({ email, isDeleted: { $ne: true } }).exec();
+            if (user) {
+                userName = user.name || 'Shelter';
+                // Also check auth user
+                const authUser = await this.userModel.findOne({ email, role: 'shelter' }).exec();
+                if (!authUser || !authUser.isActive) {
+                    throw new BadRequestException('Shelter account is inactive or not found');
+                }
+            }
+        } else if (role === 'employee') {
+            user = await this.employeeModel.findOne({ 
+                email, 
+                isDeleted: { $ne: true } 
+            }).exec();
+            if (user) {
+                userName = user.fullName || 'Employee';
+                // Check if employee is active
+                if (!user.isActive) {
+                    throw new BadRequestException('Employee account is inactive');
+                }
+                // Also check auth user
+                const authUser = await this.userModel.findOne({ email, role: 'staff' }).exec();
+                if (!authUser || !authUser.isActive) {
+                    throw new BadRequestException('Employee account is inactive or not found');
+                }
+            }
+        }
+
+        if (!user) {
+            throw new BadRequestException(`No ${role} account found with this email address`);
+        }
+
+        // Generate OTP
+        const otp = this.generateOtp();
+        const expiresAt = Date.now() + this.OTP_EXPIRY_TIME;
+        const otpKey = `${email}_${role}`;
+
+        // Store OTP
+        this.otpStore.set(otpKey, {
+            otp,
+            email,
+            role,
+            expiresAt,
+            verified: false,
+        });
+
+        // Send OTP via email
+        const emailResult = await this.emailService.sendEmail({
+            to: email,
+            subject: 'Password Reset OTP - Shelterly',
+            html: `
+                <!DOCTYPE html>
+                <html>
+                <head>
+                    <meta charset="utf-8">
+                    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                    <title>Password Reset OTP</title>
+                </head>
+                <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f5f5f5;">
+                    <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
+                        <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Shelterly</h1>
+                    </div>
+                    <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+                        <h2 style="color: #667eea; margin-top: 0; font-size: 24px;">Password Reset OTP</h2>
+                        <p style="font-size: 16px; color: #555;">Hello <strong>${userName}</strong>,</p>
+                        <p style="font-size: 16px; color: #555;">
+                            You have requested to reset your password. Please use the following OTP to complete the process:
+                        </p>
+                        
+                        <div style="background-color: #f8f9fa; padding: 25px; border-radius: 8px; margin: 30px 0; border-left: 4px solid #667eea; text-align: center;">
+                            <div style="font-size: 32px; font-weight: bold; color: #667eea; letter-spacing: 8px; font-family: monospace;">
+                                ${otp}
+                            </div>
+                        </div>
+
+                        <div style="background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 8px; padding: 15px; margin: 20px 0;">
+                            <p style="margin: 0; color: #856404; font-size: 14px;">
+                                <strong>⚠️ Security Notice:</strong> This OTP will expire in 10 minutes. Do not share this OTP with anyone.
+                            </p>
+                        </div>
+
+                        <p style="font-size: 16px; color: #555; margin-top: 30px;">
+                            If you did not request a password reset, please ignore this email or contact support if you have concerns.
+                        </p>
+
+                        <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 30px 0;">
+                        
+                        <p style="color: #999; font-size: 12px; text-align: center; margin: 0;">
+                            This is an automated message from Shelterly. Please do not reply to this email.
+                        </p>
+                    </div>
+                </body>
+                </html>
+            `,
+            text: `
+                Password Reset OTP - Shelterly
+
+                Hello ${userName},
+
+                You have requested to reset your password. Please use the following OTP to complete the process:
+
+                OTP: ${otp}
+
+                ⚠️ Security Notice: This OTP will expire in 10 minutes. Do not share this OTP with anyone.
+
+                If you did not request a password reset, please ignore this email or contact support if you have concerns.
+
+                This is an automated message from Shelterly. Please do not reply to this email.
+            `,
+        });
+
+        this.logger.log(`OTP generated and sent to ${email} for ${role} password reset`);
+
+        return {
+            message: 'OTP has been sent to your email address',
+            email: email,
+            expiresIn: '10 minutes',
+            emailSent: emailResult.success,
+        };
+    }
+
+    /**
+     * Verify OTP (separate from password reset)
+     */
+    async verifyOtp(verifyOtpDto: VerifyOtpDto) {
+        let { email, otp, role } = verifyOtpDto;
+
+        let storedOtpData: OtpData | undefined;
+        let otpKey: string;
+
+        // If role is not provided, try to find OTP by checking all possible roles
+        if (!role) {
+            // First, try to detect role from auth table
+            role = await this.detectRoleFromAuth(email);
+            otpKey = `${email}_${role}`;
+            storedOtpData = this.otpStore.get(otpKey);
+
+            // If not found with detected role, try all possible roles
+            if (!storedOtpData) {
+                const possibleRoles: ('admin' | 'shelter' | 'employee')[] = ['admin', 'shelter', 'employee'];
+                for (const possibleRole of possibleRoles) {
+                    const possibleKey = `${email}_${possibleRole}`;
+                    const possibleOtpData = this.otpStore.get(possibleKey);
+                    if (possibleOtpData && possibleOtpData.otp === otp) {
+                        storedOtpData = possibleOtpData;
+                        role = possibleRole;
+                        otpKey = possibleKey;
+                        break;
+                    }
+                }
+            }
+        } else {
+            otpKey = `${email}_${role}`;
+            storedOtpData = this.otpStore.get(otpKey);
+        }
+
+        // Check if OTP exists
+        if (!storedOtpData) {
+            throw new BadRequestException('OTP not found or has expired. Please request a new OTP.');
+        }
+
+        // Check if OTP has expired
+        if (Date.now() > storedOtpData.expiresAt) {
+            this.otpStore.delete(otpKey);
+            throw new BadRequestException('OTP has expired. Please request a new OTP.');
+        }
+
+        // Verify OTP
+        if (storedOtpData.otp !== otp) {
+            throw new BadRequestException('Invalid OTP. Please check and try again.');
+        }
+
+        // Verify email and role match
+        if (storedOtpData.email !== email || storedOtpData.role !== role) {
+            throw new BadRequestException('Email or role mismatch.');
+        }
+
+        // Mark OTP as verified
+        storedOtpData.verified = true;
+        this.otpStore.set(otpKey, storedOtpData);
+
+        this.logger.log(`OTP verified successfully for ${email} (${role})`);
+
+        return {
+            message: 'OTP verified successfully',
+            email: email,
+            role: role,
+        };
+    }
+
+    /**
+     * Reset password after OTP verification
+     */
+    async resetPassword(resetPasswordDto: ResetPasswordDto) {
+        let { email, password, role } = resetPasswordDto;
+
+        let storedOtpData: OtpData | undefined;
+        let otpKey: string;
+
+        // If role is not provided, try to find verified OTP by checking all possible roles
+        if (!role) {
+            // First, try to detect role from auth table
+            role = await this.detectRoleFromAuth(email);
+            otpKey = `${email}_${role}`;
+            storedOtpData = this.otpStore.get(otpKey);
+
+            // If not found with detected role, try all possible roles to find verified OTP
+            if (!storedOtpData || !storedOtpData.verified) {
+                const possibleRoles: ('admin' | 'shelter' | 'employee')[] = ['admin', 'shelter', 'employee'];
+                for (const possibleRole of possibleRoles) {
+                    const possibleKey = `${email}_${possibleRole}`;
+                    const possibleOtpData = this.otpStore.get(possibleKey);
+                    if (possibleOtpData && possibleOtpData.verified && possibleOtpData.email === email) {
+                        storedOtpData = possibleOtpData;
+                        role = possibleRole;
+                        otpKey = possibleKey;
+                        break;
+                    }
+                }
+            }
+        } else {
+            otpKey = `${email}_${role}`;
+            storedOtpData = this.otpStore.get(otpKey);
+        }
+
+        // Check if OTP exists
+        if (!storedOtpData) {
+            throw new BadRequestException('OTP not found or has expired. Please request and verify OTP first.');
+        }
+
+        // Check if OTP has expired
+        if (Date.now() > storedOtpData.expiresAt) {
+            this.otpStore.delete(otpKey);
+            throw new BadRequestException('OTP has expired. Please request a new OTP.');
+        }
+
+        // Check if OTP has been verified
+        if (!storedOtpData.verified) {
+            throw new BadRequestException('OTP must be verified first before resetting password. Please verify OTP first.');
+        }
+
+        // Verify email and role match
+        if (storedOtpData.email !== email || storedOtpData.role !== role) {
+            throw new BadRequestException('Email or role mismatch.');
+        }
+
+        // Hash the new password
+        const hashedPassword = await bcrypt.hash(password, 10);
+
+        // Update password based on role
+        if (role === 'admin') {
+            const user = await this.userModel.findOne({ email, role: 'admin' }).exec();
+            if (!user) {
+                throw new BadRequestException('Admin user not found');
+            }
+            if (!user.isActive) {
+                throw new BadRequestException('Admin account is inactive');
+            }
+            user.password = hashedPassword;
+            await user.save();
+        } else if (role === 'shelter') {
+            const shelter = await this.shelterModel.findOne({ email, isDeleted: { $ne: true } }).exec();
+            if (!shelter) {
+                throw new BadRequestException('Shelter not found');
+            }
+            if (!shelter.isActive) {
+                throw new BadRequestException('Shelter account is inactive');
+            }
+            shelter.password = hashedPassword;
+            await shelter.save();
+
+            // Also update auth user password if exists
+            const authUser = await this.userModel.findOne({ email, role: 'shelter' }).exec();
+            if (authUser) {
+                authUser.password = hashedPassword;
+                await authUser.save();
+            }
+        } else if (role === 'employee') {
+            const employee = await this.employeeModel.findOne({ 
+                email, 
+                isDeleted: { $ne: true } 
+            }).exec();
+            if (!employee) {
+                throw new BadRequestException('Employee not found');
+            }
+            if (!employee.isActive) {
+                throw new BadRequestException('Employee account is inactive');
+            }
+            employee.password = hashedPassword;
+            await employee.save();
+
+            // Also update auth user password if exists
+            const authUser = await this.userModel.findOne({ email, role: 'staff' }).exec();
+            if (authUser) {
+                authUser.password = hashedPassword;
+                await authUser.save();
+            }
+        }
+
+        // Remove OTP from store after successful password reset
+        this.otpStore.delete(otpKey);
+
+        this.logger.log(`Password reset successful for ${email} (${role})`);
+
+        return {
+            message: 'Password has been reset successfully',
+            email: email,
+        };
+    }
+
+    /**
+     * Verify OTP and reset password (legacy method - kept for backward compatibility)
+     */
+    async verifyOtpAndResetPassword(verifyOtpDto: VerifyOtpResetPasswordDto) {
+        let { email, otp, password, role } = verifyOtpDto;
+
+        // First verify OTP
+        await this.verifyOtp({ email, otp, role });
+
+        // Then reset password (no OTP needed, it's already verified)
+        return await this.resetPassword({ email, password, role });
     }
 }
 

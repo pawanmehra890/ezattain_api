@@ -6,6 +6,7 @@ import {
   Delete,
   Body,
   Param,
+  Query,
   Request,
   HttpCode,
   HttpStatus,
@@ -51,31 +52,18 @@ export class ClientsController {
   // Shelter can see all clients from their employees, Employee can see only their own
   @Get()
   @HttpCode(HttpStatus.OK)
-  async findAll(@Request() req: any) {
-    // FILTERS COMMENTED OUT - Returns all clients without filtering
-    // const userRole = req.user?.role;
-    // const shelterId = req.user?.shelterId;
-    // const employeeId = req.user?.employeeId; // Use employeeId, not userId
+  async findAll(
+    @Request() req: any,
+    @Query('shelterId') shelterIdParam?: string,
+    @Query('search') search?: string,
+  ) {
+    // If no query parameters provided, return all clients (for reset functionality)
+    if (!shelterIdParam && !search) {
+      return this.clientsService.findAll();
+    }
 
-    // if (!shelterId) {
-    //   throw new BadRequestException('Shelter ID not found in token');
-    // }
-
-    // if (userRole === 'staff') {
-    //   // Employee: see only their own clients
-    //   if (!employeeId) {
-    //     throw new BadRequestException('Employee ID not found in token');
-    //   }
-    //   return this.clientsService.findByEmployee(employeeId, shelterId);
-    // } else if (userRole === 'shelter') {
-    //   // Shelter: see all clients from their employees
-    //   return this.clientsService.findAllByShelter(shelterId);
-    // } else {
-    //   throw new ForbiddenException('Only shelter and staff users can view clients');
-    // }
-
-    // Return all clients without any filtering
-    return this.clientsService.findAll();
+    // If query parameters are provided, apply filters
+    return this.clientsService.findAll(shelterIdParam, search);
   }
 
   @Get(':id')

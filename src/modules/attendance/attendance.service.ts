@@ -736,6 +736,26 @@ export class AttendanceService {
           recordObj.shelterName = null;
         }
 
+        // Add creator information for manual records
+        if (record.source === 'manual') {
+          recordObj.createdByType = record.createdByType || null;
+          recordObj.createdById = record.createdById || null;
+          recordObj.createdByName = record.createdByName || null;
+          // Add a readable "created by" label
+          if (record.createdByType === 'employee') {
+            recordObj.createdBy = `Employee: ${record.createdByName || 'Unknown'}`;
+          } else if (record.createdByType === 'shelter') {
+            recordObj.createdBy = `Shelter: ${record.createdByName || 'Unknown'}`;
+          } else {
+            recordObj.createdBy = record.createdByName || 'Unknown';
+          }
+        } else {
+          recordObj.createdByType = null;
+          recordObj.createdById = null;
+          recordObj.createdByName = null;
+          recordObj.createdBy = null;
+        }
+
         return recordObj;
       })
       .filter(record => {

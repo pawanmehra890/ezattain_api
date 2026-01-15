@@ -82,8 +82,8 @@ export class UsersService {
     };
   }
 
-  // Get all users (admin only) - optionally filtered by shelterId, clientId, mobile, roomNumber
-  async findAll(shelterId?: string, clientId?: string, mobile?: string, roomNumber?: string) {
+  // Get all users (admin only) - optionally filtered by shelterId, clientId, mobile, roomNumber, search
+  async findAll(shelterId?: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string) {
     const query: any = {};
     if (shelterId) {
       query.shelterId = shelterId;
@@ -132,6 +132,77 @@ export class UsersService {
       }
     }
 
+    // Search parameter - searches across Client ID, Client Name, Mobile Number, Email, Room Number
+    if (search) {
+      const searchTrimmed = search.trim();
+      const searchConditions: any[] = [];
+
+      // Search by Client Name (name field)
+      searchConditions.push({ name: { $regex: searchTrimmed, $options: 'i' } });
+
+      // Search by Mobile Number (phone, mobile fields)
+      searchConditions.push({ phone: { $regex: searchTrimmed, $options: 'i' } });
+      searchConditions.push({ mobile: { $regex: searchTrimmed, $options: 'i' } });
+
+      // Search by Email
+      searchConditions.push({ email: { $regex: searchTrimmed, $options: 'i' } });
+
+      // Search by Client ID (enrollId or id) - try to parse as number first
+      const searchAsNumber = parseInt(searchTrimmed, 10);
+      if (!isNaN(searchAsNumber)) {
+        searchConditions.push({ enrollId: searchAsNumber });
+        searchConditions.push({ id: searchAsNumber });
+      } else {
+        // Also try as string match
+        searchConditions.push({ enrollId: { $regex: searchTrimmed, $options: 'i' } });
+        searchConditions.push({ id: { $regex: searchTrimmed, $options: 'i' } });
+      }
+
+      // Search by Room Number - find rooms matching the search term and get enrollIds from beds
+      const roomQuery: any = { roomNumber: { $regex: searchTrimmed, $options: 'i' } };
+      if (shelterId) {
+        roomQuery.shelterId = shelterId;
+      }
+      const matchingRooms = await this.roomModel.find(roomQuery).lean().exec();
+
+      const enrollIdsFromRooms: (number | string)[] = [];
+      matchingRooms.forEach(room => {
+        room.beds?.forEach((bed: any) => {
+          if (bed.assignedUserId) {
+            const enrollId = typeof bed.assignedUserId === 'string'
+              ? parseInt(bed.assignedUserId, 10)
+              : bed.assignedUserId;
+            if (!isNaN(enrollId as number)) {
+              enrollIdsFromRooms.push(enrollId as number);
+              enrollIdsFromRooms.push(bed.assignedUserId);
+            }
+          }
+        });
+      });
+
+      // Add enrollIds from rooms to search conditions
+      if (enrollIdsFromRooms.length > 0) {
+        const uniqueEnrollIds = [...new Set(enrollIdsFromRooms)];
+        searchConditions.push({ enrollId: { $in: uniqueEnrollIds } });
+        searchConditions.push({ id: { $in: uniqueEnrollIds } });
+      }
+
+      if (query.$or || query.$and) {
+        // Combine with existing conditions
+        if (query.$and) {
+          query.$and.push({ $or: searchConditions });
+        } else {
+          query.$and = [
+            { $or: query.$or },
+            { $or: searchConditions },
+          ];
+          delete query.$or;
+        }
+      } else {
+        query.$or = searchConditions;
+      }
+    }
+
     // Sort by createdAt descending (newest first)
     let users = await this.userModel.find(query).sort({ createdAt: -1 }).lean().exec();
 
@@ -152,7 +223,7 @@ export class UsersService {
   }
 
   // Get users by shelter - with filtering
-  async findByShelter(shelterId: string, clientId?: string, mobile?: string, roomNumber?: string) {
+  async findByShelter(shelterId: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string) {
     const query: any = { shelterId };
 
     // Filter by clientId - find client and get enrollId
@@ -199,6 +270,74 @@ export class UsersService {
       }
     }
 
+    // Search parameter - searches across Client ID, Client Name, Mobile Number, Email, Room Number
+    if (search) {
+      const searchTrimmed = search.trim();
+      const searchConditions: any[] = [];
+
+      // Search by Client Name (name field)
+      searchConditions.push({ name: { $regex: searchTrimmed, $options: 'i' } });
+
+      // Search by Mobile Number (phone, mobile fields)
+      searchConditions.push({ phone: { $regex: searchTrimmed, $options: 'i' } });
+      searchConditions.push({ mobile: { $regex: searchTrimmed, $options: 'i' } });
+
+      // Search by Email
+      searchConditions.push({ email: { $regex: searchTrimmed, $options: 'i' } });
+
+      // Search by Client ID (enrollId or id) - try to parse as number first
+      const searchAsNumber = parseInt(searchTrimmed, 10);
+      if (!isNaN(searchAsNumber)) {
+        searchConditions.push({ enrollId: searchAsNumber });
+        searchConditions.push({ id: searchAsNumber });
+      } else {
+        // Also try as string match
+        searchConditions.push({ enrollId: { $regex: searchTrimmed, $options: 'i' } });
+        searchConditions.push({ id: { $regex: searchTrimmed, $options: 'i' } });
+      }
+
+      // Search by Room Number - find rooms matching the search term and get enrollIds from beds
+      const roomQuery: any = { roomNumber: { $regex: searchTrimmed, $options: 'i' }, shelterId };
+      const matchingRooms = await this.roomModel.find(roomQuery).lean().exec();
+
+      const enrollIdsFromRooms: (number | string)[] = [];
+      matchingRooms.forEach(room => {
+        room.beds?.forEach((bed: any) => {
+          if (bed.assignedUserId) {
+            const enrollId = typeof bed.assignedUserId === 'string'
+              ? parseInt(bed.assignedUserId, 10)
+              : bed.assignedUserId;
+            if (!isNaN(enrollId as number)) {
+              enrollIdsFromRooms.push(enrollId as number);
+              enrollIdsFromRooms.push(bed.assignedUserId);
+            }
+          }
+        });
+      });
+
+      // Add enrollIds from rooms to search conditions
+      if (enrollIdsFromRooms.length > 0) {
+        const uniqueEnrollIds = [...new Set(enrollIdsFromRooms)];
+        searchConditions.push({ enrollId: { $in: uniqueEnrollIds } });
+        searchConditions.push({ id: { $in: uniqueEnrollIds } });
+      }
+
+      if (query.$or || query.$and) {
+        // Combine with existing conditions
+        if (query.$and) {
+          query.$and.push({ $or: searchConditions });
+        } else {
+          query.$and = [
+            { $or: query.$or },
+            { $or: searchConditions },
+          ];
+          delete query.$or;
+        }
+      } else {
+        query.$or = searchConditions;
+      }
+    }
+
     // Sort by createdAt descending (newest first)
     let users = await this.userModel.find(query).sort({ createdAt: -1 }).lean().exec();
 
@@ -219,7 +358,7 @@ export class UsersService {
   }
 
   // Get users created by an employee - with filtering
-  async findByEmployee(employeeId: string, shelterId: string, clientId?: string, mobile?: string, roomNumber?: string) {
+  async findByEmployee(employeeId: string, shelterId: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string) {
     const query: any = {
       createdByEmployeeId: employeeId,
       shelterId: shelterId
@@ -266,6 +405,74 @@ export class UsersService {
         delete query.$or;
       } else {
         query.$or = mobileConditions;
+      }
+    }
+
+    // Search parameter - searches across Client ID, Client Name, Mobile Number, Email, Room Number
+    if (search) {
+      const searchTrimmed = search.trim();
+      const searchConditions: any[] = [];
+
+      // Search by Client Name (name field)
+      searchConditions.push({ name: { $regex: searchTrimmed, $options: 'i' } });
+
+      // Search by Mobile Number (phone, mobile fields)
+      searchConditions.push({ phone: { $regex: searchTrimmed, $options: 'i' } });
+      searchConditions.push({ mobile: { $regex: searchTrimmed, $options: 'i' } });
+
+      // Search by Email
+      searchConditions.push({ email: { $regex: searchTrimmed, $options: 'i' } });
+
+      // Search by Client ID (enrollId or id) - try to parse as number first
+      const searchAsNumber = parseInt(searchTrimmed, 10);
+      if (!isNaN(searchAsNumber)) {
+        searchConditions.push({ enrollId: searchAsNumber });
+        searchConditions.push({ id: searchAsNumber });
+      } else {
+        // Also try as string match
+        searchConditions.push({ enrollId: { $regex: searchTrimmed, $options: 'i' } });
+        searchConditions.push({ id: { $regex: searchTrimmed, $options: 'i' } });
+      }
+
+      // Search by Room Number - find rooms matching the search term and get enrollIds from beds
+      const roomQuery: any = { roomNumber: { $regex: searchTrimmed, $options: 'i' }, shelterId };
+      const matchingRooms = await this.roomModel.find(roomQuery).lean().exec();
+
+      const enrollIdsFromRooms: (number | string)[] = [];
+      matchingRooms.forEach(room => {
+        room.beds?.forEach((bed: any) => {
+          if (bed.assignedUserId) {
+            const enrollId = typeof bed.assignedUserId === 'string'
+              ? parseInt(bed.assignedUserId, 10)
+              : bed.assignedUserId;
+            if (!isNaN(enrollId as number)) {
+              enrollIdsFromRooms.push(enrollId as number);
+              enrollIdsFromRooms.push(bed.assignedUserId);
+            }
+          }
+        });
+      });
+
+      // Add enrollIds from rooms to search conditions
+      if (enrollIdsFromRooms.length > 0) {
+        const uniqueEnrollIds = [...new Set(enrollIdsFromRooms)];
+        searchConditions.push({ enrollId: { $in: uniqueEnrollIds } });
+        searchConditions.push({ id: { $in: uniqueEnrollIds } });
+      }
+
+      if (query.$or || query.$and) {
+        // Combine with existing conditions
+        if (query.$and) {
+          query.$and.push({ $or: searchConditions });
+        } else {
+          query.$and = [
+            { $or: query.$or },
+            { $or: searchConditions },
+          ];
+          delete query.$or;
+        }
+      } else {
+        query.$or = searchConditions;
       }
     }
 

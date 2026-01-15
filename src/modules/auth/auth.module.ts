@@ -9,10 +9,12 @@ import { JwtStrategy } from './strategies/jwt.strategy';
 import { AuthUser, AuthUserSchema } from './entities/auth-user.entity';
 import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
 import { Employee, EmployeeSchema } from '../employees/entities/employee.entity';
+import { EmailModule } from '../email/email.module';
 
 @Module({
     imports: [
         PassportModule,
+        EmailModule,
         JwtModule.registerAsync({
             imports: [ConfigModule],
             useFactory: async (configService: ConfigService) => ({

@@ -153,9 +153,9 @@ export class UsersService {
         searchConditions.push({ enrollId: searchAsNumber });
         searchConditions.push({ id: searchAsNumber });
       } else {
-        // Also try as string match
+        // For non-numeric search, only use regex on enrollId (if it's stored as string)
+        // Don't use regex on id field as it's a number and will cause cast errors
         searchConditions.push({ enrollId: { $regex: searchTrimmed, $options: 'i' } });
-        searchConditions.push({ id: { $regex: searchTrimmed, $options: 'i' } });
       }
 
       // Search by Room Number - find rooms matching the search term and get enrollIds from beds
@@ -291,9 +291,9 @@ export class UsersService {
         searchConditions.push({ enrollId: searchAsNumber });
         searchConditions.push({ id: searchAsNumber });
       } else {
-        // Also try as string match
+        // For non-numeric search, only use regex on enrollId (if it's stored as string)
+        // Don't use regex on id field as it's a number and will cause cast errors
         searchConditions.push({ enrollId: { $regex: searchTrimmed, $options: 'i' } });
-        searchConditions.push({ id: { $regex: searchTrimmed, $options: 'i' } });
       }
 
       // Search by Room Number - find rooms matching the search term and get enrollIds from beds
@@ -429,9 +429,9 @@ export class UsersService {
         searchConditions.push({ enrollId: searchAsNumber });
         searchConditions.push({ id: searchAsNumber });
       } else {
-        // Also try as string match
+        // For non-numeric search, only use regex on enrollId (if it's stored as string)
+        // Don't use regex on id field as it's a number and will cause cast errors
         searchConditions.push({ enrollId: { $regex: searchTrimmed, $options: 'i' } });
-        searchConditions.push({ id: { $regex: searchTrimmed, $options: 'i' } });
       }
 
       // Search by Room Number - find rooms matching the search term and get enrollIds from beds

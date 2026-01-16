@@ -19,8 +19,8 @@ export class EmailService {
   private initializeTransporter() {
     try {
       // Email configuration from environment variables
-      const emailUser = this.configService.get<string>('EMAIL_USER') || 'pawanupsell@gmail.com';
-      const rawPassword = this.configService.get<string>('EMAIL_PASSWORD') || 'geyn syan vats wchl';
+      const emailUser = this.configService.get<string>('EMAIL_USER') || 'shelterly123@gmail.com';
+      const rawPassword = this.configService.get<string>('EMAIL_PASSWORD') || 'mbhn bqxu cvfc jhog';
       const emailPassword = rawPassword.replace(/\s+/g, ''); // Remove all spaces
       const emailHost = this.configService.get<string>('EMAIL_HOST') ||
         (emailUser && emailUser.includes('@gmail.com') ? 'smtp.gmail.com' : null);

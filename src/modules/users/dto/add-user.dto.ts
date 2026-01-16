@@ -1,4 +1,4 @@
-import { IsNumber, IsString, IsNotEmpty, IsOptional, IsEmail, Matches } from 'class-validator';
+import { IsNumber, IsString, IsNotEmpty, IsOptional, Matches } from 'class-validator';
 
 export class AddUserDto {
   @IsNumber()
@@ -20,10 +20,6 @@ export class AddUserDto {
   @IsString()
   @IsNotEmpty()
   punchPwd: string;
-
-  @IsEmail()
-  @IsOptional()
-  email?: string;
 
   @IsString()
   @IsOptional()

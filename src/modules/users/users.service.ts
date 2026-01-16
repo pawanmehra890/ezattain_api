@@ -529,19 +529,6 @@ export class UsersService {
     // Check if user already exists (by id/enrollId) - check BEFORE calling external API
     const existing = await this.userModel.findOne({ id: addUserDto.enrollId });
 
-    // Check for duplicate email within the same shelter (if email is provided)
-    // Validate BEFORE calling external API to fail fast
-    if (addUserDto.email) {
-      const existingUserByEmail = await this.userModel.findOne({
-        email: addUserDto.email,
-        shelterId: shelterId,
-      }).exec();
-      // If found a user with same email, and it's not the current user being updated, throw error
-      if (existingUserByEmail && (!existing || existingUserByEmail._id.toString() !== existing._id.toString())) {
-        throw new ConflictException(`User with email ${addUserDto.email} already exists in this shelter`);
-      }
-    }
-
     // Check for duplicate phone within the same shelter (if phone is provided)
     // Validate BEFORE calling external API to fail fast
     if (addUserDto.phone) {
@@ -556,7 +543,7 @@ export class UsersService {
     }
 
     // Prepare request body for external API
-    // NOTE: Do NOT include email, phone, shelterId, or createdByEmployeeId - these are ONLY for our local database
+    // NOTE: Do NOT include phone, shelterId, or createdByEmployeeId - these are ONLY for our local database
     // The external API only accepts: enrollId, staffNumber, name, departmentId, punchPwd
     const requestBody = {
       apiToken,
@@ -566,7 +553,7 @@ export class UsersService {
       name: addUserDto.name,
       departmentId: addUserDto.departmentId,
       punchPwd: addUserDto.punchPwd,
-      // email and phone are NOT sent to external API - only stored in our local database
+      // phone is NOT sent to external API - only stored in our local database
     };
 
     this.logger.log(`Adding user to external API: ${addUserDto.name} (${addUserDto.staffNumber})`);
@@ -592,7 +579,7 @@ export class UsersService {
       this.logger.log(`User successfully added to external API: ${response.data.msg || 'Success'}`);
 
       // Save to local database
-      // NOTE: email, phone, caresId, shelterId, and createdByEmployeeId are ONLY for our local database, NOT sent to external API
+      // NOTE: phone, caresId, shelterId, and createdByEmployeeId are ONLY for our local database, NOT sent to external API
       const userData: CreateUserDto = {
         id: addUserDto.enrollId, // Use enrollId as id
         enrollId: addUserDto.enrollId.toString(),
@@ -600,7 +587,6 @@ export class UsersService {
         name: addUserDto.name,
         departmentId: addUserDto.departmentId,
         punchPwd: addUserDto.punchPwd,
-        email: addUserDto.email, // Email is ONLY stored in our local database, NOT sent to external API
         phone: addUserDto.phone, // Phone is ONLY stored in our local database, NOT sent to external API
         caresId: addUserDto.caresId, // caresId is ONLY stored in our local database, NOT sent to external API
         customerId: parseInt(customerId, 10),

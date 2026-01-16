@@ -9,8 +9,8 @@ export class Bed {
     @Prop({ required: true })
     bedNumber: string;
 
-    @Prop({ default: 'vacant', enum: ['vacant', 'out of order'] })
-    status: string; // 'vacant' or 'out of order'
+    @Prop({ default: 'vacant', enum: ['vacant', 'occupied', 'out of order'] })
+    status: string; // 'vacant', 'occupied', or 'out of order'
 
     @Prop({ required: false })
     assignedUserId?: number; // enrollId of the assigned user/client

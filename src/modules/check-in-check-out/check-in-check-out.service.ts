@@ -194,9 +194,10 @@ export class CheckInCheckOutService {
     }
 
     // If bed is already occupied by the same user, allow check-in (multiple check-ins allowed like hotel attendance)
-    // If bed is not occupied, assign user to bed
+    // If bed is not occupied, assign user to bed (DO NOT change bed status)
     if (!bed.assignedUserId) {
       bed.assignedUserId = checkInDto.enrollId;
+      // Don't change bed status - it remains as 'vacant' or 'out of order'
       await room.save();
     }
 
@@ -317,10 +318,10 @@ export class CheckInCheckOutService {
       throw new NotFoundException(`User with enrollId ${checkOutDto.enrollId} not found`);
     }
 
-    // Unassign user from bed
+    // Store assignedUserId for attendance record, but DON'T remove it from bed
     const assignedUserId = bed.assignedUserId;
-    bed.assignedUserId = undefined;
-    await room.save();
+    // Don't touch the bed data at all - keep assignedUserId and status as-is
+    // await room.save(); // No need to save since we're not changing anything
 
     // Get shelterId from room (required field)
     if (!room.shelterId) {
@@ -396,7 +397,7 @@ export class CheckInCheckOutService {
       },
       bed: {
         bedNumber: bed.bedNumber,
-        status: 'available',
+        status: bed.status, // Return actual bed status (vacant or out of order)
         assignedUser: null,
       },
     };

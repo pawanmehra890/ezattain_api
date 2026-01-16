@@ -29,7 +29,7 @@ export class DashboardService {
     @InjectModel(LeaveRecord.name) private leaveRecordModel: Model<LeaveRecordDocument>,
     @InjectModel(DayReport.name) private dayReportModel: Model<DayReportDocument>,
     @InjectModel(MonthReport.name) private monthReportModel: Model<MonthReportDocument>,
-  ) {}
+  ) { }
 
   // Admin Dashboard - Overall statistics
   async getAdminDashboard() {
@@ -53,9 +53,10 @@ export class DashboardService {
       activeEmployees,
       activeClients, // From staff_users collection (all are considered active)
       occupiedBeds,
+      outOfOrderBeds,
     ] = await Promise.all([
       this.shelterModel.countDocuments().exec(),
-      this.employeeModel.countDocuments().exec(),
+      this.employeeModel.countDocuments({ isDeleted: { $ne: true } }).exec(), // Exclude soft-deleted
       this.staffUserModel.countDocuments().exec(), // Clients count from staff_users
       this.deviceModel.countDocuments().exec(),
       this.roomModel.countDocuments().exec(),
@@ -71,11 +72,27 @@ export class DashboardService {
       this.dayReportModel.countDocuments().exec(),
       this.monthReportModel.countDocuments().exec(),
       this.shelterModel.countDocuments({ isActive: true }).exec(),
-      this.employeeModel.countDocuments({ isActive: true, status: 'active' }).exec(),
+      this.employeeModel.countDocuments({ isActive: true, status: 'active', isDeleted: { $ne: true } }).exec(),
       this.staffUserModel.countDocuments().exec(), // Active clients from staff_users (all are active)
       this.roomModel.aggregate([
         { $unwind: '$beds' },
-        { $match: { 'beds.assignedUserId': { $exists: true, $ne: null } } },
+        {
+          $match: {
+            'beds.assignedUserId': {
+              $exists: true,
+              $nin: [null, '', undefined]
+            }
+          }
+        },
+        { $count: 'total' },
+      ]).exec(),
+      this.roomModel.aggregate([
+        { $unwind: '$beds' },
+        {
+          $match: {
+            'beds.status': 'out of order'
+          }
+        },
         { $count: 'total' },
       ]).exec(),
     ]);
@@ -115,11 +132,20 @@ export class DashboardService {
         const shelterId = new Types.ObjectId(shelter._id);
         const shelterIdString = shelterId.toString();
         const [employees, clients, devices, rooms, attendance] = await Promise.all([
-          this.employeeModel.countDocuments({ shelterId }).exec(),
+          this.employeeModel.countDocuments({
+            $or: [{ shelterId }, { shelterId: shelterIdString }],
+            isDeleted: { $ne: true }
+          }).exec(),
           this.staffUserModel.countDocuments({ shelterId: shelterIdString }).exec(), // Clients from staff_users
-          this.deviceModel.countDocuments({ shelterId }).exec(),
-          this.roomModel.countDocuments({ shelterId }).exec(),
-          this.attendanceModel.countDocuments({ shelterId }).exec(),
+          this.deviceModel.countDocuments({
+            $or: [{ shelterId }, { shelterId: shelterIdString }]
+          }).exec(),
+          this.roomModel.countDocuments({
+            $or: [{ shelterId }, { shelterId: shelterIdString }]
+          }).exec(),
+          this.attendanceModel.countDocuments({
+            $or: [{ shelterId }, { shelterId: shelterIdString }]
+          }).exec(),
         ]);
         return {
           shelterId: shelter._id,
@@ -135,8 +161,8 @@ export class DashboardService {
       })
     );
 
-    // Get available beds
-    const availableBeds = (totalBeds[0]?.total || 0) - (occupiedBeds[0]?.total || 0);
+    // Get available beds (total beds - occupied - out of order)
+    const availableBeds = (totalBeds[0]?.total || 0) - (occupiedBeds[0]?.total || 0) - (outOfOrderBeds[0]?.total || 0);
 
     return {
       role: 'admin',
@@ -167,6 +193,7 @@ export class DashboardService {
           totalBeds: totalBeds[0]?.total || 0,
           occupied: occupiedBeds[0]?.total || 0,
           available: availableBeds,
+          outOfOrder: outOfOrderBeds[0]?.total || 0,
         },
         departments: {
           total: totalDepartments,
@@ -201,7 +228,26 @@ export class DashboardService {
   async getShelterDashboard(shelterId: string) {
     const shelterObjectId = new Types.ObjectId(shelterId);
     const shelterIdString = shelterId; // For staff_users which uses string
-    
+
+    // Query for employees with both string and ObjectId shelterId (for compatibility)
+    const employeeQuery = {
+      $or: [
+        { shelterId: shelterObjectId },
+        { shelterId: shelterIdString }
+      ],
+      isDeleted: { $ne: true }
+    };
+
+    const activeEmployeeQuery = {
+      $or: [
+        { shelterId: shelterObjectId },
+        { shelterId: shelterIdString }
+      ],
+      isActive: true,
+      status: 'active',
+      isDeleted: { $ne: true }
+    };
+
     const [
       totalEmployees,
       totalClients, // From staff_users collection
@@ -213,24 +259,63 @@ export class DashboardService {
       activeEmployees,
       activeClients, // From staff_users collection (all are considered active)
       occupiedBeds,
+      outOfOrderBeds,
     ] = await Promise.all([
-      this.employeeModel.countDocuments({ shelterId: shelterObjectId }).exec(),
+      this.employeeModel.countDocuments(employeeQuery).exec(),
       this.staffUserModel.countDocuments({ shelterId: shelterIdString }).exec(), // Clients from staff_users
-      this.deviceModel.countDocuments({ shelterId: shelterObjectId }).exec(),
-      this.roomModel.countDocuments({ shelterId: shelterObjectId }).exec(),
+      this.deviceModel.countDocuments({
+        $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }]
+      }).exec(),
+      this.roomModel.countDocuments({
+        $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }]
+      }).exec(),
       this.roomModel.aggregate([
-        { $match: { shelterId: shelterObjectId } },
+        {
+          $match: {
+            $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }]
+          }
+        },
         { $unwind: '$beds' },
         { $count: 'total' },
       ]).exec(),
-      this.attendanceModel.countDocuments({ shelterId: shelterObjectId }).exec(),
-      this.checkInCheckOutModel.countDocuments({ shelterId: shelterObjectId, action: 'check-in' }).exec(),
-      this.employeeModel.countDocuments({ shelterId: shelterObjectId, isActive: true, status: 'active' }).exec(),
+      this.attendanceModel.countDocuments({
+        $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }]
+      }).exec(),
+      this.checkInCheckOutModel.countDocuments({
+        $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }],
+        action: 'check-in'
+      }).exec(),
+      this.employeeModel.countDocuments(activeEmployeeQuery).exec(),
       this.staffUserModel.countDocuments({ shelterId: shelterIdString }).exec(), // Active clients from staff_users (all are active)
       this.roomModel.aggregate([
-        { $match: { shelterId: shelterObjectId } },
+        {
+          $match: {
+            $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }]
+          }
+        },
         { $unwind: '$beds' },
-        { $match: { 'beds.assignedUserId': { $exists: true, $ne: null } } },
+        {
+          $match: {
+            'beds.assignedUserId': {
+              $exists: true,
+              $nin: [null, '', undefined]
+            }
+          }
+        },
+        { $count: 'total' },
+      ]).exec(),
+      this.roomModel.aggregate([
+        {
+          $match: {
+            $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }]
+          }
+        },
+        { $unwind: '$beds' },
+        {
+          $match: {
+            'beds.status': 'out of order'
+          }
+        },
         { $count: 'total' },
       ]).exec(),
     ]);
@@ -240,12 +325,12 @@ export class DashboardService {
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
 
     const recentAttendance = await this.attendanceModel.countDocuments({
-      shelterId: shelterObjectId,
+      $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }],
       createdAt: { $gte: sevenDaysAgo },
     }).exec();
 
     const recentCheckIns = await this.checkInCheckOutModel.countDocuments({
-      shelterId: shelterObjectId,
+      $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }],
       action: 'check-in',
       attendanceTime: { $gte: sevenDaysAgo },
     }).exec();
@@ -257,18 +342,18 @@ export class DashboardService {
     tomorrow.setDate(tomorrow.getDate() + 1);
 
     const todayAttendance = await this.attendanceModel.countDocuments({
-      shelterId: shelterObjectId,
+      $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }],
       createdAt: { $gte: today, $lt: tomorrow },
     }).exec();
 
     const todayCheckIns = await this.checkInCheckOutModel.countDocuments({
-      shelterId: shelterObjectId,
+      $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }],
       action: 'check-in',
       attendanceTime: { $gte: today, $lt: tomorrow },
     }).exec();
 
-    // Get available beds
-    const availableBeds = (totalBeds[0]?.total || 0) - (occupiedBeds[0]?.total || 0);
+    // Get available beds (total beds - occupied - out of order)
+    const availableBeds = (totalBeds[0]?.total || 0) - (occupiedBeds[0]?.total || 0) - (outOfOrderBeds[0]?.total || 0);
 
     return {
       role: 'shelter',
@@ -290,6 +375,7 @@ export class DashboardService {
           totalBeds: totalBeds[0]?.total || 0,
           occupied: occupiedBeds[0]?.total || 0,
           available: availableBeds,
+          outOfOrder: outOfOrderBeds[0]?.total || 0,
         },
         attendance: {
           total: totalAttendance,
@@ -309,36 +395,103 @@ export class DashboardService {
   async getEmployeeDashboard(employeeId: string, shelterId: string) {
     const employeeObjectId = new Types.ObjectId(employeeId);
     const shelterObjectId = new Types.ObjectId(shelterId);
-    
+    const shelterIdString = shelterId; // For staff_users which uses string
+
     const [
       myClients,
       myActiveClients,
       myAttendance,
       myCheckIns,
+      totalEmployees,
+      totalDevices,
+      totalRooms,
+      totalBeds,
+      occupiedBeds,
+      outOfOrderBeds,
     ] = await Promise.all([
-      this.clientModel.countDocuments({ createdByEmployeeId: employeeObjectId, shelterId: shelterObjectId }).exec(),
-      this.clientModel.countDocuments({ 
-        createdByEmployeeId: employeeObjectId, 
-        shelterId: shelterObjectId, 
-        isActive: true, 
-        status: 'active' 
+      // My clients created by this employee from staff_users
+      this.staffUserModel.countDocuments({ createdByEmployeeId: employeeId, shelterId: shelterIdString }).exec(),
+      // Active clients from staff_users (all are considered active)
+      this.staffUserModel.countDocuments({ createdByEmployeeId: employeeId, shelterId: shelterIdString }).exec(),
+      // All attendance in shelter
+      this.attendanceModel.countDocuments({
+        $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }]
       }).exec(),
-      this.attendanceModel.countDocuments({ shelterId: shelterObjectId }).exec(), // All attendance in shelter
-      this.checkInCheckOutModel.countDocuments({ shelterId: shelterObjectId, action: 'check-in' }).exec(), // All check-ins in shelter
+      // All check-ins in shelter
+      this.checkInCheckOutModel.countDocuments({
+        $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }],
+        action: 'check-in'
+      }).exec(),
+      // Total employees in this shelter (query for both ObjectId and string)
+      this.employeeModel.countDocuments({
+        $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }],
+        isDeleted: { $ne: true }
+      }).exec(),
+      // Total devices in this shelter
+      this.deviceModel.countDocuments({
+        $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }]
+      }).exec(),
+      // Total rooms in this shelter
+      this.roomModel.countDocuments({
+        $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }]
+      }).exec(),
+      // Total beds in this shelter
+      this.roomModel.aggregate([
+        {
+          $match: {
+            $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }]
+          }
+        },
+        { $unwind: '$beds' },
+        { $count: 'total' },
+      ]).exec(),
+      // Occupied beds in this shelter
+      this.roomModel.aggregate([
+        {
+          $match: {
+            $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }]
+          }
+        },
+        { $unwind: '$beds' },
+        {
+          $match: {
+            'beds.assignedUserId': {
+              $exists: true,
+              $nin: [null, '', undefined]
+            }
+          }
+        },
+        { $count: 'total' },
+      ]).exec(),
+      // Out of order beds in this shelter
+      this.roomModel.aggregate([
+        {
+          $match: {
+            $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }]
+          }
+        },
+        { $unwind: '$beds' },
+        {
+          $match: {
+            'beds.status': 'out of order'
+          }
+        },
+        { $count: 'total' },
+      ]).exec(),
     ]);
 
     // Get recent activity (last 7 days)
     const sevenDaysAgo = new Date();
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
 
-    const recentClients = await this.clientModel.countDocuments({
-      createdByEmployeeId: employeeObjectId,
-      shelterId: shelterObjectId,
+    const recentClients = await this.staffUserModel.countDocuments({
+      createdByEmployeeId: employeeId,
+      shelterId: shelterIdString,
       createdAt: { $gte: sevenDaysAgo },
     }).exec();
 
     const recentAttendance = await this.attendanceModel.countDocuments({
-      shelterId: shelterObjectId,
+      $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }],
       createdAt: { $gte: sevenDaysAgo },
     }).exec();
 
@@ -349,19 +502,48 @@ export class DashboardService {
     tomorrow.setDate(tomorrow.getDate() + 1);
 
     const todayAttendance = await this.attendanceModel.countDocuments({
-      shelterId: shelterObjectId,
+      $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }],
       createdAt: { $gte: today, $lt: tomorrow },
     }).exec();
+
+    const todayCheckIns = await this.checkInCheckOutModel.countDocuments({
+      $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }],
+      action: 'check-in',
+      attendanceTime: { $gte: today, $lt: tomorrow },
+    }).exec();
+
+    // Get all clients in this shelter (not just mine)
+    const totalClients = await this.staffUserModel.countDocuments({ shelterId: shelterIdString }).exec();
+
+    // Get available beds (total beds - occupied - out of order)
+    const availableBeds = (totalBeds[0]?.total || 0) - (occupiedBeds[0]?.total || 0) - (outOfOrderBeds[0]?.total || 0);
 
     return {
       role: 'employee',
       employeeId,
       shelterId,
       summary: {
+        employees: {
+          total: totalEmployees,
+        },
         myClients: {
           total: myClients,
           active: myActiveClients,
           addedLast7Days: recentClients,
+        },
+        clients: {
+          total: totalClients,
+          active: totalClients, // All clients from staff_users are considered active
+        },
+        devices: {
+          total: totalDevices,
+        },
+        rooms: {
+          total: totalRooms,
+          totalBeds: totalBeds[0]?.total || 0,
+          occupied: occupiedBeds[0]?.total || 0,
+          available: availableBeds,
+          outOfOrder: outOfOrderBeds[0]?.total || 0,
         },
         attendance: {
           total: myAttendance,
@@ -370,6 +552,7 @@ export class DashboardService {
         },
         checkIns: {
           total: myCheckIns,
+          today: todayCheckIns,
         },
       },
     };

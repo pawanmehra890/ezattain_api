@@ -93,7 +93,7 @@ export class AuthService {
                 }
             } else if (user.role === 'staff') {
                 // Find employee by email (exclude soft-deleted)
-                const employee = await this.employeeModel.findOne({ 
+                const employee = await this.employeeModel.findOne({
                     email: user.email,
                     isDeleted: { $ne: true }
                 }).exec();
@@ -128,7 +128,7 @@ export class AuthService {
 
             if (user.role === 'staff') {
                 // If shelterId exists, still get employeeId (exclude soft-deleted)
-                const employee = await this.employeeModel.findOne({ 
+                const employee = await this.employeeModel.findOne({
                     email: user.email,
                     isDeleted: { $ne: true }
                 }).exec();
@@ -161,6 +161,7 @@ export class AuthService {
             shelterId: shelterId,
             employeeId: employeeId, // Include employeeId for staff users
             shelterCode: shelterCode, // Include shelterCode for shelter and staff users
+            shelterName: shelter?.name, // Include shelter name for shelter and staff users
         };
     }
 
@@ -182,6 +183,7 @@ export class AuthService {
                 role: user.role,
                 shelterId: user.shelterId,
                 shelterCode: user.shelterCode, // Include shelterCode for shelter and staff users
+                shelterName: user.shelterName, // Include shelter name for shelter and staff users
             },
         };
     }
@@ -256,7 +258,7 @@ export class AuthService {
      */
     private async detectRoleFromAuth(email: string): Promise<'admin' | 'shelter' | 'employee'> {
         const authUser = await this.userModel.findOne({ email, isActive: true }).exec();
-        
+
         if (!authUser) {
             throw new BadRequestException('No active account found with this email address');
         }
@@ -305,9 +307,9 @@ export class AuthService {
                 }
             }
         } else if (role === 'employee') {
-            user = await this.employeeModel.findOne({ 
-                email, 
-                isDeleted: { $ne: true } 
+            user = await this.employeeModel.findOne({
+                email,
+                isDeleted: { $ne: true }
             }).exec();
             if (user) {
                 userName = user.fullName || 'Employee';
@@ -407,6 +409,7 @@ export class AuthService {
         });
 
         this.logger.log(`OTP generated and sent to ${email} for ${role} password reset`);
+        this.logger.log(`🔐 OTP for ${email}: ${otp} (expires in 10 minutes)`);
 
         return {
             message: 'OTP has been sent to your email address',
@@ -573,9 +576,9 @@ export class AuthService {
                 await authUser.save();
             }
         } else if (role === 'employee') {
-            const employee = await this.employeeModel.findOne({ 
-                email, 
-                isDeleted: { $ne: true } 
+            const employee = await this.employeeModel.findOne({
+                email,
+                isDeleted: { $ne: true }
             }).exec();
             if (!employee) {
                 throw new BadRequestException('Employee not found');

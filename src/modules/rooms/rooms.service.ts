@@ -256,11 +256,8 @@ export class RoomsService {
     // Format rooms with bed status and apply status filter
     let formattedRooms = rooms.map(room => {
       const bedsWithStatus = room.beds.map(bed => {
-        // Determine bed status: occupied > out of order > vacant
-        let bedStatus = bed.status || 'vacant';
-        if (bed.assignedUserId) {
-          bedStatus = 'occupied';
-        }
+        // Return bed status as-is from database (don't override based on assignedUserId)
+        const bedStatus = bed.status || 'vacant';
 
         return {
           bedNumber: bed.bedNumber,
@@ -367,11 +364,8 @@ export class RoomsService {
     // Format rooms with bed status and apply status filter
     let formattedRooms = rooms.map(room => {
       const bedsWithStatus = room.beds.map(bed => {
-        // Determine bed status: occupied > out of order > vacant
-        let bedStatus = bed.status || 'vacant';
-        if (bed.assignedUserId) {
-          bedStatus = 'occupied';
-        }
+        // Return bed status as-is from database (don't override based on assignedUserId)
+        const bedStatus = bed.status || 'vacant';
 
         return {
           bedNumber: bed.bedNumber,
@@ -1392,11 +1386,8 @@ export class RoomsService {
   private async formatRoomWithUserDetails(room: RoomDocument) {
     const bedsWithUserDetails = await Promise.all(
       room.beds.map(async (bed) => {
-        // Determine bed status: occupied > out of order > vacant
-        let bedStatus = bed.status || 'vacant';
-        if (bed.assignedUserId) {
-          bedStatus = 'occupied';
-        }
+        // Return bed status as-is from database (don't override based on assignedUserId)
+        const bedStatus = bed.status || 'vacant';
 
         if (bed.assignedUserId) {
           const user = await this.userModel.findOne({ enrollId: bed.assignedUserId.toString() }).exec();

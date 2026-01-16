@@ -369,7 +369,7 @@ export class CheckInCheckOutService {
       arriveTime: attendanceTime.getTime(), // Store as Unix timestamp (milliseconds)
       arriveTimeStr: arriveTimeStr,
       inout: 1, // 1 = departure/check-out
-      mode: 1,
+      mode: null,
       event: 0,
       source: 'manual', // Mark as manual entry
       roomNumber: checkOutDto.roomNumber,

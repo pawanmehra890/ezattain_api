@@ -4,15 +4,16 @@ import { v2 as cloudinary } from 'cloudinary';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
+import { AdminSettings, AdminSettingsDocument } from './entities/admin-settings.entity';
 
 @Injectable()
 export class LogoService {
   private readonly logger = new Logger(LogoService.name);
-  private adminLogoUrl: string | null = null; // Store admin logo in memory (can be moved to DB if needed)
 
   constructor(
     private readonly configService: ConfigService,
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
+    @InjectModel(AdminSettings.name) private adminSettingsModel: Model<AdminSettingsDocument>,
   ) {
     // Configure Cloudinary
     cloudinary.config({
@@ -120,14 +121,24 @@ export class LogoService {
    * Upload/Update Admin Logo
    */
   async uploadAdminLogo(file: string): Promise<{ logo: string; message: string }> {
+    // Get or create admin settings document
+    let adminSettings = await this.adminSettingsModel.findOne({ key: 'default' }).exec();
+    
+    if (!adminSettings) {
+      adminSettings = new this.adminSettingsModel({ key: 'default' });
+    }
+
     // Delete old admin logo if exists
-    if (this.adminLogoUrl) {
-      await this.deleteFromCloudinary(this.adminLogoUrl);
+    if (adminSettings.logo) {
+      await this.deleteFromCloudinary(adminSettings.logo);
     }
 
     // Upload new logo
     const logoUrl = await this.uploadToCloudinary(file, 'admin', 'admin-logo');
-    this.adminLogoUrl = logoUrl;
+    
+    // Save to database
+    adminSettings.logo = logoUrl;
+    await adminSettings.save();
 
     return {
       logo: logoUrl,
@@ -139,8 +150,10 @@ export class LogoService {
    * Get Admin Logo
    */
   async getAdminLogo(): Promise<{ logo: string | null }> {
+    const adminSettings = await this.adminSettingsModel.findOne({ key: 'default' }).exec();
+    
     return {
-      logo: this.adminLogoUrl,
+      logo: adminSettings?.logo || null,
     };
   }
 
@@ -192,11 +205,14 @@ export class LogoService {
     adminLogo: string | null;
     shelterLogo: string | null;
   }> {
+    // Get admin logo from database
+    const adminSettings = await this.adminSettingsModel.findOne({ key: 'default' }).exec();
+    
     const result: {
       adminLogo: string | null;
       shelterLogo: string | null;
     } = {
-      adminLogo: this.adminLogoUrl,
+      adminLogo: adminSettings?.logo || null,
       shelterLogo: null,
     };
 

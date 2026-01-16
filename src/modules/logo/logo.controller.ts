@@ -19,14 +19,17 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 export class LogoController {
   constructor(private readonly logoService: LogoService) { }
 
-  // Admin: Upload/Update Admin Logo
+  // Admin: Upload/Update Admin Logo (Accessible by both Admin and Shelter users)
   @Post('admin')
   @HttpCode(HttpStatus.OK)
   async uploadAdminLogo(@Body() uploadLogoDto: UploadLogoDto, @Request() req: any) {
     const userRole = req.user?.role;
-    if (userRole !== 'admin') {
-      throw new BadRequestException('Only admin can upload admin logo');
+    
+    // Allow both admin and shelter users to upload admin logo
+    if (userRole !== 'admin' && userRole !== 'shelter') {
+      throw new BadRequestException('Only admin and shelter users can upload admin logo');
     }
+    
     return this.logoService.uploadAdminLogo(uploadLogoDto.file);
   }
 

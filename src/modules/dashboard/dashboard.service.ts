@@ -13,6 +13,7 @@ import { Department, DepartmentDocument } from '../departments/entities/departme
 import { LeaveRecord, LeaveRecordDocument } from '../leave-records/entities/leave-record.entity';
 import { DayReport, DayReportDocument } from '../day-reports/entities/day-report.entity';
 import { MonthReport, MonthReportDocument } from '../month-reports/entities/month-report.entity';
+import { WorkOrder, WorkOrderDocument } from '../work-orders/entities/work-order.entity';
 
 @Injectable()
 export class DashboardService {
@@ -29,6 +30,7 @@ export class DashboardService {
     @InjectModel(LeaveRecord.name) private leaveRecordModel: Model<LeaveRecordDocument>,
     @InjectModel(DayReport.name) private dayReportModel: Model<DayReportDocument>,
     @InjectModel(MonthReport.name) private monthReportModel: Model<MonthReportDocument>,
+    @InjectModel(WorkOrder.name) private workOrderModel: Model<WorkOrderDocument>,
   ) { }
 
   // Admin Dashboard - Overall statistics
@@ -49,6 +51,7 @@ export class DashboardService {
       totalLeaveRecords,
       totalDayReports,
       totalMonthReports,
+      totalWorkOrders,
       activeShelters,
       activeEmployees,
       activeClients, // From staff_users collection (all are considered active)
@@ -71,6 +74,7 @@ export class DashboardService {
       this.leaveRecordModel.countDocuments().exec(),
       this.dayReportModel.countDocuments().exec(),
       this.monthReportModel.countDocuments().exec(),
+      this.workOrderModel.countDocuments().exec(),
       this.shelterModel.countDocuments({ isActive: true }).exec(),
       this.employeeModel.countDocuments({ isActive: true, status: 'active', isDeleted: { $ne: true } }).exec(),
       this.staffUserModel.countDocuments().exec(), // Active clients from staff_users (all are active)
@@ -217,6 +221,9 @@ export class DashboardService {
         monthReports: {
           total: totalMonthReports,
         },
+        workOrders: {
+          total: totalWorkOrders,
+        },
       },
       breakdown: {
         byShelter: sheltersWithStats,
@@ -256,6 +263,7 @@ export class DashboardService {
       totalBeds,
       totalAttendance,
       totalCheckIns,
+      totalWorkOrders,
       activeEmployees,
       activeClients, // From staff_users collection (all are considered active)
       occupiedBeds,
@@ -284,6 +292,9 @@ export class DashboardService {
       this.checkInCheckOutModel.countDocuments({
         $or: [{ shelterId: shelterObjectId }, { shelterId: shelterIdString }],
         action: 'check-in'
+      }).exec(),
+      this.workOrderModel.countDocuments({
+        shelterId: shelterObjectId
       }).exec(),
       this.employeeModel.countDocuments(activeEmployeeQuery).exec(),
       this.staffUserModel.countDocuments({ shelterId: shelterIdString }).exec(), // Active clients from staff_users (all are active)
@@ -386,6 +397,9 @@ export class DashboardService {
           total: totalCheckIns,
           today: todayCheckIns,
           last7Days: recentCheckIns,
+        },
+        workOrders: {
+          total: totalWorkOrders,
         },
       },
     };

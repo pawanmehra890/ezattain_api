@@ -86,6 +86,11 @@ export class WorkOrdersController {
   @Get(':id')
   @HttpCode(HttpStatus.OK)
   async findOne(@Param('id') id: string, @Request() req: any) {
+    // Exclude reserved routes
+    if (id === 'emails' || id === 'send-email') {
+      throw new BadRequestException('Invalid work order ID');
+    }
+
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
 

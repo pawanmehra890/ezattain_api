@@ -493,13 +493,25 @@ export class RoomsService {
 
   // Delete individual bed - Check if active first
   async deleteBed(roomId: string, bedNumber: string, shelterId?: string) {
-    const query: any = { _id: roomId };
-    if (shelterId) {
-      query.shelterId = shelterId;
+    if (!Types.ObjectId.isValid(roomId)) {
+      throw new BadRequestException('Invalid room ID');
     }
-    const room = await this.roomModel.findOne(query).exec();
+
+    // First, find the room by ID
+    const roomObjectId = new Types.ObjectId(roomId);
+    let room = await this.roomModel.findById(roomObjectId).exec();
+    
     if (!room) {
       throw new NotFoundException(`Room with ID ${roomId} not found`);
+    }
+    
+    // If shelterId is provided, verify it matches (handle both ObjectId and string formats)
+    if (shelterId) {
+      const roomShelterId = room.shelterId?.toString();
+      const filterShelterId = shelterId.toString();
+      if (roomShelterId !== filterShelterId) {
+        throw new NotFoundException(`Room with ID ${roomId} not found for this shelter`);
+      }
     }
 
     // Find the bed

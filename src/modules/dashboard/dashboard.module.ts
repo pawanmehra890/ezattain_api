@@ -14,6 +14,7 @@ import { Department, DepartmentSchema } from '../departments/entities/department
 import { LeaveRecord, LeaveRecordSchema } from '../leave-records/entities/leave-record.entity';
 import { DayReport, DayReportSchema } from '../day-reports/entities/day-report.entity';
 import { MonthReport, MonthReportSchema } from '../month-reports/entities/month-report.entity';
+import { WorkOrder, WorkOrderSchema } from '../work-orders/entities/work-order.entity';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { MonthReport, MonthReportSchema } from '../month-reports/entities/month-
       { name: LeaveRecord.name, schema: LeaveRecordSchema },
       { name: DayReport.name, schema: DayReportSchema },
       { name: MonthReport.name, schema: MonthReportSchema },
+      { name: WorkOrder.name, schema: WorkOrderSchema },
     ]),
   ],
   controllers: [DashboardController],

@@ -167,12 +167,6 @@ export class EmailService {
                     <td style="padding: 10px 0; color: #555;">${employeeData.department}</td>
                   </tr>
                   ` : ''}
-                  ${employeeData && employeeData.sex !== undefined ? `
-                  <tr>
-                    <td style="padding: 10px 0; font-weight: bold; color: #333;">Gender:</td>
-                    <td style="padding: 10px 0; color: #555;">${employeeData.sex === 0 ? 'Male' : employeeData.sex === 1 ? 'Female' : 'N/A'}</td>
-                  </tr>
-                  ` : ''}
                   ${employeeData && employeeData.status ? `
                   <tr>
                     <td style="padding: 10px 0; font-weight: bold; color: #333;">Status:</td>
@@ -212,7 +206,7 @@ export class EmailService {
           Full Name: ${name}
           Email: ${email}
           Password: ${password}
-          ${employeeData && employeeData.phone ? `Phone: ${employeeData.phone}\n` : ''}${employeeData && employeeData.department ? `Department: ${employeeData.department}\n` : ''}${employeeData && employeeData.sex !== undefined ? `Gender: ${employeeData.sex === 0 ? 'Male' : employeeData.sex === 1 ? 'Female' : 'N/A'}\n` : ''}${employeeData && employeeData.status ? `Status: ${employeeData.status}\n` : ''}
+          ${employeeData && employeeData.phone ? `Phone: ${employeeData.phone}\n` : ''}${employeeData && employeeData.department ? `Department: ${employeeData.department}\n` : ''}${employeeData && employeeData.status ? `Status: ${employeeData.status}\n` : ''}
 
           ⚠️ Security Notice: Please change your password after your first login for security purposes.
 

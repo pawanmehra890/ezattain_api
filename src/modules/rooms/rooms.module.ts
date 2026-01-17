@@ -1,5 +1,7 @@
-import { Module } from '@nestjs/common';
+import { Module, OnModuleInit } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { InjectConnection } from '@nestjs/mongoose';
+import { Connection } from 'mongoose';
 import { RoomsController } from './rooms.controller';
 import { RoomsService } from './rooms.service';
 import { Room, RoomSchema } from './entities/room.entity';
@@ -22,7 +24,54 @@ import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
   providers: [RoomsService],
   exports: [RoomsService],
 })
-export class RoomsModule { }
+export class RoomsModule implements OnModuleInit {
+  constructor(@InjectConnection() private connection: Connection) {}
+
+  async onModuleInit() {
+    // Fix indexes on module initialization
+    await this.fixRoomIndexes();
+  }
+
+  private async fixRoomIndexes() {
+    try {
+      const collection = this.connection.collection('rooms');
+      const indexes = await collection.indexes();
+
+      // Check if old index on roomNumber only exists
+      const oldIndex = indexes.find(
+        (idx) => idx.name === 'roomNumber_1' && Object.keys(idx.key).length === 1 && idx.key.roomNumber === 1
+      );
+
+      if (oldIndex) {
+        console.log('⚠️  Found old index on roomNumber only. Dropping it...');
+        await collection.dropIndex('roomNumber_1');
+        console.log('✅ Dropped old index: roomNumber_1');
+      }
+
+      // Check if compound index exists
+      const compoundIndex = indexes.find(
+        (idx) =>
+          idx.name === 'roomNumber_1_shelterId_1' ||
+          (idx.key.roomNumber === 1 && idx.key.shelterId === 1)
+      );
+
+      if (!compoundIndex) {
+        console.log('📝 Creating compound index (roomNumber + shelterId)...');
+        await collection.createIndex(
+          { roomNumber: 1, shelterId: 1 },
+          { unique: true, name: 'roomNumber_1_shelterId_1' }
+        );
+        console.log('✅ Created compound index: roomNumber_1_shelterId_1');
+      } else {
+        console.log('✅ Compound index (roomNumber + shelterId) already exists');
+      }
+    } catch (error: any) {
+      // Don't fail startup if index fix fails, just log it
+      console.error('⚠️  Warning: Could not automatically fix room indexes:', error.message);
+      console.log('💡 You may need to manually fix indexes. Run: node fix-rooms-index.js');
+    }
+  }
+}
 
 
 

@@ -573,10 +573,18 @@ export class RoomsService {
       throw new BadRequestException('Shelter ID is required to create a room');
     }
 
+    // Validate beds array
+    if (!createRoomWithBedDto.beds || !Array.isArray(createRoomWithBedDto.beds) || createRoomWithBedDto.beds.length === 0) {
+      throw new BadRequestException('At least one bed is required to create a room');
+    }
+
+    // Convert shelterId to ObjectId if it's a string
+    const shelterObjectId = Types.ObjectId.isValid(shelterId) ? new Types.ObjectId(shelterId) : shelterId;
+
     // Check if room number already exists within the same shelter
     const existing = await this.roomModel.findOne({
       roomNumber: createRoomWithBedDto.roomNumber,
-      shelterId: shelterId,
+      shelterId: shelterObjectId,
     });
 
     // Prepare beds array with default status = 'vacant' if not provided
@@ -632,10 +640,38 @@ export class RoomsService {
       roomNumber: createRoomWithBedDto.roomNumber,
       floor: createRoomWithBedDto.floor,
       beds: beds,
-      shelterId: shelterId, // Set shelterId from token
+      shelterId: shelterObjectId, // Set shelterId from token
     };
 
-    return this.roomModel.create(roomData);
+    try {
+      return await this.roomModel.create(roomData);
+    } catch (error: any) {
+      // Handle MongoDB duplicate key error
+      if (error.code === 11000) {
+        // Check if it's a duplicate room number in the same shelter
+        if (error.keyPattern && error.keyPattern.roomNumber && error.keyPattern.shelterId) {
+          throw new BadRequestException(
+            `Room number "${createRoomWithBedDto.roomNumber}" already exists in this shelter. Please use a different room number or update the existing room.`
+          );
+        } else if (error.keyPattern && error.keyPattern.roomNumber && !error.keyPattern.shelterId) {
+          // Old index issue - roomNumber only (should be compound with shelterId)
+          this.logger.error(
+            `❌ Database Index Issue Detected: There is an old index on 'roomNumber' only. ` +
+            `This prevents different shelters from using the same room number. ` +
+            `Please run the fix script: node fix-rooms-index.js`
+          );
+          throw new BadRequestException(
+            `Room number "${createRoomWithBedDto.roomNumber}" already exists in the database. ` +
+            `The database has an incorrect index that prevents different shelters from using the same room number. ` +
+            `Please run the fix script: node fix-rooms-index.js to fix this issue. ` +
+            `After fixing, you will be able to create room "${createRoomWithBedDto.roomNumber}" for your shelter.`
+          );
+        }
+      }
+      // Re-throw other errors
+      this.logger.error(`Error creating room: ${error.message}`, error.stack);
+      throw error;
+    }
   }
 
   // API 2: Add bed(s) to existing room

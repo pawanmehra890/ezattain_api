@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsNumber, IsArray, ValidateNested, IsOptional, IsIn } from 'class-validator';
+import { IsString, IsNotEmpty, IsNumber, IsArray, ValidateNested, IsOptional, IsIn, ArrayMinSize } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class BedDto {
@@ -22,6 +22,7 @@ export class CreateRoomWithBedDto {
     floor: number;
 
     @IsArray()
+    @ArrayMinSize(1, { message: 'At least one bed is required' })
     @ValidateNested({ each: true })
     @Type(() => BedDto)
     beds: BedDto[];

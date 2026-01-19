@@ -12,4 +12,8 @@ export class UpdateWorkOrderEmailDto {
     @IsString()
     @IsOptional()
     name?: string;
+
+    @IsString()
+    @IsOptional()
+    categoryId?: string;
 }

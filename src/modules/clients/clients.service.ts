@@ -427,9 +427,38 @@ export class ClientsService {
   }
 
   // Remove clients from external API (Yunatt) and local database
-  async removeClient(removeClientDto: RemoveClientDto) {
+  async removeClient(removeClientDto: RemoveClientDto, shelterId?: string) {
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
-    const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+    
+    // Get token from shelter if shelterId provided
+    let apiToken: string;
+    if (shelterId) {
+      const shelter = await this.shelterModel.findById(shelterId).exec();
+      if (shelter && shelter.token) {
+        apiToken = shelter.token;
+      } else {
+        // Fallback to config if shelter not found or no token
+        apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+      }
+    } else {
+      // Try to get shelterId from first client if clientIds provided
+      if (removeClientDto.clientIds && removeClientDto.clientIds.length > 0) {
+        const firstClient = await this.clientModel.findById(removeClientDto.clientIds[0]).exec();
+        if (firstClient && firstClient.shelterId) {
+          const shelter = await this.shelterModel.findById(firstClient.shelterId).exec();
+          if (shelter && shelter.token) {
+            apiToken = shelter.token;
+          } else {
+            apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+          }
+        } else {
+          apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+        }
+      } else {
+        // Fallback to config
+        apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+      }
+    }
 
     // Prepare request body for external API
     const requestBody = {
@@ -438,6 +467,7 @@ export class ClientsService {
     };
 
     this.logger.log(`Removing clients from external API: ${removeClientDto.enrollId.join(', ')}`);
+    this.logger.log(`Using API Token: ${apiToken}`);
     this.logger.log(`🔗 Calling API URL: ${baseUrl}/removeUser`);
     this.logger.log(`Request payload: ${JSON.stringify(requestBody)}`);
 

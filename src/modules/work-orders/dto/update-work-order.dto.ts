@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsNumber, IsEmail, IsDateString, IsIn, IsBoolean } from 'class-validator';
+import { IsString, IsOptional, IsNumber, IsEmail, IsDateString, IsIn, IsBoolean, IsArray } from 'class-validator';
 
 export class UpdateWorkOrderDto {
   @IsEmail()
@@ -32,6 +32,10 @@ export class UpdateWorkOrderDto {
 
   @IsString()
   @IsOptional()
+  categoryId?: string;
+
+  @IsString()
+  @IsOptional()
   requestDate?: string;
 
   @IsString()
@@ -58,4 +62,9 @@ export class UpdateWorkOrderDto {
   @IsOptional()
   @IsIn(['pending', 'in_progress', 'completed', 'cancelled'], { message: 'Status must be pending, in_progress, completed, or cancelled' })
   status?: string;
+
+  @IsArray()
+  @IsEmail({}, { each: true })
+  @IsOptional()
+  emails?: string[];
 }

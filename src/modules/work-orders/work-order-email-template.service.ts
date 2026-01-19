@@ -29,6 +29,14 @@ export class WorkOrderEmailService {
             shelterId: new Types.ObjectId(shelterId),
         };
 
+        // Convert categoryId string to ObjectId if provided
+        if (createEmailDto.categoryId) {
+            if (!Types.ObjectId.isValid(createEmailDto.categoryId)) {
+                throw new BadRequestException('Invalid categoryId');
+            }
+            emailData.categoryId = new Types.ObjectId(createEmailDto.categoryId);
+        }
+
         const emailRecord = new this.workOrderEmailModel(emailData);
         const savedEmail = await emailRecord.save();
 
@@ -48,12 +56,54 @@ export class WorkOrderEmailService {
             this.workOrderEmailModel
                 .find({ shelterId: new Types.ObjectId(shelterId) })
                 .populate('shelterId', 'name code')
+                .populate('categoryId', 'name')
                 .sort({ createdAt: -1 })
                 .exec(),
             this.workOrderEmailModel.countDocuments({ shelterId: new Types.ObjectId(shelterId) }).exec(),
             this.workOrderEmailModel.countDocuments({
                 shelterId: new Types.ObjectId(shelterId),
                 isActive: true
+            }).exec(),
+        ]);
+
+        return {
+            data: emails,
+            total: totalCount,
+            active: activeCount,
+            inactive: totalCount - activeCount,
+        };
+    }
+
+    /**
+     * Get all email addresses for a shelter filtered by categoryId
+     */
+    async findByCategoryId(shelterId: string, categoryId: string) {
+        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
+            throw new BadRequestException('Valid shelter ID is required');
+        }
+
+        if (!categoryId || !Types.ObjectId.isValid(categoryId)) {
+            throw new BadRequestException('Valid category ID is required');
+        }
+
+        const [emails, totalCount, activeCount] = await Promise.all([
+            this.workOrderEmailModel
+                .find({
+                    shelterId: new Types.ObjectId(shelterId),
+                    categoryId: new Types.ObjectId(categoryId),
+                })
+                .populate('shelterId', 'name code')
+                .populate('categoryId', 'name')
+                .sort({ createdAt: -1 })
+                .exec(),
+            this.workOrderEmailModel.countDocuments({
+                shelterId: new Types.ObjectId(shelterId),
+                categoryId: new Types.ObjectId(categoryId),
+            }).exec(),
+            this.workOrderEmailModel.countDocuments({
+                shelterId: new Types.ObjectId(shelterId),
+                categoryId: new Types.ObjectId(categoryId),
+                isActive: true,
             }).exec(),
         ]);
 
@@ -85,6 +135,46 @@ export class WorkOrderEmailService {
     }
 
     /**
+     * Get active email addresses for a shelter filtered by categoryId
+     * Returns emails that match the categoryId OR have no categoryId (null)
+     */
+    async findActiveEmailsByCategory(shelterId: string, categoryId?: string | Types.ObjectId): Promise<string[]> {
+        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
+            throw new BadRequestException('Valid shelter ID is required');
+        }
+
+        const query: any = {
+            shelterId: new Types.ObjectId(shelterId),
+            isActive: true,
+        };
+
+        // If categoryId is provided, get emails with this categoryId OR no categoryId
+        if (categoryId) {
+            const categoryObjectId = typeof categoryId === 'string'
+                ? new Types.ObjectId(categoryId)
+                : categoryId;
+            query.$or = [
+                { categoryId: categoryObjectId },
+                { categoryId: null },
+                { categoryId: { $exists: false } }
+            ];
+        } else {
+            // If no categoryId, only get emails with no categoryId
+            query.$or = [
+                { categoryId: null },
+                { categoryId: { $exists: false } }
+            ];
+        }
+
+        const activeEmails = await this.workOrderEmailModel
+            .find(query)
+            .select('email')
+            .exec();
+
+        return activeEmails.map((email) => email.email);
+    }
+
+    /**
      * Get a single email address by ID (must belong to the shelter)
      */
     async findOne(id: string, shelterId: string) {
@@ -102,6 +192,7 @@ export class WorkOrderEmailService {
                 shelterId: new Types.ObjectId(shelterId),
             })
             .populate('shelterId', 'name code')
+            .populate('categoryId', 'name')
             .exec();
 
         if (!emailRecord) {
@@ -143,6 +234,16 @@ export class WorkOrderEmailService {
         }
         if (updateEmailDto.name !== undefined) {
             emailRecord.name = updateEmailDto.name;
+        }
+        if (updateEmailDto.categoryId !== undefined) {
+            if (updateEmailDto.categoryId === null || updateEmailDto.categoryId === '') {
+                emailRecord.categoryId = undefined;
+            } else {
+                if (!Types.ObjectId.isValid(updateEmailDto.categoryId)) {
+                    throw new BadRequestException('Invalid categoryId');
+                }
+                emailRecord.categoryId = new Types.ObjectId(updateEmailDto.categoryId);
+            }
         }
 
         const updatedEmail = await emailRecord.save();

@@ -12,4 +12,8 @@ export class CreateWorkOrderEmailDto {
   @IsString()
   @IsOptional()
   name?: string;
+
+  @IsString()
+  @IsOptional()
+  categoryId?: string;
 }

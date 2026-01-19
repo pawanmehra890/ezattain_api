@@ -3,8 +3,11 @@ import { Cron } from '@nestjs/schedule';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
 import { DepartmentsService } from './departments.service';
 import { CreateDepartmentDto } from './dto/create-department.dto';
+import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 
 interface YunattDepartmentApiResponse {
     result: number;
@@ -33,6 +36,7 @@ export class DepartmentCronService {
         private readonly httpService: HttpService,
         private readonly configService: ConfigService,
         private readonly departmentsService: DepartmentsService,
+        @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     ) { }
 
     // Cron job removed - use manual sync only
@@ -46,9 +50,58 @@ export class DepartmentCronService {
     // }
 
     async syncDepartmentData() {
+        const startTime = Date.now();
+        this.logger.log(`Starting department sync at ${new Date().toISOString()}`);
+
+        // Get all active shelters with token and customerId
+        const shelters = await this.shelterModel.find({
+            isActive: true,
+            isDeleted: false,
+            $and: [
+                { token: { $exists: true, $ne: null } },
+                { token: { $ne: '' } },
+                { customerId: { $exists: true, $ne: null } },
+                { customerId: { $ne: '' } }
+            ]
+        }).exec();
+
+        if (shelters.length === 0) {
+            this.logger.warn('No active shelters with token and customerId found. Using fallback config values.');
+            // Fallback to config values if no shelters found
+            await this.syncDepartmentDataForShelter(null, null);
+            return;
+        }
+
+        this.logger.log(`Found ${shelters.length} active shelter(s) with API credentials. Syncing for each shelter...`);
+
+        // Sync data for each shelter
+        let totalSyncedAllShelters = 0;
+        for (const shelter of shelters) {
+            try {
+                this.logger.log(`\n=== Syncing departments for shelter: ${shelter.name} (${shelter.code}) ===`);
+                const shelterSynced = await this.syncDepartmentDataForShelter(shelter.token || null, shelter.customerId || null);
+                totalSyncedAllShelters += shelterSynced;
+                this.logger.log(`Completed sync for shelter ${shelter.name}: ${shelterSynced} records`);
+            } catch (error) {
+                this.logger.error(`Error syncing departments for shelter ${shelter.name} (${shelter.code}): ${error.message}`);
+                // Continue with next shelter even if one fails
+            }
+        }
+
+        const totalTime = Date.now() - startTime;
+        this.logger.log(`\n[CRON] Department sync completed for all shelters in ${totalTime}ms (${(totalTime / 1000).toFixed(2)}s). Total records synced: ${totalSyncedAllShelters}`);
+        console.log(`[CRON] Department sync completed. Total records synced: ${totalSyncedAllShelters}`);
+    }
+
+    /**
+     * Sync department data for a specific shelter using its token and customerId
+     */
+    private async syncDepartmentDataForShelter(apiToken: string | null, customerId: string | null) {
+        const startTime = Date.now();
         const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
-        const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
-        const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+        // Use shelter's token/customerId or fallback to config
+        const finalApiToken = apiToken || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+        const finalCustomerId = customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
         const pageLimit = parseInt(this.configService.get<string>('YUNATT_PAGE_LIMIT') || '50', 10);
 
         // Get current date in YYYY-MM-DD format
@@ -63,8 +116,10 @@ export class DepartmentCronService {
 
         while (hasMore) {
             try {
-                // Build URL with query parameters
-                const url = `${baseUrl}/getDepartment?apiToken=${apiToken}&cusId=${customerId}&startDate=${startDate}&endDate=${endDate}&pageNum=${pageNum}&limit=${pageLimit}`;
+                // Build URL with query parameters using dynamic token and customerId
+                const url = `${baseUrl}/getDepartment?apiToken=${finalApiToken}&cusId=${finalCustomerId}&startDate=${startDate}&endDate=${endDate}&pageNum=${pageNum}&limit=${pageLimit}`;
+                this.logger.log(`API URL: ${url}`);
+                this.logger.log(`Using API Token: ${finalApiToken}, Customer ID: ${finalCustomerId}`);
 
                 const response = await firstValueFrom(
                     this.httpService.get<YunattDepartmentApiResponse>(url)
@@ -133,24 +188,14 @@ export class DepartmentCronService {
             }
         }
 
-        console.log(`[CRON] Department sync completed. Total records synced: ${totalSynced}`);
+        const totalTime = Date.now() - startTime;
+        this.logger.log(`[CRON] Department sync completed in ${totalTime}ms (${(totalTime / 1000).toFixed(2)}s). Total records synced: ${totalSynced}`);
+        return totalSynced;
     }
 
     // Manual trigger method for testing
     async triggerSync() {
-        this.logger.log('Manual sync triggered');
-        const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
-        const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
-        const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
-        const pageLimit = parseInt(this.configService.get<string>('YUNATT_PAGE_LIMIT') || '50', 10);
-
-        const now = new Date();
-        const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-        const startDate = currentDate;
-        const endDate = currentDate;
-
-        const url = `${baseUrl}/getDepartment?apiToken=${apiToken}&cusId=${customerId}&startDate=${startDate}&endDate=${endDate}&pageNum=1&limit=${pageLimit}`;
-        this.logger.log(`🔗 Calling API URL: ${url}`);
+        this.logger.log('Manual sync triggered - will sync for all shelters with API credentials');
         await this.syncDepartmentData();
     }
 }

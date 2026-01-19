@@ -132,9 +132,11 @@ export class ClientsController {
 
   @Post('remove')
   @HttpCode(HttpStatus.OK)
-  async removeClient(@Body() removeClientDto: RemoveClientDto) {
+  async removeClient(@Body() removeClientDto: RemoveClientDto, @Request() req: any) {
     try {
-      return await this.clientsService.removeClient(removeClientDto);
+      // Get shelterId from token if available
+      const shelterId = req.user?.shelterId;
+      return await this.clientsService.removeClient(removeClientDto, shelterId);
     } catch (error) {
       throw ApiErrorHandler.handleSyncError(error);
     }

@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsOptional, IsNumber, IsEmail, IsDateString, IsIn, IsBoolean } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsNumber, IsEmail, IsDateString, IsIn, IsBoolean, IsArray } from 'class-validator';
 
 export class CreateWorkOrderDto {
   @IsEmail()
@@ -30,6 +30,10 @@ export class CreateWorkOrderDto {
   @IsIn(['low', 'medium', 'high', 'urgent'], { message: 'Priority level must be low, medium, high, or urgent' })
   priorityLevel: string;
 
+  @IsString()
+  @IsOptional()
+  categoryId?: string;
+
   @IsDateString()
   @IsNotEmpty()
   requestDate: string;
@@ -37,4 +41,9 @@ export class CreateWorkOrderDto {
   @IsString()
   @IsOptional()
   description?: string;
+
+  @IsArray()
+  @IsEmail({}, { each: true })
+  @IsOptional()
+  emails?: string[];
 }

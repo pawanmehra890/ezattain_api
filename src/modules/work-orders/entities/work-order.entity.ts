@@ -26,6 +26,9 @@ export class WorkOrder {
   @Prop({ required: true })
   priorityLevel: string; // e.g., 'low', 'medium', 'high', 'urgent'
 
+  @Prop({ type: Types.ObjectId, ref: 'WorkOrderCategory' })
+  categoryId?: Types.ObjectId;
+
   @Prop({ required: true })
   requestDate: Date;
 

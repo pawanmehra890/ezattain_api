@@ -8,6 +8,7 @@ import { SendWorkOrderEmailDto } from './dto/send-work-order-email.dto';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 import { EmailService } from '../email/email.service';
 import { WorkOrderEmailService } from './work-order-email-template.service';
+import { WorkOrderCategoryService } from './work-order-category.service';
 
 @Injectable()
 export class WorkOrdersService {
@@ -18,32 +19,56 @@ export class WorkOrdersService {
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     private readonly emailService: EmailService,
     private readonly workOrderEmailService: WorkOrderEmailService,
+    private readonly workOrderCategoryService: WorkOrderCategoryService,
   ) { }
 
 
   /**
    * Helper method to send work order email to active email addresses
+   * @param workOrderId - The work order ID
+   * @param shelterId - The shelter ID
+   * @param specifiedEmails - Optional array of specific email addresses to send to (from frontend selection)
    */
-  private async sendWorkOrderEmails(workOrderId: string, shelterId: string) {
+  private async sendWorkOrderEmails(workOrderId: string, shelterId: string, specifiedEmails?: string[]) {
     try {
-      const activeEmails = await this.workOrderEmailService.findActiveEmails(shelterId);
+      // Get work order with populated shelter and category for email
+      const workOrderWithShelter = await this.workOrderModel
+        .findById(workOrderId)
+        .populate('shelterId', 'name code address city state zipCode')
+        .populate('categoryId', 'name')
+        .exec();
+
+      if (!workOrderWithShelter) {
+        this.logger.warn(`Work order ${workOrderId} not found for email sending`);
+        return;
+      }
+
+      const workOrderData = workOrderWithShelter.toObject();
+      const categoryData = workOrderData.categoryId as any;
+      // Extract categoryId - could be ObjectId or populated object
+      const categoryId = categoryData
+        ? (categoryData._id ? categoryData._id.toString() : (categoryData.toString ? categoryData.toString() : categoryData))
+        : undefined;
+
+      // Use specified emails if provided, otherwise get active emails filtered by categoryId
+      let activeEmails: string[] = [];
+
+      if (specifiedEmails && specifiedEmails.length > 0) {
+        // Use the emails specified from frontend
+        activeEmails = specifiedEmails;
+        this.logger.log(`Using ${activeEmails.length} specified email(s) from frontend selection`);
+      } else {
+        // Get active emails filtered by categoryId (if work order has a category)
+        activeEmails = await this.workOrderEmailService.findActiveEmailsByCategory(shelterId, categoryId);
+        this.logger.log(`Found ${activeEmails.length} active email(s) for category ${categoryId || 'none'}`);
+      }
 
       if (activeEmails && activeEmails.length > 0) {
-        this.logger.log(`Found ${activeEmails.length} active email(s), sending work order details`);
+        this.logger.log(`Sending work order details to ${activeEmails.length} email(s)`);
 
-        // Get work order with populated shelter for email
-        const workOrderWithShelter = await this.workOrderModel
-          .findById(workOrderId)
-          .populate('shelterId', 'name code address city state zipCode')
-          .exec();
-
-        if (!workOrderWithShelter) {
-          this.logger.warn(`Work order ${workOrderId} not found for email sending`);
-          return;
-        }
-
-        const workOrderData = workOrderWithShelter.toObject();
         const shelterData = workOrderData.shelterId as any;
+        const categoryData = workOrderData.categoryId as any;
+        const categoryName = categoryData?.name || null;
 
         // Format dates
         const formatDateTime = (date: Date | undefined): string => {
@@ -74,12 +99,21 @@ export class WorkOrdersService {
           ? workOrderData.status.charAt(0).toUpperCase() + workOrderData.status.slice(1).replace('_', ' ')
           : 'N/A';
 
+        // Generate filename with category
+        const sanitizeForFilename = (str: string): string => {
+          return str.replace(/[^a-z0-9]/gi, '_').toLowerCase();
+        };
+        const categoryPart = categoryName ? `_${sanitizeForFilename(categoryName)}` : '';
+        const titlePart = sanitizeForFilename(workOrderData.title || 'work_order');
+        const dateStr = formatDateTime(workOrderData.requestDate).replace(/[^a-z0-9]/gi, '_');
+        const filename = `WorkOrder${categoryPart}_${titlePart}_${dateStr}`;
+
         // Send email to all active email addresses
         const emailPromises = activeEmails.map(async (email) => {
           try {
             const emailResult = await this.emailService.sendEmail({
               to: email,
-              subject: `Work Order Updated - ${workOrderData.title}`,
+              subject: `Work Order Updated - ${workOrderData.title}${categoryName ? ` [${categoryName}]` : ''}`,
               html: `
                 <!DOCTYPE html>
                 <html>
@@ -127,6 +161,12 @@ export class WorkOrdersService {
                             </span>
                           </td>
                         </tr>
+                        ${categoryName ? `
+                        <tr>
+                          <td style="padding: 10px 0; font-weight: bold; color: #333;">Category:</td>
+                          <td style="padding: 10px 0; color: #555;">${categoryName}</td>
+                        </tr>
+                        ` : ''}
                         <tr>
                           <td style="padding: 10px 0; font-weight: bold; color: #333;">Request Date:</td>
                           <td style="padding: 10px 0; color: #555;">${formatDateTime(workOrderData.requestDate)}</td>
@@ -192,7 +232,7 @@ export class WorkOrdersService {
                 Requester Email: ${workOrderData.email || 'N/A'}
                 Status: ${statusDisplay}
                 Priority Level: ${priorityDisplay}
-                Request Date: ${formatDateTime(workOrderData.requestDate)}
+                ${categoryName ? `Category: ${categoryName}\n` : ''}Request Date: ${formatDateTime(workOrderData.requestDate)}
                 ${workOrderData.completedDate ? `Completed Date: ${formatDateTime(workOrderData.completedDate)}\n` : ''}${workOrderData.workCompletedBy ? `Completed By: ${workOrderData.workCompletedBy}\n` : ''}
                 Location Details:
                 Shelter: ${shelterData?.name || 'N/A'}
@@ -238,19 +278,40 @@ export class WorkOrdersService {
     }
 
     // Create work order
-    const workOrder = new this.workOrderModel({
+    const workOrderData: any = {
       ...createWorkOrderDto,
       requestDate: new Date(createWorkOrderDto.requestDate),
       shelterId: new Types.ObjectId(shelterId),
       status: 'pending',
-    });
+    };
+
+    // Convert categoryId string to ObjectId if provided and validate it exists
+    if (createWorkOrderDto.categoryId) {
+      if (!Types.ObjectId.isValid(createWorkOrderDto.categoryId)) {
+        throw new BadRequestException('Invalid categoryId');
+      }
+
+      // Validate that the category exists and belongs to the shelter
+      try {
+        await this.workOrderCategoryService.findOne(createWorkOrderDto.categoryId, shelterId);
+      } catch (error) {
+        if (error instanceof NotFoundException) {
+          throw new BadRequestException(`Category with ID ${createWorkOrderDto.categoryId} not found or does not belong to this shelter`);
+        }
+        throw error;
+      }
+
+      workOrderData.categoryId = new Types.ObjectId(createWorkOrderDto.categoryId);
+    }
+
+    const workOrder = new this.workOrderModel(workOrderData);
 
     const savedWorkOrder = await workOrder.save();
 
     this.logger.log(`Work order created: ${savedWorkOrder._id} by shelter ${shelterId}`);
 
-    // Send email to active email addresses
-    await this.sendWorkOrderEmails(savedWorkOrder._id.toString(), shelterId);
+    // Send email to specified emails or active email addresses based on category
+    await this.sendWorkOrderEmails(savedWorkOrder._id.toString(), shelterId, createWorkOrderDto.emails);
 
     return savedWorkOrder;
   }
@@ -271,6 +332,7 @@ export class WorkOrdersService {
       this.workOrderModel
         .find(query)
         .populate('shelterId', 'name code')
+        .populate('categoryId', 'name')
         .sort({ createdAt: -1 }) // Newest first
         .skip(skip)
         .limit(limit)
@@ -305,6 +367,7 @@ export class WorkOrdersService {
     const workOrder = await this.workOrderModel
       .findOne(query)
       .populate('shelterId', 'name code')
+      .populate('categoryId', 'name')
       .exec();
 
     if (!workOrder) {
@@ -358,6 +421,30 @@ export class WorkOrdersService {
     }
     if (updateWorkOrderDto.priorityLevel !== undefined) {
       updateData.priorityLevel = updateWorkOrderDto.priorityLevel;
+    }
+    if (updateWorkOrderDto.categoryId !== undefined) {
+      if (updateWorkOrderDto.categoryId === null || updateWorkOrderDto.categoryId === '') {
+        updateData.categoryId = undefined;
+      } else {
+        if (!Types.ObjectId.isValid(updateWorkOrderDto.categoryId)) {
+          throw new BadRequestException('Invalid categoryId');
+        }
+
+        // Get shelterId from work order if not provided in filter
+        const workOrderShelterId = shelterId || workOrder.shelterId.toString();
+
+        // Validate that the category exists and belongs to the shelter
+        try {
+          await this.workOrderCategoryService.findOne(updateWorkOrderDto.categoryId, workOrderShelterId);
+        } catch (error) {
+          if (error instanceof NotFoundException) {
+            throw new BadRequestException(`Category with ID ${updateWorkOrderDto.categoryId} not found or does not belong to this shelter`);
+          }
+          throw error;
+        }
+
+        updateData.categoryId = new Types.ObjectId(updateWorkOrderDto.categoryId);
+      }
     }
     if (updateWorkOrderDto.description !== undefined) {
       updateData.description = updateWorkOrderDto.description;
@@ -419,8 +506,9 @@ export class WorkOrdersService {
     this.logger.log(`Work order updated: ${id}`);
 
     // Send email to active email addresses after update
+    // Use specified emails if provided, otherwise use category-based filtering
     const workOrderShelterId = updatedWorkOrder.shelterId.toString();
-    await this.sendWorkOrderEmails(id, workOrderShelterId);
+    await this.sendWorkOrderEmails(id, workOrderShelterId, updateWorkOrderDto.emails);
 
     return updatedWorkOrder;
   }
@@ -464,10 +552,11 @@ export class WorkOrdersService {
       throw new BadRequestException('Invalid work order ID');
     }
 
-    // Fetch work order with populated shelter
+    // Fetch work order with populated shelter and category
     const workOrder = await this.workOrderModel
       .findById(workOrderId)
       .populate('shelterId', 'name code address city state zipCode')
+      .populate('categoryId', 'name')
       .exec();
 
     if (!workOrder) {
@@ -476,6 +565,8 @@ export class WorkOrdersService {
 
     const workOrderData = workOrder.toObject();
     const shelter = workOrderData.shelterId as any;
+    const categoryData = workOrderData.categoryId as any;
+    const categoryName = categoryData?.name || null;
 
     // Format dates
     const formatDate = (date: Date | undefined): string => {
@@ -515,10 +606,19 @@ export class WorkOrdersService {
       ? workOrderData.status.charAt(0).toUpperCase() + workOrderData.status.slice(1).replace('_', ' ')
       : 'N/A';
 
+    // Generate filename with category
+    const sanitizeForFilename = (str: string): string => {
+      return str.replace(/[^a-z0-9]/gi, '_').toLowerCase();
+    };
+    const categoryPart = categoryName ? `_${sanitizeForFilename(categoryName)}` : '';
+    const titlePart = sanitizeForFilename(workOrderData.title || 'work_order');
+    const dateStr = formatDateTime(workOrderData.requestDate).replace(/[^a-z0-9]/gi, '_');
+    const filename = `WorkOrder${categoryPart}_${titlePart}_${dateStr}`;
+
     // Send email using EmailService
     const emailResult = await this.emailService.sendEmail({
       to: email,
-      subject: `Work Order Details - ${workOrderData.title}`,
+      subject: `Work Order Details - ${workOrderData.title}${categoryName ? ` [${categoryName}]` : ''}`,
       html: `
         <!DOCTYPE html>
         <html>
@@ -566,6 +666,12 @@ export class WorkOrdersService {
                     </span>
                   </td>
                 </tr>
+                ${categoryName ? `
+                <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333;">Category:</td>
+                  <td style="padding: 10px 0; color: #555;">${categoryName}</td>
+                </tr>
+                ` : ''}
                 <tr>
                   <td style="padding: 10px 0; font-weight: bold; color: #333;">Request Date:</td>
                   <td style="padding: 10px 0; color: #555;">${formatDateTime(workOrderData.requestDate)}</td>
@@ -667,7 +773,7 @@ export class WorkOrdersService {
         Requester Email: ${workOrderData.email || 'N/A'}
         Status: ${statusDisplay}
         Priority Level: ${priorityDisplay}
-        Request Date: ${formatDateTime(workOrderData.requestDate)}
+        ${categoryName ? `Category: ${categoryName}\n` : ''}Request Date: ${formatDateTime(workOrderData.requestDate)}
 
         Location Details:
         Shelter: ${shelter?.name || 'N/A'}

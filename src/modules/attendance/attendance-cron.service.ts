@@ -8,6 +8,7 @@ import { Model } from 'mongoose';
 import { AttendanceService } from './attendance.service';
 import { CreateAttendanceDto } from './dto/create-attendance.dto';
 import { Device, DeviceDocument } from '../devices/entities/device.entity';
+import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 
 interface YunattApiResponse {
     result: number;
@@ -82,6 +83,7 @@ export class AttendanceCronService {
         private readonly configService: ConfigService,
         private readonly attendanceService: AttendanceService,
         @InjectModel(Device.name) private deviceModel: Model<DeviceDocument>,
+        @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     ) { }
 
     // REMOVED: Automatic cron job - attendance sync is now manual only via /sync-now endpoint
@@ -98,8 +100,53 @@ export class AttendanceCronService {
         const startTime = Date.now();
         this.logger.log(`Starting attendance sync at ${new Date().toISOString()}`);
 
+        // Get all active shelters with token and customerId
+        const shelters = await this.shelterModel.find({
+            isActive: true,
+            isDeleted: false,
+            $and: [
+                { token: { $exists: true, $ne: null } },
+                { token: { $ne: '' } },
+                { customerId: { $exists: true, $ne: null } },
+                { customerId: { $ne: '' } }
+            ]
+        }).exec();
+
+        if (shelters.length === 0) {
+            this.logger.warn('No active shelters with token and customerId found. Using fallback config values.');
+            // Fallback to config values if no shelters found
+            await this.syncAttendanceDataForShelter(null, null);
+            return;
+        }
+
+        this.logger.log(`Found ${shelters.length} active shelter(s) with API credentials. Syncing for each shelter...`);
+
+        // Sync data for each shelter
+        let totalSyncedAllShelters = 0;
+        for (const shelter of shelters) {
+            try {
+                this.logger.log(`\n=== Syncing attendance for shelter: ${shelter.name} (${shelter.code}) ===`);
+                const shelterSynced = await this.syncAttendanceDataForShelter(shelter.token || null, shelter.customerId || null, shelter._id.toString());
+                totalSyncedAllShelters += shelterSynced;
+                this.logger.log(`Completed sync for shelter ${shelter.name}: ${shelterSynced} records`);
+            } catch (error) {
+                this.logger.error(`Error syncing attendance for shelter ${shelter.name} (${shelter.code}): ${error.message}`);
+                // Continue with next shelter even if one fails
+            }
+        }
+
+        const totalTime = Date.now() - startTime;
+        this.logger.log(`\n[CRON] Attendance sync completed for all shelters in ${totalTime}ms (${(totalTime / 1000).toFixed(2)}s). Total records synced: ${totalSyncedAllShelters}`);
+        console.log(`[CRON] Attendance sync completed. Total records synced: ${totalSyncedAllShelters}`);
+    }
+
+    /**
+     * Sync attendance data for a specific shelter using its token and customerId
+     */
+    private async syncAttendanceDataForShelter(apiToken: string | null, customerId: string | null, shelterId?: string) {
+        const startTime = Date.now();
         // Get all devices and create a map of series -> shelterId
-        const devices = await this.deviceModel.find({}).exec();
+        const devices = await this.deviceModel.find(shelterId ? { shelterId } : {}).exec();
         const seriesToShelterMap = new Map<string, string>();
         devices.forEach(device => {
             if (device.series && device.shelterId) {
@@ -115,8 +162,9 @@ export class AttendanceCronService {
         this.logger.log(`Found ${seriesToShelterMap.size} devices mapped to shelters. Series: ${deviceSeriesList.join(', ')}`);
 
         const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
-        const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
-        const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+        // Use shelter's token/customerId or fallback to config
+        const finalApiToken = apiToken || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+        const finalCustomerId = customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
         const pageLimit = parseInt(this.configService.get<string>('YUNATT_PAGE_LIMIT') || '50', 10);
 
         // Get current date and next date (tomorrow) in YYYY-MM-DD format
@@ -140,9 +188,10 @@ export class AttendanceCronService {
         while (hasMore) {
             try {
                 const pageStartTime = Date.now();
-                // Build URL with query parameters directly (using lowercase startdate and enddate, and queryPic=0)
-                const url = `https://global.yunatt.com/api/v2/getCardRecord?apiToken=b90fe4ac-3ad3-4141-96b3-3c064b6fd021&cusId=9085&startdate=${startDate}&enddate=${endDate}&pageNum=1&limit=50&queryPic=0`;
-                console.log(url)
+                // Build URL with query parameters using dynamic token and customerId
+                const url = `${baseUrl}/getCardRecord?apiToken=${finalApiToken}&cusId=${finalCustomerId}&startdate=${startDate}&enddate=${endDate}&pageNum=${pageNum}&limit=${pageLimit}&queryPic=0`;
+                this.logger.log(`API URL: ${url}`);
+                this.logger.log(`Using API Token: ${finalApiToken}, Customer ID: ${finalCustomerId}`);
                 this.logger.log(`Fetching page ${pageNum} from API...`);
                 const response = await firstValueFrom(
                     this.httpService.get<YunattApiResponse>(url)
@@ -296,7 +345,7 @@ export class AttendanceCronService {
                             latitude: record.latitude || undefined,
                             address: record.address || undefined,
                             remark: record.remark || undefined,
-                            customerId: record.customerId || parseInt(customerId, 10),
+                            customerId: record.customerId || parseInt(finalCustomerId, 10),
                             logimage: record.logimage || undefined,
                             temperature: temperatureValue,
                             temperatureFah: record.temperatureFah || undefined,
@@ -349,26 +398,12 @@ export class AttendanceCronService {
 
         const totalTime = Date.now() - startTime;
         this.logger.log(`[CRON] Attendance sync completed in ${totalTime}ms (${(totalTime / 1000).toFixed(2)}s). Total records synced: ${totalSynced}`);
-        console.log(`[CRON] Attendance sync completed. Total records synced: ${totalSynced}`);
+        return totalSynced;
     }
 
     // Manual trigger method for testing
     async triggerSync() {
-        this.logger.log('Manual sync triggered');
-        const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
-        const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
-        const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
-        const pageLimit = parseInt(this.configService.get<string>('YUNATT_PAGE_LIMIT') || '50', 10);
-
-        const now = new Date();
-        const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-        const nextDate = new Date(now);
-        nextDate.setDate(nextDate.getDate() + 1);
-        const endDate = `${nextDate.getFullYear()}-${String(nextDate.getMonth() + 1).padStart(2, '0')}-${String(nextDate.getDate()).padStart(2, '0')}`;
-        const startDate = currentDate;
-
-        const url = `${baseUrl}/getCardRecord?apiToken=${apiToken}&cusId=${customerId}&startdate=${startDate}&enddate=${endDate}&pageNum=1&limit=${pageLimit}&queryPic=0`;
-        this.logger.log(`🔗 Calling API URL: ${url}`);
+        this.logger.log('Manual sync triggered - will sync for all shelters with API credentials');
         await this.syncAttendanceData();
     }
 }

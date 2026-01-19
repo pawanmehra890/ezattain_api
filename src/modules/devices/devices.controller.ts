@@ -50,14 +50,30 @@ export class DevicesController {
         const userRole = req.user?.role;
         const isAdmin = userRole === 'admin';
 
-        // If user is a shelter (has shelterId in token), always restrict to that shelter
-        if (tokenShelterId) {
-            // Shelter users can only see their own devices (ignore query param if provided)
-            return this.devicesService.findByShelter(tokenShelterId);
+        // Determine which shelterId to use
+        let targetShelterId: string | undefined;
+
+        if (shelterIdParam) {
+            // Query param provided - use it
+            // But for shelter users, validate it matches their token
+            if (tokenShelterId && !isAdmin) {
+                if (shelterIdParam !== tokenShelterId) {
+                    throw new BadRequestException('You can only view devices for your own shelter');
+                }
+            }
+            targetShelterId = shelterIdParam;
+        } else if (tokenShelterId) {
+            // No query param but token has shelterId - use token's shelterId
+            targetShelterId = tokenShelterId;
         }
 
-        // Admin / non-shelter: can filter by shelterId from query param, or get all
-        return this.devicesService.findAll(shelterIdParam);
+        // If we have a target shelterId, filter by it
+        if (targetShelterId) {
+            return this.devicesService.findByShelter(targetShelterId);
+        }
+
+        // Admin / non-shelter without query param: get all devices
+        return this.devicesService.findAll();
     }
 
     @Get('series/:series')
@@ -68,12 +84,14 @@ export class DevicesController {
 
     @Get('status')
     @HttpCode(HttpStatus.OK)
-    async checkDeviceStatus(@Query('series') series: string) {
+    async checkDeviceStatus(@Query('series') series: string, @Request() req: any) {
         try {
             if (!series) {
                 throw new Error('Series parameter is required');
             }
-            return await this.devicesService.checkDeviceStatus(series);
+            // Get shelterId from token if available
+            const shelterId = req.user?.shelterId;
+            return await this.devicesService.checkDeviceStatus(series, shelterId);
         } catch (error) {
             throw ApiErrorHandler.handleSyncError(error);
         }

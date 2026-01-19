@@ -17,6 +17,9 @@ export class WorkOrderEmail {
   // Relationships
   @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })
   shelterId: Types.ObjectId; // Always required - each shelter manages their own emails
+
+  @Prop({ type: Types.ObjectId, ref: 'WorkOrderCategory' })
+  categoryId?: Types.ObjectId; // Optional - filter emails by category
 }
 
 export const WorkOrderEmailSchema = SchemaFactory.createForClass(WorkOrderEmail);

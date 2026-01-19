@@ -4,22 +4,26 @@ import { WorkOrdersController } from './work-orders.controller';
 import { WorkOrdersService } from './work-orders.service';
 import { WorkOrder, WorkOrderSchema } from './entities/work-order.entity';
 import { WorkOrderEmail, WorkOrderEmailSchema } from './entities/work-order-email-template.entity';
+import { WorkOrderCategory, WorkOrderCategorySchema } from './entities/work-order-category.entity';
 import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
 import { EmailModule } from '../email/email.module';
 import { WorkOrderEmailController } from './work-order-email-template.controller';
 import { WorkOrderEmailService } from './work-order-email-template.service';
+import { WorkOrderCategoryController } from './work-order-category.controller';
+import { WorkOrderCategoryService } from './work-order-category.service';
 
 @Module({
   imports: [
     MongooseModule.forFeature([
       { name: WorkOrder.name, schema: WorkOrderSchema },
       { name: WorkOrderEmail.name, schema: WorkOrderEmailSchema },
+      { name: WorkOrderCategory.name, schema: WorkOrderCategorySchema },
       { name: Shelter.name, schema: ShelterSchema },
     ]),
     EmailModule,
   ],
-  controllers: [WorkOrderEmailController, WorkOrdersController],
-  providers: [WorkOrdersService, WorkOrderEmailService],
-  exports: [WorkOrdersService, WorkOrderEmailService],
+  controllers: [WorkOrderEmailController, WorkOrderCategoryController, WorkOrdersController],
+  providers: [WorkOrdersService, WorkOrderEmailService, WorkOrderCategoryService],
+  exports: [WorkOrdersService, WorkOrderEmailService, WorkOrderCategoryService],
 })
 export class WorkOrdersModule { }

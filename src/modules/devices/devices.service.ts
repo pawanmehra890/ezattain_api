@@ -25,9 +25,17 @@ export class DevicesService {
     if (!shelterId) {
       throw new BadRequestException('Shelter ID is required to create a device');
     }
+
+    // Get shelter to retrieve token and customerId
+    const shelter = await this.shelterModel.findById(shelterId).exec();
+    if (!shelter) {
+      throw new BadRequestException(`Shelter with ID ${shelterId} not found`);
+    }
+
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
-    const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
-    const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+    // Use shelter's token/customerId or fallback to config
+    const apiToken = shelter.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+    const customerId = shelter.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
 
     // Prepare request body for external API
     const requestBody = {
@@ -41,6 +49,7 @@ export class DevicesService {
     };
 
     this.logger.log(`Adding device to external API: ${addDeviceDto.name} (${addDeviceDto.series})`);
+    this.logger.log(`Using API Token: ${apiToken}, Customer ID: ${customerId}`);
     this.logger.log(`🔗 Calling API URL: ${baseUrl}/addDevice`);
 
     try {
@@ -56,6 +65,9 @@ export class DevicesService {
       this.logger.log(`Device successfully added to external API: ${response.data.msg || 'Success'}`);
 
       // Save to local database (location, machineType, and machineFor are only for local DB, not sent to external API)
+      // Convert shelterId to ObjectId for proper storage and querying
+      const shelterObjectId = new Types.ObjectId(shelterId);
+      
       const deviceData = {
         series: addDeviceDto.series,
         type: addDeviceDto.type,
@@ -66,13 +78,13 @@ export class DevicesService {
         machineType: addDeviceDto.machineType, // Only stored in local database
         machineFor: addDeviceDto.machineFor, // Only stored in local database
         customerId: parseInt(customerId, 10),
-        shelterId: shelterId, // Set shelterId from token
+        shelterId: shelterObjectId, // Set shelterId as ObjectId from token
       };
 
       // Check if device already exists within the same shelter
       const existing = await this.deviceModel.findOne({
         series: deviceData.series,
-        shelterId: shelterId,
+        shelterId: shelterObjectId,
       });
       if (existing) {
         // Update existing device
@@ -138,11 +150,19 @@ export class DevicesService {
     this.logger.log(`Querying devices for shelter: ${shelterId} (ObjectId: ${shelterObjectId.toString()})`);
 
     // Query with ObjectId - Mongoose will match ObjectId fields correctly
-    const devices = await this.deviceModel.find({
-      shelterId: shelterObjectId
-    }).sort({ name: 1 }).lean().exec();
+    const query = { shelterId: shelterObjectId };
+    this.logger.log(`Query filter: ${JSON.stringify({ shelterId: shelterObjectId.toString() })}`);
+    
+    const devices = await this.deviceModel.find(query).sort({ name: 1 }).lean().exec();
 
     this.logger.log(`Found ${devices.length} devices for shelter ${shelterId}`);
+    
+    // Log all device series and shelterIds for debugging
+    if (devices.length > 0) {
+      devices.forEach((device, index) => {
+        this.logger.log(`Device ${index + 1}: series=${device.series}, shelterId=${device.shelterId?.toString()}, name=${device.name}`);
+      });
+    }
 
     // Log first few device shelterIds for debugging
     if (devices.length > 0) {
@@ -203,10 +223,41 @@ export class DevicesService {
   }
 
   // Check device online status
-  async checkDeviceStatus(series: string) {
+  async checkDeviceStatus(series: string, shelterId?: string) {
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
-    const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
-    const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+    
+    // Get token and customerId from shelter if shelterId provided
+    let apiToken: string;
+    let customerId: string;
+    
+    if (shelterId) {
+      const shelter = await this.shelterModel.findById(shelterId).exec();
+      if (shelter) {
+        apiToken = shelter.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+        customerId = shelter.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+      } else {
+        // Fallback to config if shelter not found
+        apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+        customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+      }
+    } else {
+      // Try to find shelter by device series
+      const device = await this.deviceModel.findOne({ series }).exec();
+      if (device && device.shelterId) {
+        const shelter = await this.shelterModel.findById(device.shelterId).exec();
+        if (shelter) {
+          apiToken = shelter.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+          customerId = shelter.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+        } else {
+          apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+          customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+        }
+      } else {
+        // Fallback to config
+        apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+        customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+      }
+    }
 
     // Validate customer ID
     const cusIdValue = parseInt(customerId, 10);
@@ -218,6 +269,7 @@ export class DevicesService {
     const url = `${baseUrl}/getDeviceOnlineStatus?apiToken=${apiToken}&cusId=${cusIdValue}&series=${series}`;
 
     this.logger.log(`Checking device online status: ${series}`);
+    this.logger.log(`Using API Token: ${apiToken}, Customer ID: ${customerId}`);
     this.logger.log(`🔗 Calling API URL: ${url}`);
 
     try {

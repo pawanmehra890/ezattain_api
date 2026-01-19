@@ -50,6 +50,21 @@ export class WorkOrderEmailController {
   }
 
   /**
+   * Get all email addresses for the current shelter filtered by categoryId
+   */
+  @Get('category/:categoryId')
+  @HttpCode(HttpStatus.OK)
+  async findByCategoryId(@Param('categoryId') categoryId: string, @Request() req: any) {
+    const shelterId = req.user?.shelterId;
+
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID not found in token');
+    }
+
+    return this.workOrderEmailService.findByCategoryId(shelterId, categoryId);
+  }
+
+  /**
    * Get a single email address by ID (must belong to the shelter)
    */
   @Get(':id')

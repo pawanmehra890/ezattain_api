@@ -35,6 +35,10 @@ export class Room {
     // Multi-tenant: Connect room to shelter
     @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })
     shelterId: Types.ObjectId;
+
+    // Soft delete: Track when room was deleted
+    @Prop({ required: false })
+    deletedAt?: Date;
 }
 
 export const RoomSchema = SchemaFactory.createForClass(Room);

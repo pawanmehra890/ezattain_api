@@ -16,13 +16,17 @@ import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
 @Controller('check-in-check-out')
 export class CheckInCheckOutController {
-  constructor(private readonly checkInCheckOutService: CheckInCheckOutService) {}
+  constructor(private readonly checkInCheckOutService: CheckInCheckOutService) { }
 
   // Get all beds by room number
   @Get('rooms/:roomNumber/beds')
   @HttpCode(HttpStatus.OK)
-  async getBedsByRoomNumber(@Param('roomNumber') roomNumber: string) {
-    return this.checkInCheckOutService.getBedsByRoomNumber(roomNumber);
+  async getBedsByRoomNumber(
+    @Param('roomNumber') roomNumber: string,
+    @Request() req: any,
+  ) {
+    const shelterId = req.user?.shelterId;
+    return this.checkInCheckOutService.getBedsByRoomNumber(roomNumber, shelterId);
   }
 
   // Get user details by bed (when bed is selected)
@@ -31,8 +35,10 @@ export class CheckInCheckOutController {
   async getUserDetailsByBed(
     @Param('roomNumber') roomNumber: string,
     @Param('bedNumber') bedNumber: string,
+    @Request() req: any,
   ) {
-    return this.checkInCheckOutService.getUserDetailsByBed(roomNumber, bedNumber);
+    const shelterId = req.user?.shelterId;
+    return this.checkInCheckOutService.getUserDetailsByBed(roomNumber, bedNumber, shelterId);
   }
 
   // Check-in API

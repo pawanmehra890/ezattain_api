@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException, BadRequestException } from '@nes
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { WorkOrder, WorkOrderDocument } from './entities/work-order.entity';
+import { WorkOrderHistory, WorkOrderHistoryDocument } from './entities/work-order-history.entity';
 import { CreateWorkOrderDto } from './dto/create-work-order.dto';
 import { UpdateWorkOrderDto } from './dto/update-work-order.dto';
 import { SendWorkOrderEmailDto } from './dto/send-work-order-email.dto';
@@ -16,6 +17,7 @@ export class WorkOrdersService {
 
   constructor(
     @InjectModel(WorkOrder.name) private workOrderModel: Model<WorkOrderDocument>,
+    @InjectModel(WorkOrderHistory.name) private workOrderHistoryModel: Model<WorkOrderHistoryDocument>,
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     private readonly emailService: EmailService,
     private readonly workOrderEmailService: WorkOrderEmailService,
@@ -397,6 +399,8 @@ export class WorkOrdersService {
       throw new NotFoundException(`Work order with ID ${id} not found`);
     }
 
+    const previousStatus: string | undefined = workOrder.status;
+
     // Prepare update data - only include fields that are actually provided
     const updateData: any = {};
 
@@ -494,7 +498,15 @@ export class WorkOrdersService {
       }
     }
     if (updateWorkOrderDto.completedWorkInspectedDate !== undefined) {
-      updateData.completedWorkInspectedDate = new Date(updateWorkOrderDto.completedWorkInspectedDate);
+      if (!updateWorkOrderDto.completedWorkInspectedDate || updateWorkOrderDto.completedWorkInspectedDate === '') {
+        updateData.completedWorkInspectedDate = null;
+      } else {
+        const dateObj = new Date(updateWorkOrderDto.completedWorkInspectedDate);
+        if (isNaN(dateObj.getTime())) {
+          throw new BadRequestException(`Invalid completedWorkInspectedDate format: ${updateWorkOrderDto.completedWorkInspectedDate}`);
+        }
+        updateData.completedWorkInspectedDate = dateObj;
+      }
     }
 
     // Update work order - only update fields that were provided
@@ -505,12 +517,141 @@ export class WorkOrdersService {
 
     this.logger.log(`Work order updated: ${id}`);
 
+    // If status changed, record history entry
+    if (updateData.status && updateData.status !== previousStatus) {
+      try {
+        await this.workOrderHistoryModel.create({
+          workOrderId: updatedWorkOrder._id,
+          shelterId: updatedWorkOrder.shelterId,
+          fromStatus: previousStatus,
+          toStatus: updateData.status,
+          changedAt: new Date(),
+        } as Partial<WorkOrderHistory>);
+        this.logger.log(
+          `Work order status history recorded for ${id}: ${previousStatus || 'N/A'} -> ${updateData.status}`,
+        );
+      } catch (historyError: any) {
+        // Do not block the main update if history logging fails
+        this.logger.error(
+          `Failed to record work order history for ${id}: ${historyError.message}`,
+        );
+      }
+    }
+
     // Send email to active email addresses after update
     // Use specified emails if provided, otherwise use category-based filtering
     const workOrderShelterId = updatedWorkOrder.shelterId.toString();
     await this.sendWorkOrderEmails(id, workOrderShelterId, updateWorkOrderDto.emails);
 
     return updatedWorkOrder;
+  }
+
+  /**
+   * Get status change history for a work order
+   */
+  async getHistory(workOrderId: string, shelterId?: string) {
+    if (!Types.ObjectId.isValid(workOrderId)) {
+      throw new BadRequestException('Invalid work order ID');
+    }
+
+    const query: any = { workOrderId: new Types.ObjectId(workOrderId) };
+
+    if (shelterId && Types.ObjectId.isValid(shelterId)) {
+      query.shelterId = new Types.ObjectId(shelterId);
+    }
+
+    const history = await this.workOrderHistoryModel
+      .find(query)
+      .sort({ changedAt: 1, createdAt: 1 })
+      .lean()
+      .exec();
+
+    return history;
+  }
+
+  /**
+   * Get all work order history records (admin sees all, shelter sees only their own)
+   */
+  async getAllHistory(shelterId?: string, page: number = 1, limit: number = 10) {
+    const skip = (page - 1) * limit;
+    const query: any = {};
+
+    // Filter by shelter if provided
+    if (shelterId) {
+      query.shelterId = new Types.ObjectId(shelterId);
+    }
+
+    const [historyRecords, total] = await Promise.all([
+      this.workOrderHistoryModel
+        .find(query)
+        .populate('workOrderId', 'title status requesterName email')
+        .populate('shelterId', 'name code')
+        .sort({ changedAt: -1, createdAt: -1 }) // Most recent first
+        .skip(skip)
+        .limit(limit)
+        .exec(),
+      this.workOrderHistoryModel.countDocuments(query).exec(),
+    ]);
+
+    return {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+      data: historyRecords,
+    };
+  }
+
+  /**
+   * Get all work orders with their complete history
+   * - Admin: sees all work orders (can filter by shelterId query param)
+   * - Shelter: sees only their own work orders
+   */
+  async findAllWithHistory(shelterId?: string, page: number = 1, limit: number = 10) {
+    const skip = (page - 1) * limit;
+    const query: any = {};
+
+    // Filter by shelter if provided
+    if (shelterId) {
+      query.shelterId = new Types.ObjectId(shelterId);
+    }
+
+    const [workOrders, total] = await Promise.all([
+      this.workOrderModel
+        .find(query)
+        .populate('shelterId', 'name code')
+        .populate('categoryId', 'name')
+        .sort({ createdAt: -1 }) // Newest first
+        .skip(skip)
+        .limit(limit)
+        .exec(),
+      this.workOrderModel.countDocuments(query).exec(),
+    ]);
+
+    // Fetch history for each work order
+    const workOrdersWithHistory = await Promise.all(
+      workOrders.map(async (workOrder) => {
+        const history = await this.workOrderHistoryModel
+          .find({ workOrderId: workOrder._id })
+          .sort({ changedAt: 1, createdAt: 1 }) // Oldest first
+          .lean()
+          .exec();
+
+        const workOrderObj = workOrder.toObject();
+        return {
+          ...workOrderObj,
+          history: history || [],
+        };
+      }),
+    );
+
+    return {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+      data: workOrdersWithHistory,
+    };
   }
 
   /**

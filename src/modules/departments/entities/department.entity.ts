@@ -1,12 +1,12 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document } from 'mongoose';
+import { Document, Types } from 'mongoose';
 
 export type DepartmentDocument = Department & Document;
 
 @Schema({ timestamps: true, collection: 'departments' })
 export class Department {
-  @Prop({ required: true })
-  id: number;
+  @Prop()
+  id?: number;
 
   @Prop({ required: true })
   name: string;
@@ -31,6 +31,9 @@ export class Department {
 
   @Prop()
   customerId?: number;
+
+  @Prop({ type: Types.ObjectId, ref: 'Shelter' })
+  shelterId?: Types.ObjectId;
 }
 
 export const DepartmentSchema = SchemaFactory.createForClass(Department);

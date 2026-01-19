@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { CheckInCheckOut, CheckInCheckOutDocument } from './entities/check-in-check-out.entity';
 import { Attendance, AttendanceDocument } from '../attendance/entities/attendance.entity';
 import { CheckInDto } from './dto/check-in.dto';
@@ -22,6 +22,42 @@ export class CheckInCheckOutService {
     @InjectModel(Employee.name) private employeeModel: Model<EmployeeDocument>,
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
   ) { }
+
+  // Helper method to convert numeric bed suffix to letter (e.g., "201-1" -> "201-A", "201-2" -> "201-B")
+  private convertBedNumberToLetter(bedNumber: string): string {
+    // Check if bed number matches pattern like "201-1", "201-2", etc.
+    const match = bedNumber.match(/^(.+)-(\d+)$/);
+    if (match) {
+      const roomPart = match[1]; // e.g., "201"
+      const numericSuffix = parseInt(match[2], 10); // e.g., 1, 2, 3
+
+      // Convert number to letter (1 -> A, 2 -> B, 3 -> C, etc.)
+      if (numericSuffix >= 1 && numericSuffix <= 26) {
+        const letter = String.fromCharCode(64 + numericSuffix); // 65 is 'A', so 64 + 1 = 'A'
+        return `${roomPart}-${letter}`;
+      }
+    }
+    // If pattern doesn't match or number is out of range, return original
+    return bedNumber;
+  }
+
+  // Helper method to convert letter bed suffix to number (e.g., "201-A" -> "201-1", "201-B" -> "201-2")
+  private convertBedNumberToNumeric(bedNumber: string): string {
+    // Check if bed number matches pattern like "201-A", "201-B", etc.
+    const match = bedNumber.match(/^(.+)-([A-Z])$/);
+    if (match) {
+      const roomPart = match[1]; // e.g., "201"
+      const letterSuffix = match[2]; // e.g., "A", "B", "C"
+
+      // Convert letter to number (A -> 1, B -> 2, C -> 3, etc.)
+      const numericSuffix = letterSuffix.charCodeAt(0) - 64; // 'A' is 65, so 65 - 64 = 1
+      if (numericSuffix >= 1 && numericSuffix <= 26) {
+        return `${roomPart}-${numericSuffix}`;
+      }
+    }
+    // If pattern doesn't match, return original (might already be numeric format)
+    return bedNumber;
+  }
 
   // Helper method to get creator information from user token
   private async getCreatorInfo(user: any): Promise<{ createdByType: string; createdById: string; createdByName: string }> {
@@ -85,8 +121,22 @@ export class CheckInCheckOutService {
   }
 
   // Get all beds by room number - ALL BEDS (vacant, occupied, and out of order)
-  async getBedsByRoomNumber(roomNumber: string) {
-    const room = await this.roomModel.findOne({ roomNumber }).exec();
+  async getBedsByRoomNumber(roomNumber: string, shelterId?: string) {
+    const query: any = {
+      roomNumber,
+      deletedAt: { $exists: false } // Exclude deleted rooms
+    };
+
+    // Filter by shelterId if provided
+    if (shelterId) {
+      if (Types.ObjectId.isValid(shelterId)) {
+        query.shelterId = new Types.ObjectId(shelterId);
+      } else {
+        query.shelterId = shelterId;
+      }
+    }
+
+    const room = await this.roomModel.findOne(query).exec();
     if (!room) {
       throw new NotFoundException(`Room with number ${roomNumber} not found`);
     }
@@ -99,8 +149,11 @@ export class CheckInCheckOutService {
         bedStatus = 'occupied';
       }
 
+      // Convert numeric bed suffix to letter (e.g., "201-1" -> "201-A")
+      const displayBedNumber = this.convertBedNumberToLetter(bed.bedNumber);
+
       return {
-        bedNumber: bed.bedNumber,
+        bedNumber: displayBedNumber,
         status: bedStatus,
         assignedUserId: bed.assignedUserId || null,
         assignedClientName: bed.assignedClientName || null,
@@ -120,13 +173,29 @@ export class CheckInCheckOutService {
   }
 
   // Get user details by bed (when bed is selected)
-  async getUserDetailsByBed(roomNumber: string, bedNumber: string) {
-    const room = await this.roomModel.findOne({ roomNumber }).exec();
+  async getUserDetailsByBed(roomNumber: string, bedNumber: string, shelterId?: string) {
+    const query: any = {
+      roomNumber,
+      deletedAt: { $exists: false } // Exclude deleted rooms
+    };
+
+    // Filter by shelterId if provided
+    if (shelterId) {
+      if (Types.ObjectId.isValid(shelterId)) {
+        query.shelterId = new Types.ObjectId(shelterId);
+      } else {
+        query.shelterId = shelterId;
+      }
+    }
+
+    const room = await this.roomModel.findOne(query).exec();
     if (!room) {
       throw new NotFoundException(`Room with number ${roomNumber} not found`);
     }
 
-    const bed = room.beds.find(b => b.bedNumber === bedNumber);
+    // Convert letter format to numeric format for database lookup (e.g., "201-A" -> "201-1")
+    const numericBedNumber = this.convertBedNumberToNumeric(bedNumber);
+    const bed = room.beds.find(b => b.bedNumber === numericBedNumber || b.bedNumber === bedNumber);
     if (!bed) {
       throw new NotFoundException(`Bed with number ${bedNumber} not found in room ${roomNumber}`);
     }
@@ -134,22 +203,36 @@ export class CheckInCheckOutService {
     if (!bed.assignedUserId) {
       // Determine bed status: out of order > vacant
       const bedStatus = bed.status || 'vacant';
+      // Convert to letter format for display
+      const displayBedNumber = this.convertBedNumberToLetter(bed.bedNumber);
       return {
-        bedNumber: bed.bedNumber,
+        bedNumber: displayBedNumber,
         status: bedStatus,
         assignedUser: null,
         message: 'This bed is not assigned to any user',
       };
     }
 
-    // Get user details
-    const user = await this.userModel.findOne({ enrollId: bed.assignedUserId.toString() }).exec();
-    if (!user) {
-      throw new NotFoundException(`User with enrollId ${bed.assignedUserId} not found`);
+    // Get user details - filter by shelterId if provided
+    const userQuery: any = { enrollId: bed.assignedUserId.toString() };
+    if (shelterId) {
+      // Handle both ObjectId and string formats for shelterId
+      if (Types.ObjectId.isValid(shelterId)) {
+        userQuery.shelterId = new Types.ObjectId(shelterId);
+      } else {
+        userQuery.shelterId = shelterId;
+      }
     }
 
+    const user = await this.userModel.findOne(userQuery).exec();
+    if (!user) {
+      throw new NotFoundException(`User with enrollId ${bed.assignedUserId} not found${shelterId ? ' for this shelter' : ''}`);
+    }
+
+    // Convert to letter format for display
+    const displayBedNumber = this.convertBedNumberToLetter(bed.bedNumber);
     return {
-      bedNumber: bed.bedNumber,
+      bedNumber: displayBedNumber,
       status: 'occupied', // Bed is occupied when assigned
       assignedUser: {
         enrollId: user.enrollId,
@@ -164,12 +247,17 @@ export class CheckInCheckOutService {
 
   // Check-in: Assign user to bed and record check-in
   async checkIn(checkInDto: CheckInDto, requestUser?: any) {
-    const room = await this.roomModel.findOne({ roomNumber: checkInDto.roomNumber }).exec();
+    const room = await this.roomModel.findOne({
+      roomNumber: checkInDto.roomNumber,
+      deletedAt: { $exists: false } // Exclude deleted rooms
+    }).exec();
     if (!room) {
       throw new NotFoundException(`Room with number ${checkInDto.roomNumber} not found`);
     }
 
-    const bed = room.beds.find(b => b.bedNumber === checkInDto.bedNumber);
+    // Convert letter format to numeric format for database lookup (e.g., "201-A" -> "201-1")
+    const numericBedNumber = this.convertBedNumberToNumeric(checkInDto.bedNumber);
+    const bed = room.beds.find(b => b.bedNumber === numericBedNumber || b.bedNumber === checkInDto.bedNumber);
     if (!bed) {
       throw new NotFoundException(`Bed with number ${checkInDto.bedNumber} not found in room ${checkInDto.roomNumber}`);
     }
@@ -237,6 +325,7 @@ export class CheckInCheckOutService {
     const creatorInfo = await this.getCreatorInfo(requestUser);
 
     // Save to attendance table with source='manual' and action='arrive' (inout=0)
+    // Use bed.bedNumber (stored format) for consistency in database
     const attendanceRecord = new this.attendanceModel({
       id: uniqueId,
       staffId: checkInDto.enrollId, // Use enrollId as staffId
@@ -251,7 +340,7 @@ export class CheckInCheckOutService {
       event: 0,
       source: 'manual', // Mark as manual entry
       roomNumber: checkInDto.roomNumber,
-      bedNumber: checkInDto.bedNumber,
+      bedNumber: bed.bedNumber, // Use stored bed number (numeric format)
       deptId: user.departmentId,
       deptName: user.departmentId ? `Department ${user.departmentId}` : undefined,
       customerId: user.customerId,
@@ -262,19 +351,21 @@ export class CheckInCheckOutService {
     });
     await attendanceRecord.save();
 
+    // Convert to letter format for display
+    const displayBedNumber = this.convertBedNumberToLetter(bed.bedNumber);
     return {
       message: 'Arrival recorded successfully',
       attendanceRecord: {
         id: attendanceRecord.id,
         roomNumber: attendanceRecord.roomNumber,
-        bedNumber: attendanceRecord.bedNumber,
+        bedNumber: displayBedNumber,
         staffName: attendanceRecord.staffName,
         source: attendanceRecord.source,
         arriveTimeStr: attendanceRecord.arriveTimeStr,
         inout: attendanceRecord.inout, // 0 = arrive
       },
       bed: {
-        bedNumber: bed.bedNumber,
+        bedNumber: displayBedNumber,
         status: 'occupied',
         assignedUser: {
           enrollId: user.enrollId,
@@ -290,12 +381,17 @@ export class CheckInCheckOutService {
 
   // Check-out: Unassign user from bed and record check-out
   async checkOut(checkOutDto: CheckOutDto, requestUser?: any) {
-    const room = await this.roomModel.findOne({ roomNumber: checkOutDto.roomNumber }).exec();
+    const room = await this.roomModel.findOne({
+      roomNumber: checkOutDto.roomNumber,
+      deletedAt: { $exists: false } // Exclude deleted rooms
+    }).exec();
     if (!room) {
       throw new NotFoundException(`Room with number ${checkOutDto.roomNumber} not found`);
     }
 
-    const bed = room.beds.find(b => b.bedNumber === checkOutDto.bedNumber);
+    // Convert letter format to numeric format for database lookup (e.g., "201-A" -> "201-1")
+    const numericBedNumber = this.convertBedNumberToNumeric(checkOutDto.bedNumber);
+    const bed = room.beds.find(b => b.bedNumber === numericBedNumber || b.bedNumber === checkOutDto.bedNumber);
     if (!bed) {
       throw new NotFoundException(`Bed with number ${checkOutDto.bedNumber} not found in room ${checkOutDto.roomNumber}`);
     }
@@ -359,6 +455,7 @@ export class CheckInCheckOutService {
     const creatorInfo = await this.getCreatorInfo(requestUser);
 
     // Save to attendance table with source='manual' and action='departure' (inout=1)
+    // Use bed.bedNumber (stored format) for consistency in database
     const attendanceRecord = new this.attendanceModel({
       id: uniqueId,
       staffId: checkOutDto.enrollId, // Use enrollId as staffId
@@ -373,7 +470,7 @@ export class CheckInCheckOutService {
       event: 0,
       source: 'manual', // Mark as manual entry
       roomNumber: checkOutDto.roomNumber,
-      bedNumber: checkOutDto.bedNumber,
+      bedNumber: bed.bedNumber, // Use stored bed number (numeric format)
       deptId: user.departmentId,
       deptName: user.departmentId ? `Department ${user.departmentId}` : undefined,
       customerId: user.customerId,
@@ -384,19 +481,21 @@ export class CheckInCheckOutService {
     });
     await attendanceRecord.save();
 
+    // Convert to letter format for display
+    const displayBedNumber = this.convertBedNumberToLetter(bed.bedNumber);
     return {
       message: 'Departure recorded successfully',
       attendanceRecord: {
         id: attendanceRecord.id,
         roomNumber: attendanceRecord.roomNumber,
-        bedNumber: attendanceRecord.bedNumber,
+        bedNumber: displayBedNumber,
         staffName: attendanceRecord.staffName,
         source: attendanceRecord.source,
         arriveTimeStr: attendanceRecord.arriveTimeStr,
         inout: attendanceRecord.inout, // 1 = departure
       },
       bed: {
-        bedNumber: bed.bedNumber,
+        bedNumber: displayBedNumber,
         status: bed.status, // Return actual bed status (vacant or out of order)
         assignedUser: null,
       },

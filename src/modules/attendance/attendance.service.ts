@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { Attendance, AttendanceDocument } from './entities/attendance.entity';
 import { CreateAttendanceDto } from './dto/create-attendance.dto';
 import { BulkCreateAttendanceDto } from './dto/bulk-create-attendance.dto';
@@ -18,6 +18,14 @@ export class AttendanceService {
     @InjectModel(Room.name) private roomModel: Model<RoomDocument>,
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
   ) { }
+
+  // Helper method to convert shelterId string to ObjectId for attendance queries
+  private convertShelterIdToObjectId(shelterId: string): Types.ObjectId | string {
+    if (Types.ObjectId.isValid(shelterId)) {
+      return new Types.ObjectId(shelterId);
+    }
+    return shelterId;
+  }
 
   // Helper function to normalize date to YYYY-MM-DD format
   // Accepts: MM/DD/YYYY, DD/MM/YYYY, or YYYY-MM-DD
@@ -186,6 +194,11 @@ export class AttendanceService {
     const query: any = {};
 
     if (filters.shelterId) {
+      // Convert shelterId string to ObjectId for proper query matching
+      const shelterObjectId = Types.ObjectId.isValid(filters.shelterId)
+        ? new Types.ObjectId(filters.shelterId)
+        : filters.shelterId;
+
       // Build device query - filter by shelterId and optionally by machineType and machineFor
       const deviceQuery: any = { shelterId: filters.shelterId };
       if (filters.machineType) {
@@ -220,13 +233,13 @@ export class AttendanceService {
           // This handles cases where attendance records have shelterId set but series might not match
           query.$or = [
             { series: { $in: allSeries } },
-            { shelterId: filters.shelterId },
+            { shelterId: shelterObjectId },
           ];
           this.logger.log(`Filtering attendance by series in [${allSeries.join(', ')}] OR shelterId ${filters.shelterId}${machineTypeInfo}${machineForInfo}`);
         } else {
           // Normal filtering: show attendance by shelterId OR series
           query.$or = [
-            { shelterId: filters.shelterId },
+            { shelterId: shelterObjectId },
             { series: { $in: allSeries } },
           ];
           this.logger.log(`Filtering attendance by shelterId ${filters.shelterId} OR series in [${allSeries.join(', ')}]`);
@@ -235,7 +248,7 @@ export class AttendanceService {
         this.logger.warn(`No devices found for shelter ${filters.shelterId}${machineTypeInfo}${machineForInfo}`);
         // If no devices found, still allow matching by shelterId directly
         // This handles cases where attendance records have shelterId set but no devices exist
-        query.shelterId = filters.shelterId;
+        query.shelterId = shelterObjectId;
         this.logger.log(`No devices found, filtering by shelterId ${filters.shelterId} directly`);
       }
     }
@@ -462,7 +475,7 @@ export class AttendanceService {
           delete query.source;
         }
         if (query.shelterId) {
-          andConditions.push({ shelterId: query.shelterId });
+          andConditions.push({ shelterId: this.convertShelterIdToObjectId(query.shelterId) });
           delete query.shelterId;
         }
         query.$and = andConditions;
@@ -828,14 +841,15 @@ export class AttendanceService {
       // Get all devices belonging to this shelter
       const devices = await this.deviceModel.find({ shelterId }).exec();
       const deviceSeries = devices.map(d => d.series).filter(s => s);
+      const shelterObjectId = this.convertShelterIdToObjectId(shelterId);
 
       if (deviceSeries.length > 0) {
         query.$or = [
-          { shelterId: shelterId },
+          { shelterId: shelterObjectId },
           { series: { $in: deviceSeries } },
         ];
       } else {
-        query.shelterId = shelterId;
+        query.shelterId = shelterObjectId;
       }
     }
     return this.attendanceModel.find(query).sort({ arriveTimeStr: -1 }).exec();
@@ -849,14 +863,15 @@ export class AttendanceService {
       // Get all devices belonging to this shelter
       const devices = await this.deviceModel.find({ shelterId }).exec();
       const deviceSeries = devices.map(d => d.series).filter(s => s);
+      const shelterObjectId = this.convertShelterIdToObjectId(shelterId);
 
       if (deviceSeries.length > 0) {
         query.$or = [
-          { shelterId: shelterId },
+          { shelterId: shelterObjectId },
           { series: { $in: deviceSeries } },
         ];
       } else {
-        query.shelterId = shelterId;
+        query.shelterId = shelterObjectId;
       }
     }
     return this.attendanceModel.find(query).sort({ arriveTimeStr: -1 }).exec();
@@ -875,14 +890,15 @@ export class AttendanceService {
       // Get all devices belonging to this shelter
       const devices = await this.deviceModel.find({ shelterId }).exec();
       const deviceSeries = devices.map(d => d.series).filter(s => s);
+      const shelterObjectId = this.convertShelterIdToObjectId(shelterId);
 
       if (deviceSeries.length > 0) {
         query.$or = [
-          { shelterId: shelterId },
+          { shelterId: shelterObjectId },
           { series: { $in: deviceSeries } },
         ];
       } else {
-        query.shelterId = shelterId;
+        query.shelterId = shelterObjectId;
       }
     }
     return this.attendanceModel
@@ -899,14 +915,15 @@ export class AttendanceService {
       // Get all devices belonging to this shelter
       const devices = await this.deviceModel.find({ shelterId }).exec();
       const deviceSeries = devices.map(d => d.series).filter(s => s);
+      const shelterObjectId = this.convertShelterIdToObjectId(shelterId);
 
       if (deviceSeries.length > 0) {
         query.$or = [
-          { shelterId: shelterId },
+          { shelterId: shelterObjectId },
           { series: { $in: deviceSeries } },
         ];
       } else {
-        query.shelterId = shelterId;
+        query.shelterId = shelterObjectId;
       }
     }
     return this.attendanceModel.find(query).sort({ arriveTimeStr: -1 }).exec();
@@ -1036,13 +1053,14 @@ export class AttendanceService {
           }
         } else {
           // Normal filtering: show attendance by shelterId OR series
+          const shelterObjectId = this.convertShelterIdToObjectId(filters.shelterId);
           if (allSeries.length > 0) {
             query.$or = [
-              { shelterId: filters.shelterId },
+              { shelterId: shelterObjectId },
               { series: { $in: allSeries } },
             ];
           } else {
-            query.shelterId = filters.shelterId;
+            query.shelterId = shelterObjectId;
           }
         }
       } else if ((filters.machineType || filters.machineFor) && allSeries.length > 0) {

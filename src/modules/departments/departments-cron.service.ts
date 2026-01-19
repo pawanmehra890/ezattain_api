@@ -79,7 +79,7 @@ export class DepartmentCronService {
         for (const shelter of shelters) {
             try {
                 this.logger.log(`\n=== Syncing departments for shelter: ${shelter.name} (${shelter.code}) ===`);
-                const shelterSynced = await this.syncDepartmentDataForShelter(shelter.token || null, shelter.customerId || null);
+                const shelterSynced = await this.syncDepartmentDataForShelter(shelter.token || null, shelter.customerId || null, shelter._id.toString());
                 totalSyncedAllShelters += shelterSynced;
                 this.logger.log(`Completed sync for shelter ${shelter.name}: ${shelterSynced} records`);
             } catch (error) {
@@ -96,12 +96,21 @@ export class DepartmentCronService {
     /**
      * Sync department data for a specific shelter using its token and customerId
      */
-    private async syncDepartmentDataForShelter(apiToken: string | null, customerId: string | null) {
+    private async syncDepartmentDataForShelter(apiToken: string | null, customerId: string | null, shelterId: string | null = null) {
         const startTime = Date.now();
         const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
-        // Use shelter's token/customerId or fallback to config
+
+        // Use shelter's token/customerId (dynamic) or fallback to config only if not provided
         const finalApiToken = apiToken || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
         const finalCustomerId = customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+
+        // Log which source is being used
+        if (apiToken && customerId) {
+            this.logger.log(`Using DYNAMIC credentials from shelter: Token=${apiToken}, CustomerId=${customerId}`);
+        } else {
+            this.logger.warn(`Using FALLBACK config credentials: Token=${finalApiToken}, CustomerId=${finalCustomerId}`);
+        }
+
         const pageLimit = parseInt(this.configService.get<string>('YUNATT_PAGE_LIMIT') || '50', 10);
 
         // Get current date in YYYY-MM-DD format
@@ -159,7 +168,7 @@ export class DepartmentCronService {
                 });
 
                 // Sync to local database using bulk create
-                const result = await this.departmentsService.bulkCreate({ rows: departmentRecords });
+                const result = await this.departmentsService.bulkCreate({ rows: departmentRecords }, shelterId || undefined);
                 totalSynced += result.results.created + result.results.updated;
 
                 // Check if there are more pages

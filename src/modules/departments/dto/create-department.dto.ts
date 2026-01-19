@@ -2,8 +2,8 @@ import { IsNumber, IsString, IsOptional, IsNotEmpty } from 'class-validator';
 
 export class CreateDepartmentDto {
   @IsNumber()
-  @IsNotEmpty()
-  id: number;
+  @IsOptional()
+  id?: number;
 
   @IsString()
   @IsNotEmpty()

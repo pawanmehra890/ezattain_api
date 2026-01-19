@@ -203,7 +203,7 @@ export class EmployeesService {
       // department field stores the department id from Yunatt as string/number
       baseConditions.department = departmentId;
     }
-    
+
     let finalQuery: any;
     if (search) {
       const searchTrimmed = search.trim();
@@ -334,11 +334,11 @@ export class EmployeesService {
       .populate('shelterId', 'name code')
       .lean()
       .exec();
-    
+
     if (!employee) {
       throw new NotFoundException('Employee not found');
     }
-    
+
     if (!employee.isActive) {
       throw new BadRequestException('Employee account is inactive');
     }
@@ -855,7 +855,9 @@ export class EmployeesService {
 
     const deptMap = new Map<number, string>();
     departments.forEach((d) => {
-      deptMap.set(d.id, d.name);
+      if (d.id !== undefined && d.id !== null) {
+        deptMap.set(d.id, d.name);
+      }
     });
 
     return employees.map((e) => {

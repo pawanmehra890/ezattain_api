@@ -522,9 +522,16 @@ export class UsersService {
 
   // Add user to external API and local database
   async addUser(addUserDto: AddUserDto, shelterId: string, employeeId?: string) {
+    // Get shelter to retrieve token and customerId
+    const shelter = await this.shelterModel.findById(shelterId).exec();
+    if (!shelter) {
+      throw new BadRequestException(`Shelter with ID ${shelterId} not found`);
+    }
+
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
-    const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
-    const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+    // Use shelter's token/customerId or fallback to config
+    const apiToken = shelter.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+    const customerId = shelter.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
 
     // Check if user already exists (by id/enrollId) - check BEFORE calling external API
     const existing = await this.userModel.findOne({ id: addUserDto.enrollId });
@@ -557,6 +564,7 @@ export class UsersService {
     };
 
     this.logger.log(`Adding user to external API: ${addUserDto.name} (${addUserDto.staffNumber})`);
+    this.logger.log(`Using API Token: ${apiToken}, Customer ID: ${customerId}`);
     this.logger.log(`🔗 Calling API URL: ${baseUrl}/addUser`);
     this.logger.log(`📤 Request body: ${JSON.stringify(requestBody, null, 2)}`);
 
@@ -633,9 +641,36 @@ export class UsersService {
       throw new BadRequestException('enrollId array is required and must not be empty');
     }
 
+    // Get shelterId from first user to determine which shelter's credentials to use
+    const firstEnrollId = removeUserDto.enrollId[0];
+    const firstEnrollIdStr = typeof firstEnrollId === 'number' ? firstEnrollId.toString() : String(firstEnrollId);
+    const firstUser = await this.userModel.findOne({
+      $or: [
+        { enrollId: firstEnrollIdStr },
+        { id: typeof firstEnrollId === 'number' ? firstEnrollId : parseInt(firstEnrollIdStr, 10) },
+      ],
+    }).exec();
+
+    let apiToken: string;
+    let customerId: string;
+
+    if (firstUser && firstUser.shelterId) {
+      const shelter = await this.shelterModel.findById(firstUser.shelterId).exec();
+      if (shelter) {
+        apiToken = shelter.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+        customerId = shelter.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+      } else {
+        // Fallback to config if shelter not found
+        apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+        customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+      }
+    } else {
+      // Fallback to config if no user found or no shelterId
+      apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+      customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+    }
+
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
-    const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
-    const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
 
     // Validate and parse customer ID
     const cusIdValue = parseInt(customerId, 10);
@@ -651,6 +686,7 @@ export class UsersService {
     };
 
     this.logger.log(`Removing users from external API: ${removeUserDto.enrollId.join(', ')}`);
+    this.logger.log(`Using API Token: ${apiToken}, Customer ID: ${customerId}`);
     this.logger.log(`🔗 Calling API URL: ${baseUrl}/removeUser`);
     this.logger.log(`Request payload: ${JSON.stringify(requestBody)}`);
     this.logger.log(`cusId value: ${cusIdValue}, type: ${typeof cusIdValue}`);
@@ -799,17 +835,7 @@ export class UsersService {
       throw new BadRequestException('enrollId is required');
     }
 
-    const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
-    const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
-    const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
-
-    // Validate and parse customer ID
-    const cusIdValue = parseInt(customerId, 10);
-    if (isNaN(cusIdValue) || cusIdValue <= 0) {
-      throw new Error(`Invalid customer ID: ${customerId}. Please check YUNATT_CUSTOMER_ID configuration.`);
-    }
-
-    // Find user in local database first
+    // Find user in local database first to get shelterId
     const enrollIdStr = updateUserDto.enrollId.toString();
     const enrollIdNum = typeof updateUserDto.enrollId === 'number' ? updateUserDto.enrollId : parseInt(enrollIdStr, 10);
 
@@ -830,6 +856,41 @@ export class UsersService {
     }
 
     this.logger.log(`✅ Found user in staff_users: id=${existingUser.id}, enrollId="${existingUser.enrollId}", name="${existingUser.name}"`);
+
+    // Get shelter to retrieve token and customerId
+    let shelterId: string | undefined;
+    if (existingUser.shelterId) {
+      shelterId = existingUser.shelterId.toString();
+    } else if (updateUserDto.shelterId) {
+      shelterId = updateUserDto.shelterId;
+    }
+
+    let apiToken: string;
+    let customerId: string;
+
+    if (shelterId) {
+      const shelter = await this.shelterModel.findById(shelterId).exec();
+      if (shelter) {
+        apiToken = shelter.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+        customerId = shelter.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+      } else {
+        // Fallback to config if shelter not found
+        apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+        customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+      }
+    } else {
+      // Fallback to config if no shelterId
+      apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+      customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+    }
+
+    const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
+
+    // Validate and parse customer ID
+    const cusIdValue = parseInt(customerId, 10);
+    if (isNaN(cusIdValue) || cusIdValue <= 0) {
+      throw new Error(`Invalid customer ID: ${customerId}. Please check YUNATT_CUSTOMER_ID configuration.`);
+    }
 
     // Prepare request body for external API
     // Only include fields that are provided and should be sent to external API
@@ -854,6 +915,7 @@ export class UsersService {
     }
 
     this.logger.log(`Updating user in external API: enrollId ${updateUserDto.enrollId}`);
+    this.logger.log(`Using API Token: ${apiToken}, Customer ID: ${customerId}`);
     this.logger.log(`🔗 Calling API URL: ${baseUrl}/updateUser`);
     this.logger.log(`📤 Request payload: ${JSON.stringify(requestBody)}`);
 

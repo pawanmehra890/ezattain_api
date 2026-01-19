@@ -242,7 +242,9 @@ export class RoomsService {
 
   // Get all rooms (with beds) - optional shelterId filter for admin
   async findAll(shelterId?: string, roomNumber?: string, status?: string, includeShelterName: boolean = false) {
-    const query: any = {};
+    const query: any = {
+      deletedAt: { $exists: false } // Exclude deleted rooms
+    };
     if (shelterId) {
       query.shelterId = shelterId; // Filter by shelter if provided
     }
@@ -335,7 +337,10 @@ export class RoomsService {
     }
 
     // Build query
-    const query: any = { shelterId: shelterObjectId };
+    const query: any = { 
+      shelterId: shelterObjectId,
+      deletedAt: { $exists: false } // Exclude deleted rooms
+    };
     if (roomNumber) {
       // Filter by room number (case-insensitive partial match)
       query.roomNumber = { $regex: roomNumber, $options: 'i' };
@@ -351,7 +356,8 @@ export class RoomsService {
         $or: [
           { shelterId: shelterId },
           { shelterId: new Types.ObjectId(shelterId) }
-        ]
+        ],
+        deletedAt: { $exists: false } // Exclude deleted rooms
       };
       if (roomNumber) {
         fallbackQuery.roomNumber = { $regex: roomNumber, $options: 'i' };
@@ -426,7 +432,10 @@ export class RoomsService {
 
   // Get room by room number (within shelter)
   async findByRoomNumber(roomNumber: string, shelterId?: string) {
-    const query: any = { roomNumber };
+    const query: any = { 
+      roomNumber,
+      deletedAt: { $exists: false } // Exclude deleted rooms
+    };
     if (shelterId) {
       query.shelterId = shelterId; // Filter by shelter if provided
     }
@@ -497,9 +506,12 @@ export class RoomsService {
       throw new BadRequestException('Invalid room ID');
     }
 
-    // First, find the room by ID
+    // First, find the room by ID (exclude deleted rooms)
     const roomObjectId = new Types.ObjectId(roomId);
-    let room = await this.roomModel.findById(roomObjectId).exec();
+    let room = await this.roomModel.findOne({ 
+      _id: roomObjectId,
+      deletedAt: { $exists: false } // Exclude deleted rooms
+    }).exec();
     
     if (!room) {
       throw new NotFoundException(`Room with ID ${roomId} not found`);
@@ -547,7 +559,10 @@ export class RoomsService {
 
   // Delete room (group delete) - Check if any bed is active first
   async deleteRoom(roomId: string, shelterId?: string) {
-    const query: any = { _id: roomId };
+    const query: any = { 
+      _id: roomId,
+      deletedAt: { $exists: false } // Only find non-deleted rooms
+    };
     if (shelterId) {
       query.shelterId = shelterId;
     }
@@ -565,8 +580,9 @@ export class RoomsService {
       });
     }
 
-    // Delete the room
-    await this.roomModel.findByIdAndDelete(roomId).exec();
+    // Soft delete: Set deletedAt timestamp instead of actually deleting
+    room.deletedAt = new Date();
+    await room.save();
 
     return {
       status: 'success',
@@ -688,7 +704,10 @@ export class RoomsService {
 
   // API 2: Add bed(s) to existing room
   async addBedToRoom(roomId: string, addBedToRoomDto: AddBedToRoomDto, shelterId?: string) {
-    const query: any = { _id: roomId };
+    const query: any = { 
+      _id: roomId,
+      deletedAt: { $exists: false } // Exclude deleted rooms
+    };
     if (shelterId) {
       query.shelterId = shelterId;
     }
@@ -743,11 +762,16 @@ export class RoomsService {
   async assignUserToBed(roomId: string, bedNumber: string, assignUserToBedDto: AssignUserToBedDto, shelterId?: string) {
     const query: any = { _id: roomId };
     if (shelterId) {
-      query.shelterId = shelterId;
+      // Convert shelterId to ObjectId for proper query matching
+      if (Types.ObjectId.isValid(shelterId)) {
+        query.shelterId = new Types.ObjectId(shelterId);
+      } else {
+        query.shelterId = shelterId;
+      }
     }
     const room = await this.roomModel.findOne(query).exec();
     if (!room) {
-      throw new NotFoundException(`Room with ID ${roomId} not found`);
+      throw new NotFoundException(`Room with ID ${roomId} not found${shelterId ? ' in this shelter' : ''}`);
     }
 
     // Find the bed
@@ -845,11 +869,16 @@ export class RoomsService {
   async unassignUserFromBed(roomId: string, bedNumber: string, shelterId?: string) {
     const query: any = { _id: roomId };
     if (shelterId) {
-      query.shelterId = shelterId;
+      // Convert shelterId to ObjectId for proper query matching
+      if (Types.ObjectId.isValid(shelterId)) {
+        query.shelterId = new Types.ObjectId(shelterId);
+      } else {
+        query.shelterId = shelterId;
+      }
     }
     const room = await this.roomModel.findOne(query).exec();
     if (!room) {
-      throw new NotFoundException(`Room with ID ${roomId} not found`);
+      throw new NotFoundException(`Room with ID ${roomId} not found${shelterId ? ' in this shelter' : ''}`);
     }
 
     // Find the bed
@@ -891,7 +920,9 @@ export class RoomsService {
 
   // API 6: Get all bed assignments with user details
   async getAllBedAssignments(shelterId?: string) {
-    const query: any = {};
+    const query: any = {
+      deletedAt: { $exists: false } // Exclude deleted rooms
+    };
     if (shelterId) {
       query.shelterId = shelterId; // Filter by shelter if provided
     }
@@ -1028,8 +1059,11 @@ export class RoomsService {
         shelterObjectId = shelterId;
       }
 
-      // Query rooms - try with ObjectId first
-      rooms = await this.roomModel.find({ shelterId: shelterObjectId }).sort({ createdAt: -1 }).lean().exec(); // Sort by newest first
+      // Query rooms - try with ObjectId first (exclude deleted rooms)
+      rooms = await this.roomModel.find({ 
+        shelterId: shelterObjectId,
+        deletedAt: { $exists: false } // Exclude deleted rooms
+      }).sort({ createdAt: -1 }).lean().exec(); // Sort by newest first
 
       // If no rooms found and shelterId is a valid ObjectId string, try querying with string format
       if (rooms.length === 0 && Types.ObjectId.isValid(shelterId)) {
@@ -1038,14 +1072,17 @@ export class RoomsService {
           $or: [
             { shelterId: shelterId },
             { shelterId: new Types.ObjectId(shelterId) }
-          ]
+          ],
+          deletedAt: { $exists: false } // Exclude deleted rooms
         } as any).sort({ createdAt: -1 }).lean().exec(); // Sort by newest first
       }
 
       this.logger.log(`Found ${rooms.length} rooms for shelterId: ${shelterId}`);
     } else {
-      // No shelterId - get all rooms
-      rooms = await this.roomModel.find({}).sort({ createdAt: -1 }).lean().exec(); // Sort by newest first
+      // No shelterId - get all rooms (exclude deleted)
+      rooms = await this.roomModel.find({ 
+        deletedAt: { $exists: false } // Exclude deleted rooms
+      }).sort({ createdAt: -1 }).lean().exec(); // Sort by newest first
       this.logger.log(`Found ${rooms.length} rooms (no shelterId filter)`);
     }
 
@@ -1173,7 +1210,9 @@ export class RoomsService {
 
   // API 9: Get all bedrooms (beds) with room information
   async getAllBedrooms(shelterId?: string) {
-    const query: any = {};
+    const query: any = {
+      deletedAt: { $exists: false } // Exclude deleted rooms
+    };
     if (shelterId) {
       // Use shelterId directly - Mongoose will handle conversion automatically
       // Try both ObjectId and string formats to handle data inconsistencies

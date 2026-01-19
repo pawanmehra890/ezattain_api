@@ -6,7 +6,10 @@ import {
     Param,
     HttpCode,
     HttpStatus,
+    UseGuards,
+    Request,
 } from '@nestjs/common';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { DepartmentsService } from './departments.service';
 import { DepartmentCronService } from './departments-cron.service';
 import { CreateDepartmentDto } from './dto/create-department.dto';
@@ -14,6 +17,7 @@ import { BulkCreateDepartmentDto } from './dto/bulk-create-department.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
 @Controller('departments')
+@UseGuards(JwtAuthGuard)
 export class DepartmentsController {
     constructor(
         private readonly departmentsService: DepartmentsService,
@@ -22,8 +26,9 @@ export class DepartmentsController {
 
     @Post()
     @HttpCode(HttpStatus.CREATED)
-    async create(@Body() createDepartmentDto: CreateDepartmentDto) {
-        return this.departmentsService.create(createDepartmentDto);
+    async create(@Body() createDepartmentDto: CreateDepartmentDto, @Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        return this.departmentsService.create(createDepartmentDto, shelterId);
     }
 
     @Post('bulk')
@@ -33,8 +38,10 @@ export class DepartmentsController {
     }
 
     @Get()
-    async findAll() {
-        return this.departmentsService.findAll();
+    async findAll(@Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        // Admin (no shelterId) sees all, Shelter user sees only theirs
+        return this.departmentsService.findAll(shelterId);
     }
 
     @Get(':id')

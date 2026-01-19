@@ -67,7 +67,7 @@ export class DevicesService {
       // Save to local database (location, machineType, and machineFor are only for local DB, not sent to external API)
       // Convert shelterId to ObjectId for proper storage and querying
       const shelterObjectId = new Types.ObjectId(shelterId);
-      
+
       const deviceData = {
         series: addDeviceDto.series,
         type: addDeviceDto.type,
@@ -149,32 +149,58 @@ export class DevicesService {
 
     this.logger.log(`Querying devices for shelter: ${shelterId} (ObjectId: ${shelterObjectId.toString()})`);
 
-    // Query with ObjectId - Mongoose will match ObjectId fields correctly
-    const query = { shelterId: shelterObjectId };
-    this.logger.log(`Query filter: ${JSON.stringify({ shelterId: shelterObjectId.toString() })}`);
-    
+    // Query with $or to match both ObjectId and string formats (for backward compatibility)
+    // This handles cases where some devices might have string shelterId and others have ObjectId
+    const query = {
+      $or: [
+        { shelterId: shelterObjectId },
+        { shelterId: shelterId }, // Also match string format
+        { shelterId: shelterObjectId.toString() } // Match string representation of ObjectId
+      ]
+    };
+    this.logger.log(`Query filter: ${JSON.stringify(query)}`);
+
     const devices = await this.deviceModel.find(query).sort({ name: 1 }).lean().exec();
 
     this.logger.log(`Found ${devices.length} devices for shelter ${shelterId}`);
-    
+
     // Log all device series and shelterIds for debugging
     if (devices.length > 0) {
       devices.forEach((device, index) => {
-        this.logger.log(`Device ${index + 1}: series=${device.series}, shelterId=${device.shelterId?.toString()}, name=${device.name}`);
+        const deviceShelterId = device.shelterId?.toString ? device.shelterId.toString() : String(device.shelterId);
+        const shelterIdType = device.shelterId instanceof Types.ObjectId ? 'ObjectId' : typeof device.shelterId;
+        this.logger.log(`Device ${index + 1}: series=${device.series}, shelterId=${deviceShelterId} (${shelterIdType}), name=${device.name}`);
       });
-    }
-
-    // Log first few device shelterIds for debugging
-    if (devices.length > 0) {
-      this.logger.log(`Sample device shelterIds: ${devices.slice(0, 3).map(d => d.shelterId?.toString()).join(', ')}`);
     } else {
-      // If no devices found, check if there are any devices at all
-      const totalDevices = await this.deviceModel.countDocuments().exec();
-      this.logger.warn(`No devices found for shelter ${shelterId}. Total devices in database: ${totalDevices}`);
+      // Debug: Check what devices exist in the database for this shelter
+      this.logger.warn(`No devices found with $or query. Checking all devices in database...`);
 
-      // Check if there are devices with similar shelterId (for debugging)
-      const allDevices = await this.deviceModel.find().select('series shelterId').limit(5).lean().exec();
-      this.logger.warn(`Sample device shelterIds in DB: ${allDevices.map(d => ({ series: d.series, shelterId: d.shelterId?.toString() })).join(', ')}`);
+      // Try to find devices with raw query to see what's actually stored
+      const allDevices = await this.deviceModel.find({}).select('series shelterId name').lean().exec();
+      this.logger.log(`Total devices in database: ${allDevices.length}`);
+
+      // Check devices that might match this shelterId (in any format)
+      const matchingDevices = allDevices.filter(device => {
+        const deviceShelterId = device.shelterId?.toString ? device.shelterId.toString() : String(device.shelterId);
+        return deviceShelterId === shelterId ||
+          deviceShelterId === shelterObjectId.toString() ||
+          (device.shelterId instanceof Types.ObjectId && device.shelterId.equals(shelterObjectId));
+      });
+
+      this.logger.log(`Found ${matchingDevices.length} devices that might match shelter ${shelterId} (checking all formats):`);
+      matchingDevices.forEach((device, index) => {
+        const deviceShelterId = device.shelterId?.toString ? device.shelterId.toString() : String(device.shelterId);
+        const shelterIdType = device.shelterId instanceof Types.ObjectId ? 'ObjectId' : typeof device.shelterId;
+        this.logger.log(`  Matching Device ${index + 1}: series=${device.series}, shelterId=${deviceShelterId} (${shelterIdType}), name=${device.name}`);
+      });
+
+      // Also show first 10 devices regardless of shelter
+      this.logger.log(`First 10 devices in database (all shelters):`);
+      allDevices.slice(0, 10).forEach((device, index) => {
+        const deviceShelterId = device.shelterId?.toString ? device.shelterId.toString() : String(device.shelterId);
+        const shelterIdType = device.shelterId instanceof Types.ObjectId ? 'ObjectId' : typeof device.shelterId;
+        this.logger.log(`  Device ${index + 1}: series=${device.series}, shelterId=${deviceShelterId} (${shelterIdType}), name=${device.name}`);
+      });
     }
 
     return this.enrichWithShelterName(devices);
@@ -225,11 +251,11 @@ export class DevicesService {
   // Check device online status
   async checkDeviceStatus(series: string, shelterId?: string) {
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
-    
+
     // Get token and customerId from shelter if shelterId provided
     let apiToken: string;
     let customerId: string;
-    
+
     if (shelterId) {
       const shelter = await this.shelterModel.findById(shelterId).exec();
       if (shelter) {

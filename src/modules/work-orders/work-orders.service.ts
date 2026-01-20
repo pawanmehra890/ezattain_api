@@ -321,13 +321,38 @@ export class WorkOrdersService {
   /**
    * Get all work orders (admin sees all, shelter sees only their own)
    */
-  async findAll(shelterId?: string, page: number = 1, limit: number = 10) {
+  async findAll(shelterId?: string, page: number = 1, limit: number = 10, startDate?: string, endDate?: string) {
     const skip = (page - 1) * limit;
     const query: any = {};
 
     // Filter by shelter if provided
     if (shelterId) {
       query.shelterId = new Types.ObjectId(shelterId);
+    }
+
+    // Filter by date range if provided
+    if (startDate || endDate) {
+      query.requestDate = {};
+
+      if (startDate) {
+        const start = new Date(startDate);
+        if (isNaN(start.getTime())) {
+          throw new BadRequestException('Invalid startDate format');
+        }
+        // Set to start of day
+        start.setHours(0, 0, 0, 0);
+        query.requestDate.$gte = start;
+      }
+
+      if (endDate) {
+        const end = new Date(endDate);
+        if (isNaN(end.getTime())) {
+          throw new BadRequestException('Invalid endDate format');
+        }
+        // Set to end of day
+        end.setHours(23, 59, 59, 999);
+        query.requestDate.$lte = end;
+      }
     }
 
     const [workOrders, total] = await Promise.all([

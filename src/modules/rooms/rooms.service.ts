@@ -242,9 +242,15 @@ export class RoomsService {
 
   // Get all rooms (with beds) - optional shelterId filter for admin
   async findAll(shelterId?: string, roomNumber?: string, status?: string, includeShelterName: boolean = false) {
-    const query: any = {
-      deletedAt: { $exists: false } // Exclude deleted rooms
+    // Build base query - exclude deleted rooms (where deletedAt doesn't exist or is null)
+    const baseQuery: any = {
+      $or: [
+        { deletedAt: { $exists: false } },
+        { deletedAt: null }
+      ]
     };
+    
+    const query: any = { ...baseQuery };
     if (shelterId) {
       query.shelterId = shelterId; // Filter by shelter if provided
     }
@@ -336,15 +342,23 @@ export class RoomsService {
       shelterObjectId = shelterId;
     }
 
-    // Build query
-    const query: any = { 
-      shelterId: shelterObjectId,
-      deletedAt: { $exists: false } // Exclude deleted rooms
-    };
+    // Build query - exclude deleted rooms (where deletedAt doesn't exist or is null)
+    const queryConditions: any[] = [
+      { shelterId: shelterObjectId },
+      {
+        $or: [
+          { deletedAt: { $exists: false } },
+          { deletedAt: null }
+        ]
+      }
+    ];
+    
     if (roomNumber) {
       // Filter by room number (case-insensitive partial match)
-      query.roomNumber = { $regex: roomNumber, $options: 'i' };
+      queryConditions.push({ roomNumber: { $regex: roomNumber, $options: 'i' } });
     }
+    
+    const query: any = queryConditions.length > 1 ? { $and: queryConditions } : queryConditions[0];
 
     // Query rooms - try with ObjectId first, then with string if needed
     let rooms = await this.roomModel.find(query).sort({ createdAt: -1 }).lean().exec(); // Sort by newest first
@@ -353,11 +367,20 @@ export class RoomsService {
     if (rooms.length === 0 && Types.ObjectId.isValid(shelterId)) {
       this.logger.debug(`No rooms found with ObjectId format, trying string format for shelterId: ${shelterId}`);
       const fallbackQuery: any = {
-        $or: [
-          { shelterId: shelterId },
-          { shelterId: new Types.ObjectId(shelterId) }
-        ],
-        deletedAt: { $exists: false } // Exclude deleted rooms
+        $and: [
+          {
+            $or: [
+              { shelterId: shelterId },
+              { shelterId: new Types.ObjectId(shelterId) }
+            ]
+          },
+          {
+            $or: [
+              { deletedAt: { $exists: false } },
+              { deletedAt: null }
+            ]
+          }
+        ]
       };
       if (roomNumber) {
         fallbackQuery.roomNumber = { $regex: roomNumber, $options: 'i' };

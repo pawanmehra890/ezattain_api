@@ -55,6 +55,8 @@ export class WorkOrdersController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('shelterId') shelterIdParam?: string,
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
   ) {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
@@ -77,7 +79,7 @@ export class WorkOrdersController {
       throw new ForbiddenException('Unauthorized access');
     }
 
-    return this.workOrdersService.findAll(filterShelterId, pageNum, limitNum);
+    return this.workOrdersService.findAll(filterShelterId, pageNum, limitNum, startDate, endDate);
   }
 
   /**

@@ -174,11 +174,13 @@ export class AttendanceController {
     @Query('machinetype') machineType?: string,
     @Query('machinefor') machineFor?: string,
     @Query('checkIn') checkIn?: string, // "true" for arrival (inout=0), "false" for departure (inout=1)
+    @Query('shelterId') shelterIdParam?: string,
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 50;
-    const shelterId = req?.user?.shelterId;
+    // Use shelterId from query param if provided, otherwise from token
+    const shelterId = shelterIdParam || req?.user?.shelterId;
 
     return this.attendanceService.findAll({
       page: pageNum,

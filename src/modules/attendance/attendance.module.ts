@@ -9,10 +9,13 @@ import { Device, DeviceSchema } from '../devices/entities/device.entity';
 import { Room, RoomSchema } from '../rooms/entities/room.entity';
 import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
 
+import { ApiSyncLog, ApiSyncLogSchema } from '../../common/entities/api-sync-log.entity';
+
 @Module({
   imports: [
     MongooseModule.forFeature([
       { name: Attendance.name, schema: AttendanceSchema },
+      { name: ApiSyncLog.name, schema: ApiSyncLogSchema },
       { name: Device.name, schema: DeviceSchema },
       { name: Room.name, schema: RoomSchema },
       { name: Shelter.name, schema: ShelterSchema },

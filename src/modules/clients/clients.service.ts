@@ -10,6 +10,7 @@ import { RemoveClientDto } from './dto/remove-client.dto';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 import { Employee, EmployeeDocument } from '../employees/entities/employee.entity';
 import { Attendance, AttendanceDocument } from '../attendance/entities/attendance.entity';
+import { ApiSyncLog, ApiSyncLogDocument } from '../../common/entities/api-sync-log.entity';
 
 @Injectable()
 export class ClientsService {
@@ -20,6 +21,7 @@ export class ClientsService {
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     @InjectModel(Employee.name) private employeeModel: Model<EmployeeDocument>,
     @InjectModel(Attendance.name) private attendanceModel: Model<AttendanceDocument>,
+    @InjectModel(ApiSyncLog.name) private apiSyncLogModel: Model<ApiSyncLogDocument>,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
   ) {
@@ -148,7 +150,7 @@ export class ClientsService {
     }
 
     let finalQuery: any;
-    
+
     // Search functionality - searches in fullName, email, phone, caresId
     if (search) {
       const searchTrimmed = search.trim();
@@ -429,7 +431,7 @@ export class ClientsService {
   // Remove clients from external API (Yunatt) and local database
   async removeClient(removeClientDto: RemoveClientDto, shelterId?: string) {
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
-    
+
     // Get token from shelter if shelterId provided
     let apiToken: string;
     if (shelterId) {
@@ -474,6 +476,7 @@ export class ClientsService {
     let externalApiSuccess = false;
     let externalApiResponse: any = null;
     let externalApiError: string | null = null;
+    const startTime = Date.now();
 
     // Try to remove from external API first
     try {
@@ -481,17 +484,72 @@ export class ClientsService {
         this.httpService.post(`${baseUrl}/removeUser`, requestBody)
       );
 
+      const endTime = Date.now();
+      const durationMs = endTime - startTime;
+
       if (response.data.result !== 200) {
         externalApiError = `External API error: ${response.data.msg || 'Unknown error'} (errCode: ${response.data.errCode})`;
         this.logger.warn(externalApiError);
+
+        try {
+          await this.apiSyncLogModel.create({
+            shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
+            url: `${baseUrl}/removeUser`,
+            startTime: new Date(startTime),
+            endTime: new Date(endTime),
+            durationMs,
+            status: 'FAILURE',
+            statusCode: response.data.result,
+            errorMessage: externalApiError || undefined,
+            module: 'CLIENTS',
+            metadata: { requestBody, enrollIds: removeClientDto.enrollId }
+          });
+        } catch (logError) {
+          this.logger.error(`Failed to save sync log: ${logError.message}`);
+        }
       } else {
         externalApiSuccess = true;
         externalApiResponse = response.data;
         this.logger.log(`Clients successfully removed from external API: ${response.data.msg || 'Success'}`);
+
+        try {
+          await this.apiSyncLogModel.create({
+            shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
+            url: `${baseUrl}/removeUser`,
+            startTime: new Date(startTime),
+            endTime: new Date(endTime),
+            durationMs,
+            status: 'SUCCESS',
+            statusCode: 200,
+            module: 'CLIENTS',
+            metadata: { requestBody, enrollIds: removeClientDto.enrollId }
+          });
+        } catch (logError) {
+          this.logger.error(`Failed to save sync log: ${logError.message}`);
+        }
       }
     } catch (error: any) {
+      const endTime = Date.now();
+      const durationMs = endTime - startTime;
+
       externalApiError = error.message || 'Failed to connect to external API';
       this.logger.warn(`External API call failed: ${externalApiError}. Will still remove from local database.`);
+
+      try {
+        await this.apiSyncLogModel.create({
+          shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
+          url: `${baseUrl}/removeUser`,
+          startTime: new Date(startTime),
+          endTime: new Date(endTime),
+          durationMs,
+          status: 'FAILURE',
+          errorMessage: externalApiError || undefined,
+          module: 'CLIENTS',
+          metadata: { requestBody, enrollIds: removeClientDto.enrollId }
+        });
+      } catch (logError) {
+        this.logger.error(`Failed to save sync log: ${logError.message}`);
+      }
     }
 
     // Always remove from local database regardless of external API result

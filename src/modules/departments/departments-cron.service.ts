@@ -4,10 +4,11 @@ import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { DepartmentsService } from './departments.service';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
+import { ApiSyncLog, ApiSyncLogDocument } from '../../common/entities/api-sync-log.entity';
 
 interface YunattDepartmentApiResponse {
     result: number;
@@ -37,6 +38,7 @@ export class DepartmentCronService {
         private readonly configService: ConfigService,
         private readonly departmentsService: DepartmentsService,
         @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
+        @InjectModel(ApiSyncLog.name) private apiSyncLogModel: Model<ApiSyncLogDocument>,
     ) { }
 
     // Cron job removed - use manual sync only
@@ -124,15 +126,35 @@ export class DepartmentCronService {
         let hasMore = true;
 
         while (hasMore) {
+            const pageStartTime = Date.now();
+            let url = '';
+
             try {
                 // Build URL with query parameters using dynamic token and customerId
-                const url = `${baseUrl}/getDepartment?apiToken=${finalApiToken}&cusId=${finalCustomerId}&startDate=${startDate}&endDate=${endDate}&pageNum=${pageNum}&limit=${pageLimit}`;
+                url = `${baseUrl}/getDepartment?apiToken=${finalApiToken}&cusId=${finalCustomerId}&startDate=${startDate}&endDate=${endDate}&pageNum=${pageNum}&limit=${pageLimit}`;
                 this.logger.log(`API URL: ${url}`);
                 this.logger.log(`Using API Token: ${finalApiToken}, Customer ID: ${finalCustomerId}`);
 
                 const response = await firstValueFrom(
                     this.httpService.get<YunattDepartmentApiResponse>(url)
                 );
+
+                const pageEndTime = Date.now();
+                const pageFetchTime = pageEndTime - pageStartTime;
+
+                // Log success to DB
+                await this.logSyncAttempt({
+                    shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
+                    url,
+                    startTime: new Date(pageStartTime),
+                    endTime: new Date(pageEndTime),
+                    durationMs: pageFetchTime,
+                    status: response.data.result === 200 ? 'SUCCESS' : 'FAILURE',
+                    statusCode: response.data.result,
+                    recordsCount: response.data.data?.length || 0,
+                    errorMessage: response.data.result !== 200 ? response.data.msg : undefined,
+                    metadata: { pageNum, limit: pageLimit, startDate, endDate }
+                });
 
                 if (response.data.result !== 200) {
                     // Any error - wait 10 seconds then throw error
@@ -182,6 +204,20 @@ export class DepartmentCronService {
                 await new Promise(resolve => setTimeout(resolve, 1000));
 
             } catch (error) {
+                const pageEndTime = Date.now();
+
+                // Log failure to DB
+                await this.logSyncAttempt({
+                    shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
+                    url: url || `${baseUrl}/getDepartment`,
+                    startTime: new Date(pageStartTime),
+                    endTime: new Date(pageEndTime),
+                    durationMs: pageEndTime - pageStartTime,
+                    status: 'FAILURE',
+                    errorMessage: error.message,
+                    metadata: { pageNum, limit: pageLimit, startDate, endDate }
+                });
+
                 // Re-throw API errors
                 if (error.message?.includes('Rate limit') || error.message?.includes('API error')) {
                     throw error;
@@ -200,6 +236,29 @@ export class DepartmentCronService {
         const totalTime = Date.now() - startTime;
         this.logger.log(`[CRON] Department sync completed in ${totalTime}ms (${(totalTime / 1000).toFixed(2)}s). Total records synced: ${totalSynced}`);
         return totalSynced;
+    }
+
+    private async logSyncAttempt(data: {
+        shelterId?: Types.ObjectId;
+        url: string;
+        startTime: Date;
+        endTime: Date;
+        durationMs: number;
+        status: 'SUCCESS' | 'FAILURE';
+        statusCode?: number;
+        recordsCount?: number;
+        errorMessage?: string;
+        metadata?: Record<string, any>;
+    }) {
+        try {
+            await this.apiSyncLogModel.create({
+                ...data,
+                module: 'DEPARTMENTS'
+            });
+        } catch (logError) {
+            this.logger.error(`Failed to save sync log: ${logError.message}`, logError.stack);
+            // Don't throw - logging failure shouldn't stop the sync
+        }
     }
 
     // Manual trigger method for testing

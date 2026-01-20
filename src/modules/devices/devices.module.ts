@@ -5,12 +5,14 @@ import { DevicesController } from './devices.controller';
 import { DevicesService } from './devices.service';
 import { Device, DeviceSchema } from './entities/device.entity';
 import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
+import { ApiSyncLog, ApiSyncLogSchema } from '../../common/entities/api-sync-log.entity';
 
 @Module({
   imports: [
     MongooseModule.forFeature([
       { name: Device.name, schema: DeviceSchema },
       { name: Shelter.name, schema: ShelterSchema },
+      { name: ApiSyncLog.name, schema: ApiSyncLogSchema },
     ]),
     HttpModule.register({
       timeout: 5000,

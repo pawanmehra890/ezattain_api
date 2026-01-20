@@ -7,6 +7,7 @@ import { Client, ClientSchema } from './entities/client.entity';
 import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
 import { Employee, EmployeeSchema } from '../employees/entities/employee.entity';
 import { Attendance, AttendanceSchema } from '../attendance/entities/attendance.entity';
+import { ApiSyncLog, ApiSyncLogSchema } from '../../common/entities/api-sync-log.entity';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { Attendance, AttendanceSchema } from '../attendance/entities/attendance.
       { name: Shelter.name, schema: ShelterSchema },
       { name: Employee.name, schema: EmployeeSchema },
       { name: Attendance.name, schema: AttendanceSchema },
+      { name: ApiSyncLog.name, schema: ApiSyncLogSchema },
     ]),
     HttpModule.register({
       timeout: 5000,

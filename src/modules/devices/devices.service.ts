@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
 import { Device, DeviceDocument } from './entities/device.entity';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
+import { ApiSyncLog, ApiSyncLogDocument } from '../../common/entities/api-sync-log.entity';
 import { AddDeviceDto } from './dto/add-device.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
 
@@ -16,6 +17,7 @@ export class DevicesService {
   constructor(
     @InjectModel(Device.name) private deviceModel: Model<DeviceDocument>,
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
+    @InjectModel(ApiSyncLog.name) private apiSyncLogModel: Model<ApiSyncLogDocument>,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
   ) { }
@@ -52,14 +54,52 @@ export class DevicesService {
     this.logger.log(`Using API Token: ${apiToken}, Customer ID: ${customerId}`);
     this.logger.log(`🔗 Calling API URL: ${baseUrl}/addDevice`);
 
+    const startTime = Date.now();
     try {
       // Call external API
       const response = await firstValueFrom(
         this.httpService.post(`${baseUrl}/addDevice`, requestBody)
       );
 
+      const endTime = Date.now();
+      const durationMs = endTime - startTime;
+
       if (response.data.result !== 200) {
+        // Log failure details before throwing
+        try {
+          await this.apiSyncLogModel.create({
+            shelterId: new Types.ObjectId(shelterId),
+            url: `${baseUrl}/addDevice`,
+            startTime: new Date(startTime),
+            endTime: new Date(endTime),
+            durationMs,
+            status: 'FAILURE',
+            statusCode: response.data.result,
+            errorMessage: `External API error: ${response.data.msg || 'Unknown error'} (errCode: ${response.data.errCode})`,
+            module: 'DEVICES',
+            metadata: { requestBody }
+          });
+        } catch (logError) {
+          this.logger.error(`Failed to save sync log: ${logError.message}`);
+        }
         throw new Error(`External API error: ${response.data.msg || 'Unknown error'} (errCode: ${response.data.errCode})`);
+      }
+
+      // Log success
+      try {
+        await this.apiSyncLogModel.create({
+          shelterId: new Types.ObjectId(shelterId),
+          url: `${baseUrl}/addDevice`,
+          startTime: new Date(startTime),
+          endTime: new Date(endTime),
+          durationMs,
+          status: 'SUCCESS',
+          statusCode: 200,
+          module: 'DEVICES',
+          metadata: { requestBody }
+        });
+      } catch (logError) {
+        this.logger.error(`Failed to save sync log: ${logError.message}`);
       }
 
       this.logger.log(`Device successfully added to external API: ${response.data.msg || 'Success'}`);
@@ -115,6 +155,34 @@ export class DevicesService {
         };
       }
     } catch (error) {
+      // Catch-all for other errors (network etc)
+      const endTime = Date.now();
+      const durationMs = endTime - startTime;
+
+      // Avoid double logging if we already logged in the 200 check above (re-thrown error)
+      // But difficult to detect here. Simplest is to log again or check error message?
+      // Actually the re-throw above assumes we haven't logged yet? No, I added logging there.
+      // So if it's the specific Error from above, we might log twice if we don't check.
+      // However, the catch block captures the error thrown.
+
+      if (!error.message.startsWith('External API error')) {
+        try {
+          await this.apiSyncLogModel.create({
+            shelterId: new Types.ObjectId(shelterId),
+            url: `${baseUrl}/addDevice`,
+            startTime: new Date(startTime),
+            endTime: new Date(endTime),
+            durationMs,
+            status: 'FAILURE',
+            errorMessage: error.message,
+            module: 'DEVICES',
+            metadata: { requestBody }
+          });
+        } catch (logError) {
+          this.logger.error(`Failed to save sync log: ${logError.message}`);
+        }
+      }
+
       this.logger.error(`Error adding device: ${error.message}`, error.stack);
       throw error;
     }
@@ -298,13 +366,51 @@ export class DevicesService {
     this.logger.log(`Using API Token: ${apiToken}, Customer ID: ${customerId}`);
     this.logger.log(`🔗 Calling API URL: ${url}`);
 
+    const startTime = Date.now();
     try {
       const response = await firstValueFrom(
         this.httpService.get(url)
       );
 
+      const endTime = Date.now();
+      const durationMs = endTime - startTime;
+
       if (response.data.result !== 200) {
+        // Log failure
+        try {
+          await this.apiSyncLogModel.create({
+            shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
+            url,
+            startTime: new Date(startTime),
+            endTime: new Date(endTime),
+            durationMs,
+            status: 'FAILURE',
+            statusCode: response.data.result,
+            errorMessage: `External API error: ${response.data.msg || 'Unknown error'} (errCode: ${response.data.errCode})`,
+            module: 'DEVICES',
+            metadata: { series }
+          });
+        } catch (logError) {
+          this.logger.error(`Failed to save sync log: ${logError.message}`);
+        }
         throw new Error(`External API error: ${response.data.msg || 'Unknown error'} (errCode: ${response.data.errCode})`);
+      }
+
+      // Log success
+      try {
+        await this.apiSyncLogModel.create({
+          shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
+          url,
+          startTime: new Date(startTime),
+          endTime: new Date(endTime),
+          durationMs,
+          status: 'SUCCESS',
+          statusCode: 200,
+          module: 'DEVICES',
+          metadata: { series }
+        });
+      } catch (logError) {
+        this.logger.error(`Failed to save sync log: ${logError.message}`);
       }
 
       this.logger.log(`Device status retrieved: ${response.data.data?.name || series} - ${response.data.data?.status === 1 ? 'Online' : 'Offline'}`);
@@ -320,6 +426,27 @@ export class DevicesService {
         externalApiResponse: response.data,
       };
     } catch (error) {
+      const endTime = Date.now();
+      const durationMs = endTime - startTime;
+
+      if (!error.message.startsWith('External API error')) {
+        try {
+          await this.apiSyncLogModel.create({
+            shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
+            url,
+            startTime: new Date(startTime),
+            endTime: new Date(endTime),
+            durationMs,
+            status: 'FAILURE',
+            errorMessage: error.message,
+            module: 'DEVICES',
+            metadata: { series }
+          });
+        } catch (logError) {
+          this.logger.error(`Failed to save sync log: ${logError.message}`);
+        }
+      }
+
       this.logger.error(`Error checking device status: ${error.message}`, error.stack);
       throw error;
     }

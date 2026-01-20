@@ -404,14 +404,15 @@ export class AttendanceService {
       const normalizedStartDate = this.normalizeDate(filters.startDate);
       const normalizedEndDate = this.normalizeDate(filters.endDate);
 
-      // Convert dates to UTC timestamps (milliseconds)
-      // Start of day in UTC: YYYY-MM-DD 00:00:00 UTC
-      // End of day in UTC: YYYY-MM-DD 23:59:59.999 UTC
-      const startDateUTC = new Date(`${normalizedStartDate}T00:00:00.000Z`);
-      const endDateUTC = new Date(`${normalizedEndDate}T23:59:59.999Z`);
+      // Convert dates to LOCAL timezone timestamps (milliseconds)
+      // This ensures same-day queries work correctly regardless of timezone
+      // Start of day: YYYY-MM-DD 00:00:00 local time
+      // End of day: YYYY-MM-DD 23:59:59.999 local time
+      const startDateLocal = new Date(`${normalizedStartDate}T00:00:00`);
+      const endDateLocal = new Date(`${normalizedEndDate}T23:59:59.999`);
 
-      const startTimestamp = startDateUTC.getTime();
-      const endTimestamp = endDateUTC.getTime();
+      const startTimestamp = startDateLocal.getTime();
+      const endTimestamp = endDateLocal.getTime();
 
       // Also keep arriveTimeStr filter for backward compatibility (in case some records don't have arriveTime yet)
       const startDateStr = normalizedStartDate.length === 10 ? `${normalizedStartDate} 00:00:00` : normalizedStartDate;
@@ -516,7 +517,7 @@ export class AttendanceService {
           Object.assign(query, dateFilter);
         }
       }
-      this.logger.log(`Date filter (UTC timestamps): ${startTimestamp} (${startDateUTC.toISOString()}) to ${endTimestamp} (${endDateUTC.toISOString()})`);
+      this.logger.log(`Date filter (local timestamps): ${startTimestamp} (${startDateLocal.toISOString()}) to ${endTimestamp} (${endDateLocal.toISOString()})`);
       this.logger.log(`Date filter (string fallback): ${startDateStr} to ${endDateStr}`);
     }
 

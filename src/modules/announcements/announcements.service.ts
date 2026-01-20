@@ -1,0 +1,242 @@
+import { Injectable, NotFoundException, Logger } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, Types } from 'mongoose';
+import { Announcement, AnnouncementDocument } from './entities/announcement.entity';
+import { CreateAnnouncementDto } from './dto/create-announcement.dto';
+import { UpdateAnnouncementDto } from './dto/update-announcement.dto';
+import { EmailService } from '../email/email.service';
+
+@Injectable()
+export class AnnouncementsService {
+    private readonly logger = new Logger(AnnouncementsService.name);
+
+    constructor(
+        @InjectModel(Announcement.name)
+        private announcementModel: Model<AnnouncementDocument>,
+        private emailService: EmailService,
+    ) { }
+
+    /**
+     * Create a new announcement and send emails to all recipients
+     */
+    async create(
+        createAnnouncementDto: CreateAnnouncementDto,
+        shelterId?: string,
+        userId?: string,
+    ) {
+        try {
+            // Create announcement document
+            const announcementData: any = {
+                ...createAnnouncementDto,
+            };
+
+            if (shelterId) {
+                announcementData.shelterId = new Types.ObjectId(shelterId);
+            }
+
+            if (userId) {
+                announcementData.createdBy = new Types.ObjectId(userId);
+            }
+
+            const announcement = new this.announcementModel(announcementData);
+            const savedAnnouncement = await announcement.save();
+
+            // Send emails to all recipients
+            await this.sendAnnouncementEmails(
+                createAnnouncementDto.subject,
+                createAnnouncementDto.message,
+                createAnnouncementDto.emails,
+            );
+
+            this.logger.log(`Announcement created: ${savedAnnouncement._id}`);
+
+            return {
+                success: true,
+                message: 'Announcement created and emails sent successfully',
+                data: savedAnnouncement,
+            };
+        } catch (error) {
+            this.logger.error(`Error creating announcement: ${error.message}`);
+            throw error;
+        }
+    }
+
+    /**
+     * Get all announcements with pagination and date filters
+     */
+    async findAll(
+        shelterId?: string,
+        page: number = 1,
+        limit: number = 10,
+        startDate?: string,
+        endDate?: string,
+    ) {
+        try {
+            const filter: any = {};
+
+            // Filter by shelter if provided
+            if (shelterId) {
+                filter.shelterId = new Types.ObjectId(shelterId);
+            }
+
+            // Date range filter
+            if (startDate || endDate) {
+                filter.createdAt = {};
+                if (startDate) {
+                    filter.createdAt.$gte = new Date(startDate);
+                }
+                if (endDate) {
+                    // Set to end of day
+                    const endDateTime = new Date(endDate);
+                    endDateTime.setHours(23, 59, 59, 999);
+                    filter.createdAt.$lte = endDateTime;
+                }
+            }
+
+            const skip = (page - 1) * limit;
+
+            const [announcements, total] = await Promise.all([
+                this.announcementModel
+                    .find(filter)
+                    .sort({ createdAt: -1 })
+                    .skip(skip)
+                    .limit(limit)
+                    .exec(),
+                this.announcementModel.countDocuments(filter),
+            ]);
+
+            return {
+                success: true,
+                data: announcements,
+                pagination: {
+                    total,
+                    page,
+                    limit,
+                    totalPages: Math.ceil(total / limit),
+                },
+            };
+        } catch (error) {
+            this.logger.error(`Error fetching announcements: ${error.message}`);
+            throw error;
+        }
+    }
+
+    /**
+     * Get a single announcement by ID
+     */
+    async findOne(id: string, shelterId?: string) {
+        try {
+            const filter: any = { _id: id };
+
+            if (shelterId) {
+                filter.shelterId = new Types.ObjectId(shelterId);
+            }
+
+            const announcement = await this.announcementModel.findOne(filter).exec();
+
+            if (!announcement) {
+                throw new NotFoundException('Announcement not found');
+            }
+
+            return {
+                success: true,
+                data: announcement,
+            };
+        } catch (error) {
+            this.logger.error(`Error fetching announcement: ${error.message}`);
+            throw error;
+        }
+    }
+
+    /**
+     * Update an announcement and send emails to recipients
+     */
+    async update(
+        id: string,
+        updateAnnouncementDto: UpdateAnnouncementDto,
+        shelterId?: string,
+    ) {
+        try {
+            const filter: any = { _id: id };
+
+            if (shelterId) {
+                filter.shelterId = new Types.ObjectId(shelterId);
+            }
+
+            const announcement = await this.announcementModel
+                .findOneAndUpdate(filter, updateAnnouncementDto, { new: true })
+                .exec();
+
+            if (!announcement) {
+                throw new NotFoundException('Announcement not found');
+            }
+
+            // Send emails if email list or content was updated
+            if (updateAnnouncementDto.emails || updateAnnouncementDto.subject || updateAnnouncementDto.message) {
+                await this.sendAnnouncementEmails(
+                    announcement.subject,
+                    announcement.message,
+                    announcement.emails,
+                );
+            }
+
+            this.logger.log(`Announcement updated: ${id}`);
+
+            return {
+                success: true,
+                message: 'Announcement updated and emails sent successfully',
+                data: announcement,
+            };
+        } catch (error) {
+            this.logger.error(`Error updating announcement: ${error.message}`);
+            throw error;
+        }
+    }
+
+    /**
+     * Delete an announcement
+     */
+    async remove(id: string, shelterId?: string) {
+        try {
+            const filter: any = { _id: id };
+
+            if (shelterId) {
+                filter.shelterId = new Types.ObjectId(shelterId);
+            }
+
+            const announcement = await this.announcementModel
+                .findOneAndDelete(filter)
+                .exec();
+
+            if (!announcement) {
+                throw new NotFoundException('Announcement not found');
+            }
+
+            this.logger.log(`Announcement deleted: ${id}`);
+
+            return {
+                success: true,
+                message: 'Announcement deleted successfully',
+            };
+        } catch (error) {
+            this.logger.error(`Error deleting announcement: ${error.message}`);
+            throw error;
+        }
+    }
+
+    /**
+     * Send announcement emails to all recipients
+     */
+    private async sendAnnouncementEmails(
+        subject: string,
+        message: string,
+        emails: string[],
+    ) {
+        const emailPromises = emails.map((email) =>
+            this.emailService.sendAnnouncementEmail(email, subject, message),
+        );
+
+        await Promise.allSettled(emailPromises);
+        this.logger.log(`Sent announcement emails to ${emails.length} recipients`);
+    }
+}

@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Request,
+  Query,
   HttpCode,
   HttpStatus,
   BadRequestException,
@@ -10,7 +11,7 @@ import { DashboardService } from './dashboard.service';
 
 @Controller('dashboard')
 export class DashboardController {
-  constructor(private readonly dashboardService: DashboardService) {}
+  constructor(private readonly dashboardService: DashboardService) { }
 
   @Get()
   @HttpCode(HttpStatus.OK)
@@ -46,5 +47,13 @@ export class DashboardController {
 
     throw new BadRequestException('Invalid user role');
   }
+
+  @Get('occupancy')
+  @HttpCode(HttpStatus.OK)
+  async getOccupancyReport(@Request() req: any, @Query() query: any) {
+    // Pass entire query object to support filtering by shelterId
+    return this.dashboardService.getOccupancyReport(req.user, query);
+  }
 }
+
 

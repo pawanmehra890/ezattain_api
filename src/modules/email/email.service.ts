@@ -636,4 +636,103 @@ export class EmailService {
       };
     }
   }
+
+  /**
+   * Send announcement email
+   * @param to - Recipient email address
+   * @param subject - Announcement subject
+   * @param message - Announcement message
+   */
+  async sendAnnouncementEmail(to: string, subject: string, message: string) {
+    try {
+      // If no credentials, run in demo mode (log to console)
+      if (!this.hasCredentials || !this.transporter) {
+        this.logger.log('📧 DEMO MODE: Email not sent (credentials not configured)');
+        this.logger.log('═══════════════════════════════════════════════════════');
+        this.logger.log('📬 ANNOUNCEMENT EMAIL');
+        this.logger.log('═══════════════════════════════════════════════════════');
+        this.logger.log(`To: ${to}`);
+        this.logger.log(`Subject: ${subject}`);
+        this.logger.log(`Message: ${message}`);
+        this.logger.log('═══════════════════════════════════════════════════════');
+        return {
+          success: true,
+          demo: true,
+          message: 'Announcement email (demo mode - check console)',
+        };
+      }
+
+      const mailOptions = {
+        from: `"Shelterly Announcements" <${this.configService.get<string>('EMAIL_USER') || 'noreply@shelterly.com'}>`,
+        to: to,
+        subject: subject,
+        html: `
+          <!DOCTYPE html>
+          <html>
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <title>${subject}</title>
+          </head>
+          <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f5f5f5;">
+            <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
+              <h1 style="color: #ffffff; margin: 0; font-size: 28px;">📢 Shelterly Announcement</h1>
+            </div>
+            <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+              <h2 style="color: #667eea; margin-top: 0; font-size: 24px;">${subject}</h2>
+              
+              <div style="background-color: #f8f9fa; padding: 25px; border-radius: 8px; margin: 30px 0; border-left: 4px solid #667eea;">
+                <p style="font-size: 16px; color: #555; margin: 0; white-space: pre-wrap;">${message}</p>
+              </div>
+
+              <div style="background-color: #e7f3ff; border: 1px solid #2196F3; border-radius: 8px; padding: 15px; margin: 20px 0;">
+                <p style="margin: 0; color: #0c5460; font-size: 14px;">
+                  <strong>ℹ️ Note:</strong> This is an important announcement from Shelterly. Please read it carefully.
+                </p>
+              </div>
+
+              <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 30px 0;">
+              
+              <p style="color: #999; font-size: 12px; text-align: center; margin: 0;">
+                This is an automated announcement from Shelterly. Please do not reply to this email.<br>
+                If you have any questions, please contact your administrator.
+              </p>
+            </div>
+          </body>
+          </html>
+        `,
+        text: `
+          ${subject}
+
+          ${message}
+
+          ℹ️ Note: This is an important announcement from Shelterly. Please read it carefully.
+
+          This is an automated announcement from Shelterly. Please do not reply to this email.
+          If you have any questions, please contact your administrator.
+        `,
+      };
+
+      const info = await this.transporter.sendMail(mailOptions);
+
+      this.logger.log(`✅ Announcement email sent successfully`);
+      this.logger.log(`   To: ${to}`);
+      this.logger.log(`   Subject: ${subject}`);
+      this.logger.log(`   Message ID: ${info.messageId}`);
+
+      return {
+        success: true,
+        messageId: info.messageId,
+        message: 'Announcement email sent successfully',
+      };
+    } catch (error) {
+      this.logger.error(`❌ Error sending announcement email: ${error.message}`);
+
+      return {
+        success: false,
+        error: error.message,
+        message: 'Failed to send announcement email',
+      };
+    }
+  }
 }

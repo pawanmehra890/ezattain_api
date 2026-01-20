@@ -22,6 +22,7 @@ import { ClientsModule } from './modules/clients/clients.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { LogoModule } from './modules/logo/logo.module';
 import { WorkOrdersModule } from './modules/work-orders/work-orders.module';
+import { AnnouncementsModule } from './modules/announcements/announcements.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
 @Module({
@@ -50,6 +51,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     DashboardModule,
     LogoModule,
     WorkOrdersModule,
+    AnnouncementsModule,
   ],
 
 

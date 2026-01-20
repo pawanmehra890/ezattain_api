@@ -209,8 +209,12 @@ export class RoomsController {
     // API 8: Get complete data - all rooms, all beds, and all user connections
     @Get('complete-data')
     @HttpCode(HttpStatus.OK)
-    async getCompleteRoomBedUserData(@Request() req: any) {
-        const shelterId = req.user?.shelterId;
+    async getCompleteRoomBedUserData(
+        @Request() req: any,
+        @Query('shelterId') shelterIdParam?: string,
+    ) {
+        // If shelterId is provided in query, use it; otherwise use from token
+        const shelterId = shelterIdParam || req.user?.shelterId;
         return this.roomsService.getCompleteRoomBedUserData(shelterId);
     }
 

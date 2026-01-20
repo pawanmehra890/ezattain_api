@@ -573,12 +573,8 @@ export class ClientsService {
       result.externalApiError = externalApiError;
     }
 
-    // If external API failed but we removed from local DB, still return success
-    // If external API failed and we couldn't remove from local DB, throw error
-    if (!externalApiSuccess && removedClients.length === 0 && removeClientDto.clientIds && removeClientDto.clientIds.length > 0) {
-      throw new Error(`Failed to remove clients: External API error - ${externalApiError}`);
-    }
-
+    // Always return result - don't throw error even if external API failed
+    // The response will indicate what succeeded/failed via the result object
     return result;
   }
 }

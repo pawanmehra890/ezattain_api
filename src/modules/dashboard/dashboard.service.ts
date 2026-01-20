@@ -895,5 +895,135 @@ export class DashboardService {
       trend: trendData
     };
   }
+
+  // Clients Report - Client analytics with period filter
+  // Uses attendance collection (inout: 0 = check-in/arrival, inout: 1 = check-out/departure)
+  async getClientsReport(period: string = 'month', shelterId?: string) {
+    // Calculate date range based on period
+    const now = new Date();
+    const periodStart = new Date();
+
+    switch (period) {
+      case 'week':
+        periodStart.setDate(now.getDate() - 7);
+        break;
+      case 'month':
+        periodStart.setMonth(now.getMonth() - 1);
+        break;
+      case 'quarter':
+        periodStart.setMonth(now.getMonth() - 3);
+        break;
+      case 'year':
+        periodStart.setFullYear(now.getFullYear() - 1);
+        break;
+      default:
+        periodStart.setMonth(now.getMonth() - 1);
+    }
+
+    // Build shelter filter (shelterId can be ObjectId or string)
+    const shelterFilter: any = {};
+    if (shelterId) {
+      if (Types.ObjectId.isValid(shelterId)) {
+        shelterFilter.shelterId = new Types.ObjectId(shelterId);
+      } else {
+        shelterFilter.shelterId = shelterId;
+      }
+    }
+
+    // Build shelter filter for staff_users (shelterId is string)
+    const staffUserShelterFilter: any = {};
+    if (shelterId) {
+      staffUserShelterFilter.shelterId = shelterId;
+    }
+
+    // Get total clients (from staff_users)
+    const totalClients = await this.staffUserModel.countDocuments(staffUserShelterFilter).exec();
+
+    // Get clients added this period
+    const clientsThisPeriod = await this.staffUserModel.countDocuments({
+      ...staffUserShelterFilter,
+      createdAt: { $gte: periodStart }
+    }).exec();
+
+    // Currently checked in: last action is inout=0 (arrival)
+    // Query attendance collection, group by enrollId, get latest record
+    const checkedInPipeline: any[] = [
+      { $sort: { arriveTime: -1 } },
+      {
+        $group: {
+          _id: '$enrollId',
+          lastInout: { $first: '$inout' },
+          lastTime: { $first: '$arriveTime' },
+          shelterId: { $first: '$shelterId' }
+        }
+      },
+      { $match: { lastInout: 0 } }, // 0 = arrival/check-in
+      { $count: 'total' }
+    ];
+
+    if (shelterId) {
+      checkedInPipeline.unshift({ $match: shelterFilter });
+    }
+
+    const checkedInClients = await this.attendanceModel.aggregate(checkedInPipeline).exec();
+    const currentlyCheckedIn = checkedInClients[0]?.total || 0;
+
+    // Check-ins (arrivals) this period - inout: 0
+    const checkInsThisPeriod = await this.attendanceModel.countDocuments({
+      ...shelterFilter,
+      inout: 0,
+      createdAt: { $gte: periodStart }
+    }).exec();
+
+    // Check-outs (departures) this period - inout: 1
+    const checkOutsThisPeriod = await this.attendanceModel.countDocuments({
+      ...shelterFilter,
+      inout: 1,
+      createdAt: { $gte: periodStart }
+    }).exec();
+
+    // Get unique clients who checked out this period
+    const uniqueCheckedOutPipeline: any[] = [
+      { $match: { inout: 1, createdAt: { $gte: periodStart }, ...shelterFilter } },
+      { $group: { _id: '$enrollId' } },
+      { $count: 'total' }
+    ];
+    const uniqueCheckedOut = await this.attendanceModel.aggregate(uniqueCheckedOutPipeline).exec();
+    const uniqueCheckedOutCount = uniqueCheckedOut[0]?.total || 0;
+
+    // Pending clients (total - currently checked in - unique checked out)
+    const pendingClients = Math.max(0, totalClients - currentlyCheckedIn - uniqueCheckedOutCount);
+
+    // Calculate percentages
+    const checkedInPercent = totalClients > 0 ? Math.round((currentlyCheckedIn / totalClients) * 100) : 0;
+    const checkedOutPercent = totalClients > 0 ? Math.round((uniqueCheckedOutCount / totalClients) * 100) : 0;
+    const pendingPercent = totalClients > 0 ? Math.round((pendingClients / totalClients) * 100) : 0;
+
+    // Get shelter name if filtered
+    let shelterName = 'All Shelters';
+    if (shelterId) {
+      const shelter = await this.shelterModel.findById(shelterId).select('name').lean().exec();
+      shelterName = shelter?.name || 'Unknown Shelter';
+    }
+
+    return {
+      period,
+      shelterId: shelterId || null,
+      shelterName,
+      stats: {
+        totalClients,
+        totalClientsChange: clientsThisPeriod,
+        currentlyCheckedIn,
+        checkedInChange: checkInsThisPeriod,
+        checkedOutThisPeriod: uniqueCheckedOutCount,
+        checkedOutChange: checkOutsThisPeriod,
+      },
+      distribution: {
+        checkedIn: { count: currentlyCheckedIn, percent: checkedInPercent },
+        checkedOut: { count: uniqueCheckedOutCount, percent: checkedOutPercent },
+        pending: { count: pendingClients, percent: pendingPercent }
+      }
+    };
+  }
 }
 

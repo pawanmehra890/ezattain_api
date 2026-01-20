@@ -54,6 +54,29 @@ export class DashboardController {
     // Pass entire query object to support filtering by shelterId
     return this.dashboardService.getOccupancyReport(req.user, query);
   }
+
+  @Get('clients-report')
+  @HttpCode(HttpStatus.OK)
+  async getClientsReport(
+    @Request() req: any,
+    @Query('period') period?: string, // week, month, quarter, year
+    @Query('shelterId') shelterId?: string,
+  ) {
+    const userRole = req.user?.role;
+    const userShelterId = req.user?.shelterId;
+
+    let filterShelterId: string | undefined;
+
+    if (userRole === 'admin') {
+      // Admin can filter by any shelter or see all
+      filterShelterId = shelterId;
+    } else {
+      // Shelter/Staff - always use their own shelterId from token
+      filterShelterId = userShelterId;
+    }
+
+    return this.dashboardService.getClientsReport(period || 'month', filterShelterId);
+  }
 }
 
 

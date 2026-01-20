@@ -99,7 +99,6 @@ export class AttendanceCronService {
     async syncAttendanceData() {
         const startTime = Date.now();
         this.logger.log(`Starting attendance sync at ${new Date().toISOString()}`);
-
         // Get all active shelters with token and customerId
         const shelters = await this.shelterModel.find({
             isActive: true,

@@ -17,10 +17,12 @@ import { Room, RoomDocument } from '../rooms/entities/room.entity';
 import { CheckInCheckOut, CheckInCheckOutDocument } from '../check-in-check-out/entities/check-in-check-out.entity';
 import { Client, ClientDocument } from '../clients/entities/client.entity';
 import { Attendance, AttendanceDocument } from '../attendance/entities/attendance.entity';
+import { ApiSyncLog, ApiSyncLogDocument } from '../../common/entities/api-sync-log.entity';
 
 @Injectable()
 export class UsersService {
   private readonly logger = new Logger(UsersService.name);
+  private readonly RATE_LIMIT_MS = 2 * 60 * 1000; // 2 minutes
 
   constructor(
     @InjectModel(StaffUser.name) private userModel: Model<StaffUserDocument>,
@@ -29,9 +31,42 @@ export class UsersService {
     @InjectModel(CheckInCheckOut.name) private checkInCheckOutModel: Model<CheckInCheckOutDocument>,
     @InjectModel(Client.name) private clientModel: Model<ClientDocument>,
     @InjectModel(Attendance.name) private attendanceModel: Model<AttendanceDocument>,
+    @InjectModel(ApiSyncLog.name) private apiSyncLogModel: Model<ApiSyncLogDocument>,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
   ) { }
+
+  // Check rate limit before calling live server API
+  private async checkRateLimit(module: string, shelterId?: string): Promise<void> {
+    const query: any = { module };
+    if (shelterId) {
+      query.shelterId = new Types.ObjectId(shelterId);
+    }
+
+    const lastLog = await this.apiSyncLogModel
+      .findOne(query)
+      .sort({ createdAt: -1 })
+      .lean()
+      .exec() as any;
+
+    if (lastLog) {
+      const lastCallTime = new Date(lastLog.createdAt).getTime();
+      const currentTime = Date.now();
+      const timeDiff = currentTime - lastCallTime;
+
+      if (timeDiff < this.RATE_LIMIT_MS) {
+        const remainingSeconds = Math.ceil((this.RATE_LIMIT_MS - timeDiff) / 1000);
+        throw new BadRequestException({
+          message: `Please wait ${remainingSeconds} seconds before making another ${module} API call. Last call was ${Math.floor(timeDiff / 1000)} seconds ago.`,
+          error: 'Rate Limit',
+          lastCallAt: lastLog.createdAt,
+          nextAllowedAt: new Date(lastCallTime + this.RATE_LIMIT_MS),
+          remainingSeconds,
+          module,
+        });
+      }
+    }
+  }
 
   // Create single user record
   async create(createUserDto: CreateUserDto): Promise<StaffUser> {
@@ -522,6 +557,9 @@ export class UsersService {
 
   // Add user to external API and local database
   async addUser(addUserDto: AddUserDto, shelterId: string, employeeId?: string) {
+    // Check rate limit before calling live server API
+    await this.checkRateLimit('CLIENTS', shelterId);
+
     // Get shelter to retrieve token and customerId
     const shelter = await this.shelterModel.findById(shelterId).exec();
     if (!shelter) {
@@ -640,6 +678,9 @@ export class UsersService {
       this.logger.error(`Invalid enrollId: ${JSON.stringify(removeUserDto.enrollId)}`);
       throw new BadRequestException('enrollId array is required and must not be empty');
     }
+
+    // Check rate limit before calling live server API
+    await this.checkRateLimit('CLIENTS');
 
     // Get shelterId from first user to determine which shelter's credentials to use
     const firstEnrollId = removeUserDto.enrollId[0];
@@ -834,6 +875,9 @@ export class UsersService {
     if (!updateUserDto.enrollId) {
       throw new BadRequestException('enrollId is required');
     }
+
+    // Check rate limit before calling live server API
+    await this.checkRateLimit('CLIENTS');
 
     // Find user in local database first to get shelterId
     const enrollIdStr = updateUserDto.enrollId.toString();

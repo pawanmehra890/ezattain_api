@@ -15,6 +15,7 @@ import { ApiSyncLog, ApiSyncLogDocument } from '../../common/entities/api-sync-l
 @Injectable()
 export class ClientsService {
   private readonly logger = new Logger(ClientsService.name);
+  private readonly RATE_LIMIT_MS = 2 * 60 * 1000; // 2 minutes
 
   constructor(
     @InjectModel(Client.name) private clientModel: Model<ClientDocument>,
@@ -29,6 +30,38 @@ export class ClientsService {
     this.fixClientIndexes().catch(error => {
       this.logger.warn(`Failed to fix client indexes: ${error.message}`);
     });
+  }
+
+  // Check rate limit before calling live server API
+  private async checkRateLimit(module: string, shelterId?: string): Promise<void> {
+    const query: any = { module };
+    if (shelterId) {
+      query.shelterId = new Types.ObjectId(shelterId);
+    }
+
+    const lastLog = await this.apiSyncLogModel
+      .findOne(query)
+      .sort({ createdAt: -1 })
+      .lean()
+      .exec() as any;
+
+    if (lastLog) {
+      const lastCallTime = new Date(lastLog.createdAt).getTime();
+      const currentTime = Date.now();
+      const timeDiff = currentTime - lastCallTime;
+
+      if (timeDiff < this.RATE_LIMIT_MS) {
+        const remainingSeconds = Math.ceil((this.RATE_LIMIT_MS - timeDiff) / 1000);
+        throw new BadRequestException({
+          message: `Please wait ${remainingSeconds} seconds before making another ${module} API call. Last call was ${Math.floor(timeDiff / 1000)} seconds ago.`,
+          error: 'Rate Limit',
+          lastCallAt: lastLog.createdAt,
+          nextAllowedAt: new Date(lastCallTime + this.RATE_LIMIT_MS),
+          remainingSeconds,
+          module,
+        });
+      }
+    }
   }
 
   /**
@@ -430,6 +463,9 @@ export class ClientsService {
 
   // Remove clients from external API (Yunatt) and local database
   async removeClient(removeClientDto: RemoveClientDto, shelterId?: string) {
+    // Check rate limit before calling live server API
+    await this.checkRateLimit('CLIENTS', shelterId);
+
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
 
     // Get token from shelter if shelterId provided

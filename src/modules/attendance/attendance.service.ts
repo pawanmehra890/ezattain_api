@@ -417,7 +417,6 @@ export class AttendanceService {
       // Also keep arriveTimeStr filter for backward compatibility (in case some records don't have arriveTime yet)
       const startDateStr = normalizedStartDate.length === 10 ? `${normalizedStartDate} 00:00:00` : normalizedStartDate;
       const endDateStr = normalizedEndDate.length === 10 ? `${normalizedEndDate} 23:59:59` : normalizedEndDate;
-
       // Filter by both arriveTime (timestamp) and arriveTimeStr (for records that might not have timestamp yet)
       const dateFilter: any = {
         $or: [
@@ -494,18 +493,22 @@ export class AttendanceService {
             andConditions.push({ staffName: query.staffName });
             delete query.staffName;
           }
+
           if (query.series) {
             andConditions.push({ series: query.series });
             delete query.series;
           }
+
           if (query.inout !== undefined) {
             andConditions.push({ inout: query.inout });
             delete query.inout;
           }
+
           if (query.source) {
             andConditions.push({ source: query.source });
             delete query.source;
           }
+
           if (query.shelterId) {
             andConditions.push({ shelterId: query.shelterId });
             delete query.shelterId;

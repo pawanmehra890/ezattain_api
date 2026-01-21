@@ -10,6 +10,7 @@ import { Room, RoomSchema } from '../rooms/entities/room.entity';
 import { CheckInCheckOut, CheckInCheckOutSchema } from '../check-in-check-out/entities/check-in-check-out.entity';
 import { Client, ClientSchema } from '../clients/entities/client.entity';
 import { Attendance, AttendanceSchema } from '../attendance/entities/attendance.entity';
+import { ApiSyncLog, ApiSyncLogSchema } from '../../common/entities/api-sync-log.entity';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { Attendance, AttendanceSchema } from '../attendance/entities/attendance.
       { name: CheckInCheckOut.name, schema: CheckInCheckOutSchema },
       { name: Client.name, schema: ClientSchema },
       { name: Attendance.name, schema: AttendanceSchema },
+      { name: ApiSyncLog.name, schema: ApiSyncLogSchema },
     ]),
     HttpModule.register({
       timeout: 5000,

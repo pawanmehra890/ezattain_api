@@ -1,0 +1,62 @@
+import { Controller, Get, Query, HttpCode, HttpStatus, Request } from '@nestjs/common';
+import { ApiSyncService } from './api-sync.service';
+
+@Controller('api-sync')
+export class ApiSyncController {
+  constructor(private readonly apiSyncService: ApiSyncService) {}
+
+  // Check if a specific module API can be called (rate limit check)
+  // GET /api/api-sync/check?module=ATTENDANCE&shelterId=xxx
+  @Get('check')
+  @HttpCode(HttpStatus.OK)
+  async checkRateLimit(
+    @Query('module') module: string,
+    @Query('shelterId') shelterIdParam?: string,
+    @Request() req?: any,
+  ) {
+    const shelterId = shelterIdParam || req?.user?.shelterId;
+    
+    if (!module) {
+      return {
+        error: 'Module is required. Valid modules: ATTENDANCE, DEPARTMENTS, CLIENTS, DEVICES',
+      };
+    }
+
+    return this.apiSyncService.checkRateLimit(module, shelterId);
+  }
+
+  // Get sync status for all modules
+  // GET /api/api-sync/status?shelterId=xxx
+  @Get('status')
+  @HttpCode(HttpStatus.OK)
+  async getSyncStatus(
+    @Query('shelterId') shelterIdParam?: string,
+    @Request() req?: any,
+  ) {
+    const shelterId = shelterIdParam || req?.user?.shelterId;
+    return this.apiSyncService.getSyncStatus(shelterId);
+  }
+
+  // Get sync logs with pagination
+  // GET /api/api-sync/logs?page=1&limit=20&module=ATTENDANCE&shelterId=xxx&status=SUCCESS
+  @Get('logs')
+  @HttpCode(HttpStatus.OK)
+  async getSyncLogs(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('module') module?: string,
+    @Query('shelterId') shelterIdParam?: string,
+    @Query('status') status?: string,
+    @Request() req?: any,
+  ) {
+    const shelterId = shelterIdParam || req?.user?.shelterId;
+    
+    return this.apiSyncService.getSyncLogs({
+      page: page ? parseInt(page, 10) : 1,
+      limit: limit ? parseInt(limit, 10) : 20,
+      module,
+      shelterId,
+      status,
+    });
+  }
+}

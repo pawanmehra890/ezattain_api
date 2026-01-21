@@ -13,6 +13,7 @@ import { UpdateDeviceDto } from './dto/update-device.dto';
 @Injectable()
 export class DevicesService {
   private readonly logger = new Logger(DevicesService.name);
+  private readonly RATE_LIMIT_MS = 2 * 60 * 1000; // 2 minutes
 
   constructor(
     @InjectModel(Device.name) private deviceModel: Model<DeviceDocument>,
@@ -22,11 +23,46 @@ export class DevicesService {
     private readonly configService: ConfigService,
   ) { }
 
+  // Check rate limit before calling live server API
+  private async checkRateLimit(module: string, shelterId?: string): Promise<void> {
+    const query: any = { module };
+    if (shelterId) {
+      query.shelterId = new Types.ObjectId(shelterId);
+    }
+
+    const lastLog = await this.apiSyncLogModel
+      .findOne(query)
+      .sort({ createdAt: -1 })
+      .lean()
+      .exec() as any;
+
+    if (lastLog) {
+      const lastCallTime = new Date(lastLog.createdAt).getTime();
+      const currentTime = Date.now();
+      const timeDiff = currentTime - lastCallTime;
+
+      if (timeDiff < this.RATE_LIMIT_MS) {
+        const remainingSeconds = Math.ceil((this.RATE_LIMIT_MS - timeDiff) / 1000);
+        throw new BadRequestException({
+          message: `Please wait ${remainingSeconds} seconds before making another ${module} API call. Last call was ${Math.floor(timeDiff / 1000)} seconds ago.`,
+          error: 'Rate Limit',
+          lastCallAt: lastLog.createdAt,
+          nextAllowedAt: new Date(lastCallTime + this.RATE_LIMIT_MS),
+          remainingSeconds,
+          module,
+        });
+      }
+    }
+  }
+
   // Add device to external API and local database
   async addDevice(addDeviceDto: AddDeviceDto, shelterId: string) {
     if (!shelterId) {
       throw new BadRequestException('Shelter ID is required to create a device');
     }
+
+    // Check rate limit before calling live server API
+    await this.checkRateLimit('DEVICES', shelterId);
 
     // Get shelter to retrieve token and customerId
     const shelter = await this.shelterModel.findById(shelterId).exec();
@@ -318,6 +354,9 @@ export class DevicesService {
 
   // Check device online status
   async checkDeviceStatus(series: string, shelterId?: string) {
+    // Check rate limit before calling live server API
+    await this.checkRateLimit('DEVICES', shelterId);
+
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
 
     // Get token and customerId from shelter if shelterId provided

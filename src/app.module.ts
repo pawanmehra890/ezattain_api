@@ -23,6 +23,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { LogoModule } from './modules/logo/logo.module';
 import { WorkOrdersModule } from './modules/work-orders/work-orders.module';
 import { AnnouncementsModule } from './modules/announcements/announcements.module';
+import { ApiSyncModule } from './modules/api-sync/api-sync.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
 @Module({
@@ -52,6 +53,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     LogoModule,
     WorkOrdersModule,
     AnnouncementsModule,
+    ApiSyncModule,
   ],
 
 

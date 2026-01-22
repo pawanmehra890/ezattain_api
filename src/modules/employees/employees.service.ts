@@ -147,31 +147,30 @@ export class EmployeesService {
     }
 
     // Send email notification to employee with account credentials
-    try {
-      const emailResult = await this.emailService.sendAccountCredentialsEmail(
-        createEmployeeDto.email,
-        createEmployeeDto.fullName,
-        createEmployeeDto.email,
-        createEmployeeDto.password,
-        'created',
-        'employee',
-        {
-          phone: createEmployeeDto.phone,
-          department: departmentName || createEmployeeDto.department, // Use department name if found, otherwise use the ID
-          sex: createEmployeeDto.sex,
-          status: createEmployeeDto.status || 'active',
-        },
-      );
-
+    // Send email asynchronously in background (queue system) - don't wait for it
+    this.emailService.sendAccountCredentialsEmail(
+      createEmployeeDto.email,
+      createEmployeeDto.fullName,
+      createEmployeeDto.email,
+      createEmployeeDto.password,
+      'created',
+      'employee',
+      {
+        phone: createEmployeeDto.phone,
+        department: departmentName || createEmployeeDto.department, // Use department name if found, otherwise use the ID
+        sex: createEmployeeDto.sex,
+        status: createEmployeeDto.status || 'active',
+      },
+    ).then(emailResult => {
       if (emailResult && emailResult.success) {
         this.logger.log(`Account creation email sent successfully to ${createEmployeeDto.email}`);
       } else {
         this.logger.warn(`Failed to send account creation email to ${createEmployeeDto.email}: ${emailResult?.error || 'Unknown error'}`);
       }
-    } catch (error: any) {
+    }).catch(error => {
       // Don't fail employee creation if email sending fails, but log the error
       this.logger.error(`Error sending account creation email to ${createEmployeeDto.email}: ${error.message}`);
-    }
+    });
 
     return {
       message: 'Employee created successfully',

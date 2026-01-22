@@ -6,7 +6,7 @@ import { ApiSyncLog, ApiSyncLogDocument } from '../../common/entities/api-sync-l
 @Injectable()
 export class ApiSyncService {
   // Rate limit: 2 minutes (in milliseconds)
-  private readonly RATE_LIMIT_MS = 2 * 60 * 1000;
+  private readonly RATE_LIMIT_MS = 5 * 60 * 1000; // 5 minutes
 
   constructor(
     @InjectModel(ApiSyncLog.name) private apiSyncLogModel: Model<ApiSyncLogDocument>,

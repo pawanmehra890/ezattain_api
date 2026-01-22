@@ -41,18 +41,20 @@ export class AnnouncementsService {
             const announcement = new this.announcementModel(announcementData);
             const savedAnnouncement = await announcement.save();
 
-            // Send emails to all recipients
-            await this.sendAnnouncementEmails(
+            // Send emails to all recipients asynchronously in background (queue system) - don't wait for them
+            this.sendAnnouncementEmails(
                 createAnnouncementDto.subject,
                 createAnnouncementDto.message,
                 createAnnouncementDto.emails,
-            );
+            ).catch(error => {
+                this.logger.error(`Error sending announcement emails in background: ${error.message}`);
+            });
 
             this.logger.log(`Announcement created: ${savedAnnouncement._id}`);
 
             return {
                 success: true,
-                message: 'Announcement created and emails sent successfully',
+                message: 'Announcement created successfully. Emails are being sent in the background.',
                 data: savedAnnouncement,
             };
         } catch (error) {
@@ -172,19 +174,22 @@ export class AnnouncementsService {
             }
 
             // Send emails if email list or content was updated
+            // Send emails asynchronously in background (queue system) - don't wait for them
             if (updateAnnouncementDto.emails || updateAnnouncementDto.subject || updateAnnouncementDto.message) {
-                await this.sendAnnouncementEmails(
+                this.sendAnnouncementEmails(
                     announcement.subject,
                     announcement.message,
                     announcement.emails,
-                );
+                ).catch(error => {
+                    this.logger.error(`Error sending announcement emails in background: ${error.message}`);
+                });
             }
 
             this.logger.log(`Announcement updated: ${id}`);
 
             return {
                 success: true,
-                message: 'Announcement updated and emails sent successfully',
+                message: 'Announcement updated successfully. Emails are being sent in the background.',
                 data: announcement,
             };
         } catch (error) {

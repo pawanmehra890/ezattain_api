@@ -51,4 +51,8 @@ export class UpdateShelterProfileDto {
   password?: string;
 
   // Note: code, role, isActive, isDeleted cannot be updated via this endpoint (system-managed)
+
+  @IsString()
+  @IsOptional()
+  organisationId?: string;
 }

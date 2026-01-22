@@ -53,7 +53,18 @@ export class LogoService {
   }
 
   /**
-   * Upload image to Cloudinary
+   * Upload image to Cloudinary (Public wrapper)
+   */
+  async uploadImage(
+    file: string, // Base64 string
+    folder: string,
+    publicId?: string,
+  ): Promise<string> {
+    return this.uploadToCloudinary(file, folder, publicId);
+  }
+
+  /**
+   * Upload image to Cloudinary (Internal implementation)
    */
   private async uploadToCloudinary(
     file: string, // Base64 string
@@ -123,7 +134,7 @@ export class LogoService {
   async uploadAdminLogo(file: string): Promise<{ logo: string; message: string }> {
     // Get or create admin settings document
     let adminSettings = await this.adminSettingsModel.findOne({ key: 'default' }).exec();
-    
+
     if (!adminSettings) {
       adminSettings = new this.adminSettingsModel({ key: 'default' });
     }
@@ -135,7 +146,7 @@ export class LogoService {
 
     // Upload new logo
     const logoUrl = await this.uploadToCloudinary(file, 'admin', 'admin-logo');
-    
+
     // Save to database
     adminSettings.logo = logoUrl;
     await adminSettings.save();
@@ -151,7 +162,7 @@ export class LogoService {
    */
   async getAdminLogo(): Promise<{ logo: string | null }> {
     const adminSettings = await this.adminSettingsModel.findOne({ key: 'default' }).exec();
-    
+
     return {
       logo: adminSettings?.logo || null,
     };
@@ -173,7 +184,7 @@ export class LogoService {
 
     // Upload new logo
     const logoUrl = await this.uploadToCloudinary(file, 'shelters', `shelter-${shelterId}`);
-    
+
     // Update shelter with new logo
     shelter.logo = logoUrl;
     await shelter.save();
@@ -207,7 +218,7 @@ export class LogoService {
   }> {
     // Get admin logo from database
     const adminSettings = await this.adminSettingsModel.findOne({ key: 'default' }).exec();
-    
+
     const result: {
       adminLogo: string | null;
       shelterLogo: string | null;

@@ -53,5 +53,9 @@ export class CreateShelterDto {
     @IsEmail()
     @IsOptional()
     billingEmail?: string;
+
+    @IsString()
+    @IsOptional()
+    organisationId?: string;
 }
 

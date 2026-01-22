@@ -148,6 +148,7 @@ export class SheltersService {
           if (createShelterDto.dhsid !== undefined) updateData.dhsid = createShelterDto.dhsid;
           if (createShelterDto.zipCode !== undefined) updateData.zipCode = createShelterDto.zipCode;
           if (createShelterDto.billingEmail !== undefined) updateData.billingEmail = createShelterDto.billingEmail;
+          if (createShelterDto.organisationId !== undefined) updateData.organisationId = createShelterDto.organisationId;
 
           this.logger.log(`[CREATE SHELTER] Update data: ${JSON.stringify(updateData)}`);
 
@@ -248,6 +249,9 @@ export class SheltersService {
       }
       if (createShelterDto.billingEmail !== undefined && createShelterDto.billingEmail !== null) {
         shelterData.billingEmail = createShelterDto.billingEmail;
+      }
+      if (createShelterDto.organisationId !== undefined && createShelterDto.organisationId !== null) {
+        shelterData.organisationId = createShelterDto.organisationId;
       }
 
       // Don't include email field at all when creating (not null, not undefined)
@@ -468,7 +472,7 @@ export class SheltersService {
 
     // Check if email is being updated and if it already exists
     if (updateProfileDto.email && updateProfileDto.email !== shelter.email) {
-      const existingShelter = await this.shelterModel.findOne({ 
+      const existingShelter = await this.shelterModel.findOne({
         email: updateProfileDto.email,
         _id: { $ne: shelter._id }
       });
@@ -485,7 +489,7 @@ export class SheltersService {
 
     // Check if dhsid is being updated and if it already exists
     if (updateProfileDto.dhsid && updateProfileDto.dhsid !== shelter.dhsid) {
-      const existingShelter = await this.shelterModel.findOne({ 
+      const existingShelter = await this.shelterModel.findOne({
         dhsid: updateProfileDto.dhsid,
         _id: { $ne: shelter._id }
       });
@@ -507,6 +511,7 @@ export class SheltersService {
     if (updateProfileDto.token !== undefined) updateData.token = updateProfileDto.token;
     if (updateProfileDto.customerId !== undefined) updateData.customerId = updateProfileDto.customerId;
     if (updateProfileDto.dhsid !== undefined) updateData.dhsid = updateProfileDto.dhsid;
+    if (updateProfileDto.organisationId !== undefined) updateData.organisationId = updateProfileDto.organisationId;
 
     // Handle password update (also update auth user)
     if (updateProfileDto.password) {

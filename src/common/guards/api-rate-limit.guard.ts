@@ -16,7 +16,7 @@ export const ApiRateLimit = (module: string) => {
 @Injectable()
 export class ApiRateLimitGuard implements CanActivate {
   // Rate limit: 2 minutes (in milliseconds)
-  private readonly RATE_LIMIT_MS = 2 * 60 * 1000;
+  private readonly RATE_LIMIT_MS = 5 * 60 * 1000; // 5 minutes
 
   constructor(
     @InjectModel(ApiSyncLog.name) private apiSyncLogModel: Model<ApiSyncLogDocument>,
@@ -57,7 +57,7 @@ export class ApiRateLimitGuard implements CanActivate {
         throw new HttpException(
           {
             statusCode: HttpStatus.TOO_MANY_REQUESTS,
-            message: `Please wait ${remainingSeconds} seconds before making another ${module} API call. Last call was ${Math.floor(timeDiff / 1000)} seconds ago.`,
+            message: `Previous request in queue, please wait ${Math.ceil(remainingSeconds / 60)} min`,
             error: 'Too Many Requests',
             lastCallAt: lastLog.createdAt,
             nextAllowedAt: new Date(lastCallTime + this.RATE_LIMIT_MS),

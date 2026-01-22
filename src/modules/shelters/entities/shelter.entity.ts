@@ -57,6 +57,9 @@ export class Shelter {
 
   @Prop()
   billingEmail?: string;
+
+  @Prop({ type: 'ObjectId', ref: 'Organisation' })
+  organisationId?: string;
 }
 
 export const ShelterSchema = SchemaFactory.createForClass(Shelter);

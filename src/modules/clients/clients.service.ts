@@ -15,7 +15,7 @@ import { ApiSyncLog, ApiSyncLogDocument } from '../../common/entities/api-sync-l
 @Injectable()
 export class ClientsService {
   private readonly logger = new Logger(ClientsService.name);
-  private readonly RATE_LIMIT_MS = 2 * 60 * 1000; // 2 minutes
+  private readonly RATE_LIMIT_MS = 5 * 60 * 1000; // 5 minutes
 
   constructor(
     @InjectModel(Client.name) private clientModel: Model<ClientDocument>,
@@ -53,7 +53,7 @@ export class ClientsService {
       if (timeDiff < this.RATE_LIMIT_MS) {
         const remainingSeconds = Math.ceil((this.RATE_LIMIT_MS - timeDiff) / 1000);
         throw new BadRequestException({
-          message: `Please wait ${remainingSeconds} seconds before making another ${module} API call. Last call was ${Math.floor(timeDiff / 1000)} seconds ago.`,
+          message: `Previous request in queue, please wait ${Math.ceil(remainingSeconds / 60)} min`,
           error: 'Rate Limit',
           lastCallAt: lastLog.createdAt,
           nextAllowedAt: new Date(lastCallTime + this.RATE_LIMIT_MS),

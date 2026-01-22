@@ -84,7 +84,7 @@ export class AuthService {
         if (!shelterId) {
             if (user.role === 'shelter') {
                 // Find shelter by email
-                shelter = await this.shelterModel.findOne({ email: user.email }).exec();
+                shelter = await this.shelterModel.findOne({ email: user.email }).populate('organisationId').exec();
                 if (shelter) {
                     shelterId = shelter._id.toString();
                     shelterCode = shelter.code; // Get shelter code
@@ -108,7 +108,7 @@ export class AuthService {
                     await this.userModel.findByIdAndUpdate(user._id, { shelterId }).exec();
                     // Get shelter to check if it's active and get shelter code
                     if (shelterId) {
-                        shelter = await this.shelterModel.findById(shelterId).exec();
+                        shelter = await this.shelterModel.findById(shelterId).populate('organisationId').exec();
                         if (shelter) {
                             shelterCode = shelter.code; // Get shelter code for staff user
                         }
@@ -119,7 +119,7 @@ export class AuthService {
             }
         } else {
             // Get shelter to check if it's active
-            shelter = await this.shelterModel.findById(shelterId).exec();
+            shelter = await this.shelterModel.findById(shelterId).populate('organisationId').exec();
 
             // Get shelter code for both shelter and staff users
             if (shelter) {
@@ -162,6 +162,7 @@ export class AuthService {
             employeeId: employeeId, // Include employeeId for staff users
             shelterCode: shelterCode, // Include shelterCode for shelter and staff users
             shelterName: shelter?.name, // Include shelter name for shelter and staff users
+            logo: (shelter?.organisationId as any)?.isActive ? (shelter?.organisationId as any)?.logo : shelter?.logo,
         };
     }
 
@@ -184,6 +185,7 @@ export class AuthService {
                 shelterId: user.shelterId,
                 shelterCode: user.shelterCode, // Include shelterCode for shelter and staff users
                 shelterName: user.shelterName, // Include shelter name for shelter and staff users
+                logo: user.logo,
             },
         };
     }
@@ -346,7 +348,7 @@ export class AuthService {
         // Send OTP via email
         const emailResult = await this.emailService.sendEmail({
             to: email,
-            subject: 'Password Reset OTP - Shelterly',
+            subject: 'Password Reset OTP - Ezattain',
             html: `
                 <!DOCTYPE html>
                 <html>
@@ -357,7 +359,7 @@ export class AuthService {
                 </head>
                 <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f5f5f5;">
                     <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
-                        <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Shelterly</h1>
+                        <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Ezattain</h1>
                     </div>
                     <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
                         <h2 style="color: #667eea; margin-top: 0; font-size: 24px;">Password Reset OTP</h2>
@@ -385,14 +387,14 @@ export class AuthService {
                         <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 30px 0;">
                         
                         <p style="color: #999; font-size: 12px; text-align: center; margin: 0;">
-                            This is an automated message from Shelterly. Please do not reply to this email.
+                            This is an automated message from Ezattain. Please do not reply to this email.
                         </p>
                     </div>
                 </body>
                 </html>
             `,
             text: `
-                Password Reset OTP - Shelterly
+                Password Reset OTP - Ezattain
 
                 Hello ${userName},
 
@@ -404,7 +406,7 @@ export class AuthService {
 
                 If you did not request a password reset, please ignore this email or contact support if you have concerns.
 
-                This is an automated message from Shelterly. Please do not reply to this email.
+                This is an automated message from Ezattain. Please do not reply to this email.
             `,
         });
 

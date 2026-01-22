@@ -119,9 +119,9 @@ export class EmailService {
       const roleText = role === 'employee' ? 'Employee' : 'Shelter';
 
       const mailOptions = {
-        from: `"Shelterly Admin" <${this.configService.get<string>('EMAIL_USER') || 'noreply@shelterly.com'}>`,
+        from: `"Ezattain Admin" <${this.configService.get<string>('EMAIL_USER') || 'noreply@ezattain.com'}>`,
         to: to,
-        subject: `${actionTitle} - Shelterly ${roleText} Account`,
+        subject: `${actionTitle} - Ezattain ${roleText} Account`,
         html: `
           <!DOCTYPE html>
           <html>
@@ -132,7 +132,7 @@ export class EmailService {
           </head>
           <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f5f5f5;">
             <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
-              <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Shelterly</h1>
+              <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Ezattain</h1>
             </div>
             <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
               <h2 style="color: #667eea; margin-top: 0; font-size: 24px;">${actionTitle}</h2>
@@ -183,13 +183,13 @@ export class EmailService {
               </div>
 
               <p style="font-size: 16px; color: #555; margin-top: 30px;">
-                You can now log in to your Shelterly account using these credentials.
+                You can now log in to your Ezattain account using these credentials.
               </p>
 
               <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 30px 0;">
               
               <p style="color: #999; font-size: 12px; text-align: center; margin: 0;">
-                This is an automated message from Shelterly. Please do not reply to this email.<br>
+                This is an automated message from Ezattain. Please do not reply to this email.<br>
                 If you did not expect this email, please contact your administrator.
               </p>
             </div>
@@ -197,7 +197,7 @@ export class EmailService {
           </html>
         `,
         text: `
-          ${actionTitle} - Shelterly ${roleText} Account
+          ${actionTitle} - Ezattain ${roleText} Account
 
           Hello ${name},
 
@@ -210,9 +210,9 @@ export class EmailService {
 
           ⚠️ Security Notice: Please change your password after your first login for security purposes.
 
-          You can now log in to your Shelterly account using these credentials.
+          You can now log in to your Ezattain account using these credentials.
 
-          This is an automated message from Shelterly. Please do not reply to this email.
+          This is an automated message from Ezattain. Please do not reply to this email.
           If you did not expect this email, please contact your administrator.
         `,
       };
@@ -277,9 +277,9 @@ export class EmailService {
       const roleText = role === 'employee' ? 'Employee' : 'Shelter';
 
       const mailOptions = {
-        from: `"Shelterly Admin" <${this.configService.get<string>('EMAIL_USER') || 'noreply@shelterly.com'}>`,
+        from: `"Ezattain Admin" <${this.configService.get<string>('EMAIL_USER') || 'noreply@ezattain.com'}>`,
         to: to,
-        subject: 'Password Updated - Shelterly Account',
+        subject: 'Password Updated - Ezattain Account',
         html: `
           <!DOCTYPE html>
           <html>
@@ -290,7 +290,7 @@ export class EmailService {
           </head>
           <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f5f5f5;">
             <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
-              <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Shelterly</h1>
+              <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Ezattain</h1>
             </div>
             <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
               <h2 style="color: #667eea; margin-top: 0; font-size: 24px;">Password Updated</h2>
@@ -319,13 +319,13 @@ export class EmailService {
               </div>
 
               <p style="font-size: 16px; color: #555; margin-top: 30px;">
-                You can now log in to your Shelterly account using your email and the new password above.
+                You can now log in to your Ezattain account using your email and the new password above.
               </p>
 
               <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 30px 0;">
               
               <p style="color: #999; font-size: 12px; text-align: center; margin: 0;">
-                This is an automated message from Shelterly. Please do not reply to this email.<br>
+                This is an automated message from Ezattain. Please do not reply to this email.<br>
                 If you did not request this password change, please contact your administrator immediately.
               </p>
             </div>
@@ -333,7 +333,7 @@ export class EmailService {
           </html>
         `,
         text: `
-          Password Updated - Shelterly Account
+          Password Updated - Ezattain Account
 
           Hello ${name},
 
@@ -344,9 +344,9 @@ export class EmailService {
 
           ℹ️ Information: Your password has been changed by an administrator. Please use this new password to log in.
 
-          You can now log in to your Shelterly account using your email and the new password above.
+          You can now log in to your Ezattain account using your email and the new password above.
 
-          This is an automated message from Shelterly. Please do not reply to this email.
+          This is an automated message from Ezattain. Please do not reply to this email.
           If you did not request this password change, please contact your administrator immediately.
         `,
       };
@@ -454,9 +454,9 @@ export class EmailService {
       const finalName = updatedData.fullName || oldData.fullName || name;
 
       const mailOptions = {
-        from: `"Shelterly Admin" <${this.configService.get<string>('EMAIL_USER') || 'noreply@shelterly.com'}>`,
+        from: `"Ezattain Admin" <${this.configService.get<string>('EMAIL_USER') || 'noreply@ezattain.com'}>`,
         to: finalEmail,
-        subject: 'Account Updated - Shelterly Employee Account',
+        subject: 'Account Updated - Ezattain Employee Account',
         html: `
           <!DOCTYPE html>
           <html>
@@ -467,7 +467,7 @@ export class EmailService {
           </head>
           <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f5f5f5;">
             <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
-              <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Shelterly</h1>
+              <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Ezattain</h1>
             </div>
             <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
               <h2 style="color: #667eea; margin-top: 0; font-size: 24px;">Account Updated</h2>
@@ -540,13 +540,13 @@ export class EmailService {
               </div>
 
               <p style="font-size: 16px; color: #555; margin-top: 30px;">
-                You can now log in to your Shelterly account using your updated credentials.
+                You can now log in to your Ezattain account using your updated credentials.
               </p>
 
               <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 30px 0;">
               
               <p style="color: #999; font-size: 12px; text-align: center; margin: 0;">
-                This is an automated message from Shelterly. Please do not reply to this email.<br>
+                This is an automated message from Ezattain. Please do not reply to this email.<br>
                 If you did not expect this email, please contact your administrator.
               </p>
             </div>
@@ -554,7 +554,7 @@ export class EmailService {
           </html>
         `,
         text: `
-          Account Updated - Shelterly Employee Account
+          Account Updated - Ezattain Employee Account
 
           Hello ${finalName},
 
@@ -573,9 +573,9 @@ export class EmailService {
 
           ℹ️ Information: If you did not request these changes, please contact your administrator immediately.
 
-          You can now log in to your Shelterly account using your updated credentials.
+          You can now log in to your Ezattain account using your updated credentials.
 
-          This is an automated message from Shelterly. Please do not reply to this email.
+          This is an automated message from Ezattain. Please do not reply to this email.
           If you did not expect this email, please contact your administrator.
         `,
       };
@@ -613,7 +613,7 @@ export class EmailService {
       }
 
       const mailOptions = {
-        from: `"Shelterly Admin" <${this.configService.get<string>('EMAIL_USER') || 'noreply@shelterly.com'}>`,
+        from: `"Ezattain Admin" <${this.configService.get<string>('EMAIL_USER') || 'noreply@ezattain.com'}>`,
         to: options.to,
         subject: options.subject,
         html: options.html || options.text,
@@ -663,7 +663,7 @@ export class EmailService {
       }
 
       const mailOptions = {
-        from: `"Shelterly Announcements" <${this.configService.get<string>('EMAIL_USER') || 'noreply@shelterly.com'}>`,
+        from: `"Ezattain Announcements" <${this.configService.get<string>('EMAIL_USER') || 'noreply@ezattain.com'}>`,
         to: to,
         subject: subject,
         html: `
@@ -676,7 +676,7 @@ export class EmailService {
           </head>
           <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f5f5f5;">
             <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
-              <h1 style="color: #ffffff; margin: 0; font-size: 28px;">📢 Shelterly Announcement</h1>
+              <h1 style="color: #ffffff; margin: 0; font-size: 28px;">📢 Ezattain Announcement</h1>
             </div>
             <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
               <h2 style="color: #667eea; margin-top: 0; font-size: 24px;">${subject}</h2>
@@ -687,14 +687,14 @@ export class EmailService {
 
               <div style="background-color: #e7f3ff; border: 1px solid #2196F3; border-radius: 8px; padding: 15px; margin: 20px 0;">
                 <p style="margin: 0; color: #0c5460; font-size: 14px;">
-                  <strong>ℹ️ Note:</strong> This is an important announcement from Shelterly. Please read it carefully.
+                  <strong>ℹ️ Note:</strong> This is an important announcement from Ezattain. Please read it carefully.
                 </p>
               </div>
 
               <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 30px 0;">
               
               <p style="color: #999; font-size: 12px; text-align: center; margin: 0;">
-                This is an automated announcement from Shelterly. Please do not reply to this email.<br>
+                This is an automated announcement from Ezattain. Please do not reply to this email.<br>
                 If you have any questions, please contact your administrator.
               </p>
             </div>
@@ -706,9 +706,9 @@ export class EmailService {
 
           ${message}
 
-          ℹ️ Note: This is an important announcement from Shelterly. Please read it carefully.
+          ℹ️ Note: This is an important announcement from Ezattain. Please read it carefully.
 
-          This is an automated announcement from Shelterly. Please do not reply to this email.
+          This is an automated announcement from Ezattain. Please do not reply to this email.
           If you have any questions, please contact your administrator.
         `,
       };

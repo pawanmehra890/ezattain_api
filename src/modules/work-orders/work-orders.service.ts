@@ -30,8 +30,23 @@ export class WorkOrdersService {
    * @param workOrderId - The work order ID
    * @param shelterId - The shelter ID
    * @param specifiedEmails - Optional array of specific email addresses to send to (from frontend selection)
+   * @returns Object with email sending results
    */
-  private async sendWorkOrderEmails(workOrderId: string, shelterId: string, specifiedEmails?: string[]) {
+  private async sendWorkOrderEmails(workOrderId: string, shelterId: string, specifiedEmails?: string[]): Promise<{
+    success: boolean;
+    totalEmails: number;
+    sent: number;
+    failed: number;
+    results: Array<{ email: string; success: boolean; error?: string }>;
+  }> {
+    const result = {
+      success: true,
+      totalEmails: 0,
+      sent: 0,
+      failed: 0,
+      results: [] as Array<{ email: string; success: boolean; error?: string }>,
+    };
+
     try {
       // Get work order with populated shelter and category for email
       const workOrderWithShelter = await this.workOrderModel
@@ -42,7 +57,7 @@ export class WorkOrdersService {
 
       if (!workOrderWithShelter) {
         this.logger.warn(`Work order ${workOrderId} not found for email sending`);
-        return;
+        return result;
       }
 
       const workOrderData = workOrderWithShelter.toObject();
@@ -110,7 +125,9 @@ export class WorkOrdersService {
         const dateStr = formatDateTime(workOrderData.requestDate).replace(/[^a-z0-9]/gi, '_');
         const filename = `WorkOrder${categoryPart}_${titlePart}_${dateStr}`;
 
-        // Send email to all active email addresses
+        result.totalEmails = activeEmails.length;
+
+        // Send email to all active email addresses and wait for all to complete
         const emailPromises = activeEmails.map(async (email) => {
           try {
             const emailResult = await this.emailService.sendEmail({
@@ -126,7 +143,7 @@ export class WorkOrdersService {
                 </head>
                 <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; max-width: 700px; margin: 0 auto; padding: 20px; background-color: #f5f5f5;">
                   <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
-                    <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Shelterly</h1>
+                    <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Ezattain</h1>
                     <p style="color: #ffffff; margin: 10px 0 0 0; font-size: 16px;">Work Order Updated</p>
                   </div>
                   <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
@@ -218,7 +235,7 @@ export class WorkOrdersService {
                     <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 30px 0;">
                     
                     <p style="color: #999; font-size: 12px; text-align: center; margin: 0;">
-                      This is an automated message from Shelterly. Please do not reply to this email.<br>
+                      This is an automated message from Ezattain. Please do not reply to this email.<br>
                       For any questions or concerns, please contact your administrator.
                     </p>
                   </div>
@@ -240,29 +257,49 @@ export class WorkOrdersService {
                 Shelter: ${shelterData?.name || 'N/A'}
                 ${shelterData?.address ? `Address: ${shelterData.address}${shelterData.city ? `, ${shelterData.city}` : ''}${shelterData.state ? `, ${shelterData.state}` : ''}${shelterData.zipCode ? ` ${shelterData.zipCode}` : ''}\n` : ''}Location: ${location}
                 ${workOrderData.description ? `Description:\n${workOrderData.description}\n\n` : ''}
-                This is an automated message from Shelterly. Please do not reply to this email.
+                This is an automated message from Ezattain. Please do not reply to this email.
                 For any questions or concerns, please contact your administrator.
               `,
             });
 
             if (emailResult.success) {
               this.logger.log(`Email sent successfully to ${email} for work order ${workOrderId}`);
+              result.sent++;
+              result.results.push({ email, success: true });
+              return { email, success: true };
             } else {
-              this.logger.warn(`Failed to send email to ${email} for work order ${workOrderId}: ${emailResult.error}`);
+              const errorMsg = emailResult.error || 'Unknown error';
+              this.logger.warn(`Failed to send email to ${email} for work order ${workOrderId}: ${errorMsg}`);
+              result.failed++;
+              result.results.push({ email, success: false, error: errorMsg });
+              return { email, success: false, error: errorMsg };
             }
           } catch (error: any) {
-            this.logger.error(`Error sending email to ${email} for work order ${workOrderId}: ${error.message}`);
+            const errorMsg = error.message || 'Unknown error';
+            this.logger.error(`Error sending email to ${email} for work order ${workOrderId}: ${errorMsg}`);
+            result.failed++;
+            result.results.push({ email, success: false, error: errorMsg });
+            return { email, success: false, error: errorMsg };
           }
         });
 
+        // Wait for ALL emails to complete before returning
         await Promise.all(emailPromises);
+
+        // Set overall success based on whether all emails were sent
+        result.success = result.failed === 0;
       } else {
         this.logger.log(`No active emails found, skipping automatic email for work order ${workOrderId}`);
       }
     } catch (error: any) {
-      // Don't fail work order update if email sending fails
       this.logger.error(`Error sending automatic emails for work order ${workOrderId}: ${error.message}`);
+      result.success = false;
+      if (result.totalEmails === 0) {
+        result.results.push({ email: 'N/A', success: false, error: error.message });
+      }
     }
+
+    return result;
   }
 
   /**
@@ -313,8 +350,13 @@ export class WorkOrdersService {
     this.logger.log(`Work order created: ${savedWorkOrder._id} by shelter ${shelterId}`);
 
     // Send email to specified emails or active email addresses based on category
-    await this.sendWorkOrderEmails(savedWorkOrder._id.toString(), shelterId, createWorkOrderDto.emails);
+    // Send emails asynchronously in background (queue system) - don't wait for them
+    this.sendWorkOrderEmails(savedWorkOrder._id.toString(), shelterId, createWorkOrderDto.emails)
+      .catch(error => {
+        this.logger.error(`Error sending work order emails in background: ${error.message}`);
+      });
 
+    // Return immediately without waiting for emails
     return savedWorkOrder;
   }
 
@@ -565,9 +607,14 @@ export class WorkOrdersService {
 
     // Send email to active email addresses after update
     // Use specified emails if provided, otherwise use category-based filtering
+    // Send emails asynchronously in background (queue system) - don't wait for them
     const workOrderShelterId = updatedWorkOrder.shelterId.toString();
-    await this.sendWorkOrderEmails(id, workOrderShelterId, updateWorkOrderDto.emails);
+    this.sendWorkOrderEmails(id, workOrderShelterId, updateWorkOrderDto.emails)
+      .catch(error => {
+        this.logger.error(`Error sending work order emails in background: ${error.message}`);
+      });
 
+    // Return immediately without waiting for emails
     return updatedWorkOrder;
   }
 
@@ -795,7 +842,7 @@ export class WorkOrdersService {
         </head>
         <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; max-width: 700px; margin: 0 auto; padding: 20px; background-color: #f5f5f5;">
           <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
-            <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Shelterly</h1>
+            <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Ezattain</h1>
             <p style="color: #ffffff; margin: 10px 0 0 0; font-size: 16px;">Work Order Details</p>
           </div>
           <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
@@ -923,7 +970,7 @@ export class WorkOrdersService {
             <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 30px 0;">
             
             <p style="color: #999; font-size: 12px; text-align: center; margin: 0;">
-              This is an automated message from Shelterly. Please do not reply to this email.<br>
+              This is an automated message from Ezattain. Please do not reply to this email.<br>
               For any questions or concerns, please contact your administrator.
             </p>
           </div>
@@ -950,7 +997,7 @@ export class WorkOrdersService {
         ${workOrderData.workCompletedBy ? `Completed By: ${workOrderData.workCompletedBy}\n` : ''}${workOrderData.completedDate ? `Completed Date: ${formatDateTime(workOrderData.completedDate)}\n` : ''}Work Inspected: ${workOrderData.completedWorkInspected ? 'Yes' : 'No'}
         ${workOrderData.completedWorkInspectedDate ? `Inspection Date: ${formatDateTime(workOrderData.completedWorkInspectedDate)}\n` : ''}
         ` : ''}
-        This is an automated message from Shelterly. Please do not reply to this email.
+        This is an automated message from Ezattain. Please do not reply to this email.
         For any questions or concerns, please contact your administrator.
       `,
     });

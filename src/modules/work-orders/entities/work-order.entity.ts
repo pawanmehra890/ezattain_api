@@ -53,6 +53,10 @@ export class WorkOrder {
 
   @Prop({ default: 'pending' })
   status: string; // 'pending', 'in_progress', 'completed', 'cancelled'
+
+  // Track who created this work order (for employees to see only their own)
+  @Prop({ type: Types.ObjectId, ref: 'Employee', required: false })
+  createdBy?: Types.ObjectId; // Employee ID who created this work order
 }
 
 export const WorkOrderSchema = SchemaFactory.createForClass(WorkOrder);

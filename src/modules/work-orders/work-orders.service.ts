@@ -303,9 +303,9 @@ export class WorkOrdersService {
   }
 
   /**
-   * Create a new work order (shelter only)
+   * Create a new work order (shelter and staff/employee)
    */
-  async create(createWorkOrderDto: CreateWorkOrderDto, shelterId: string) {
+  async create(createWorkOrderDto: CreateWorkOrderDto, shelterId: string, employeeId?: string) {
     // Verify shelter exists
     const shelter = await this.shelterModel.findById(shelterId).exec();
     if (!shelter) {
@@ -323,6 +323,11 @@ export class WorkOrdersService {
       shelterId: new Types.ObjectId(shelterId),
       status: 'pending',
     };
+
+    // Track who created this work order (for employees to see only their own)
+    if (employeeId && Types.ObjectId.isValid(employeeId)) {
+      workOrderData.createdBy = new Types.ObjectId(employeeId);
+    }
 
     // Convert categoryId string to ObjectId if provided and validate it exists
     if (createWorkOrderDto.categoryId) {
@@ -361,15 +366,23 @@ export class WorkOrdersService {
   }
 
   /**
-   * Get all work orders (admin sees all, shelter sees only their own)
+   * Get all work orders
+   * - Admin sees all
+   * - Shelter sees all from their shelter
+   * - Staff/Employee sees only their own created work orders
    */
-  async findAll(shelterId?: string, page: number = 1, limit: number = 10, startDate?: string, endDate?: string) {
+  async findAll(shelterId?: string, page: number = 1, limit: number = 10, startDate?: string, endDate?: string, employeeId?: string) {
     const skip = (page - 1) * limit;
     const query: any = {};
 
     // Filter by shelter if provided
     if (shelterId) {
       query.shelterId = new Types.ObjectId(shelterId);
+    }
+
+    // For employees, filter to show only their own created work orders
+    if (employeeId && Types.ObjectId.isValid(employeeId)) {
+      query.createdBy = new Types.ObjectId(employeeId);
     }
 
     // Filter by date range if provided
@@ -421,7 +434,7 @@ export class WorkOrdersService {
   /**
    * Get a single work order by ID
    */
-  async findOne(id: string, shelterId?: string) {
+  async findOne(id: string, shelterId?: string, employeeId?: string) {
     if (!Types.ObjectId.isValid(id)) {
       throw new BadRequestException('Invalid work order ID');
     }
@@ -431,6 +444,11 @@ export class WorkOrdersService {
     // If shelterId provided, ensure work order belongs to that shelter
     if (shelterId) {
       query.shelterId = new Types.ObjectId(shelterId);
+    }
+
+    // For employees, ensure they can only see their own created work orders
+    if (employeeId && Types.ObjectId.isValid(employeeId)) {
+      query.createdBy = new Types.ObjectId(employeeId);
     }
 
     const workOrder = await this.workOrderModel
@@ -449,7 +467,7 @@ export class WorkOrdersService {
   /**
    * Update a work order
    */
-  async update(id: string, updateWorkOrderDto: UpdateWorkOrderDto, shelterId?: string) {
+  async update(id: string, updateWorkOrderDto: UpdateWorkOrderDto, shelterId?: string, employeeId?: string) {
     if (!Types.ObjectId.isValid(id)) {
       throw new BadRequestException('Invalid work order ID');
     }
@@ -459,6 +477,11 @@ export class WorkOrdersService {
     // If shelterId provided, ensure work order belongs to that shelter
     if (shelterId) {
       query.shelterId = new Types.ObjectId(shelterId);
+    }
+
+    // For employees, ensure they can only update their own created work orders
+    if (employeeId && Types.ObjectId.isValid(employeeId)) {
+      query.createdBy = new Types.ObjectId(employeeId);
     }
 
     const workOrder = await this.workOrderModel.findOne(query).exec();
@@ -621,9 +644,23 @@ export class WorkOrdersService {
   /**
    * Get status change history for a work order
    */
-  async getHistory(workOrderId: string, shelterId?: string) {
+  async getHistory(workOrderId: string, shelterId?: string, employeeId?: string) {
     if (!Types.ObjectId.isValid(workOrderId)) {
       throw new BadRequestException('Invalid work order ID');
+    }
+
+    // First check if work order exists and if employee can access it
+    if (employeeId && Types.ObjectId.isValid(employeeId)) {
+      const workOrderQuery: any = { _id: new Types.ObjectId(workOrderId) };
+      if (shelterId) {
+        workOrderQuery.shelterId = new Types.ObjectId(shelterId);
+      }
+      workOrderQuery.createdBy = new Types.ObjectId(employeeId);
+      
+      const workOrder = await this.workOrderModel.findOne(workOrderQuery).exec();
+      if (!workOrder) {
+        throw new NotFoundException(`Work order with ID ${workOrderId} not found`);
+      }
     }
 
     const query: any = { workOrderId: new Types.ObjectId(workOrderId) };
@@ -679,13 +716,18 @@ export class WorkOrdersService {
    * - Admin: sees all work orders (can filter by shelterId query param)
    * - Shelter: sees only their own work orders
    */
-  async findAllWithHistory(shelterId?: string, page: number = 1, limit: number = 10) {
+  async findAllWithHistory(shelterId?: string, page: number = 1, limit: number = 10, employeeId?: string) {
     const skip = (page - 1) * limit;
     const query: any = {};
 
     // Filter by shelter if provided
     if (shelterId) {
       query.shelterId = new Types.ObjectId(shelterId);
+    }
+
+    // For employees, filter to show only their own created work orders
+    if (employeeId && Types.ObjectId.isValid(employeeId)) {
+      query.createdBy = new Types.ObjectId(employeeId);
     }
 
     const [workOrders, total] = await Promise.all([
@@ -729,7 +771,7 @@ export class WorkOrdersService {
   /**
    * Delete a work order
    */
-  async remove(id: string, shelterId?: string) {
+  async remove(id: string, shelterId?: string, employeeId?: string) {
     if (!Types.ObjectId.isValid(id)) {
       throw new BadRequestException('Invalid work order ID');
     }
@@ -739,6 +781,11 @@ export class WorkOrdersService {
     // If shelterId provided, ensure work order belongs to that shelter
     if (shelterId) {
       query.shelterId = new Types.ObjectId(shelterId);
+    }
+
+    // For employees, ensure they can only delete their own created work orders
+    if (employeeId && Types.ObjectId.isValid(employeeId)) {
+      query.createdBy = new Types.ObjectId(employeeId);
     }
 
     const workOrder = await this.workOrderModel.findOneAndDelete(query).exec();

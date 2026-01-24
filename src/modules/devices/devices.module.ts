@@ -6,6 +6,7 @@ import { DevicesService } from './devices.service';
 import { Device, DeviceSchema } from './entities/device.entity';
 import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
 import { ApiSyncLog, ApiSyncLogSchema } from '../../common/entities/api-sync-log.entity';
+import { EmailModule } from '../email/email.module';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { ApiSyncLog, ApiSyncLogSchema } from '../../common/entities/api-sync-log
       timeout: 5000,
       maxRedirects: 5,
     }),
+    EmailModule,
   ],
   controllers: [DevicesController],
   providers: [DevicesService],

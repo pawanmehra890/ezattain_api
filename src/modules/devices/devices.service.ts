@@ -1,4 +1,4 @@
-import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { HttpService } from '@nestjs/axios';
@@ -9,6 +9,7 @@ import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 import { ApiSyncLog, ApiSyncLogDocument } from '../../common/entities/api-sync-log.entity';
 import { AddDeviceDto } from './dto/add-device.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
+import { EmailService } from '../email/email.service';
 
 @Injectable()
 export class DevicesService {
@@ -21,6 +22,7 @@ export class DevicesService {
     @InjectModel(ApiSyncLog.name) private apiSyncLogModel: Model<ApiSyncLogDocument>,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
+    private readonly emailService: EmailService,
   ) { }
 
   // Check rate limit before calling live server API
@@ -611,6 +613,183 @@ export class DevicesService {
       newSeries: deviceForResponse.series,
       oldShelterId: device.shelterId.toString(),
       newShelterId: deviceForResponse.shelterId.toString(),
+    };
+  }
+
+  // Admin only: Hard delete a device from the database
+  async hardDeleteDevice(series: string) {
+    this.logger.log(`Hard deleting device: ${series}`);
+
+    // Find device by series
+    const device = await this.deviceModel.findOne({ series }).exec();
+
+    if (!device) {
+      throw new NotFoundException(`Device with series ${series} not found`);
+    }
+
+    // Get shelter name for logging
+    let shelterName = 'Unknown Shelter';
+    if (device.shelterId) {
+      const shelter = await this.shelterModel.findById(device.shelterId).exec();
+      if (shelter) {
+        shelterName = shelter.name;
+      }
+    }
+
+    // Hard delete from database
+    await this.deviceModel.deleteOne({ _id: device._id }).exec();
+
+    this.logger.log(`Device hard deleted: ${device.name} (${series}) from shelter: ${shelterName}`);
+
+    return {
+      message: 'Device permanently deleted',
+      deletedDevice: {
+        series: device.series,
+        name: device.name,
+        shelterId: device.shelterId?.toString(),
+        shelterName: shelterName,
+        customerId: device.customerId,
+      },
+    };
+  }
+
+  // Shelter users: Request to delete a device (sends email to support)
+  async requestDeleteDevice(series: string, shelterId: string) {
+    this.logger.log(`Delete request for device: ${series} from shelter: ${shelterId}`);
+
+    // Find device by series and shelterId
+    const shelterObjectId = new Types.ObjectId(shelterId);
+    const device = await this.deviceModel.findOne({
+      series,
+      $or: [
+        { shelterId: shelterObjectId },
+        { shelterId: shelterId },
+      ]
+    }).exec();
+
+    if (!device) {
+      throw new NotFoundException(`Device with series ${series} not found in your shelter`);
+    }
+
+    // Get shelter details
+    const shelter = await this.shelterModel.findById(shelterId).exec();
+    if (!shelter) {
+      throw new BadRequestException(`Shelter with ID ${shelterId} not found`);
+    }
+
+    // Send email to support
+    const supportEmail = 'support@ezattain.com';
+    const emailSubject = `Device Deletion Request - ${shelter.name}`;
+    const emailHtml = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Device Deletion Request</title>
+      </head>
+      <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f5f5f5;">
+        <div style="background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
+          <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Device Deletion Request</h1>
+        </div>
+        <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+          <h2 style="color: #e74c3c; margin-top: 0; font-size: 24px;">Request Details</h2>
+          <p style="font-size: 16px; color: #555;">
+            A shelter has requested to delete a device from the system. Please review the details below:
+          </p>
+          
+          <div style="background-color: #fdf2f2; padding: 25px; border-radius: 8px; margin: 30px 0; border-left: 4px solid #e74c3c;">
+            <h3 style="color: #c0392b; margin-top: 0;">Shelter Information</h3>
+            <table style="width: 100%; border-collapse: collapse;">
+              <tr>
+                <td style="padding: 10px 0; font-weight: bold; color: #333; width: 140px;">Shelter Name:</td>
+                <td style="padding: 10px 0; color: #555;">${shelter.name}</td>
+              </tr>
+              <tr>
+                <td style="padding: 10px 0; font-weight: bold; color: #333;">Shelter Code:</td>
+                <td style="padding: 10px 0; color: #555;">${shelter.code || 'N/A'}</td>
+              </tr>
+              <tr>
+                <td style="padding: 10px 0; font-weight: bold; color: #333;">Customer ID:</td>
+                <td style="padding: 10px 0; color: #555; font-family: monospace; font-size: 16px;">${shelter.customerId || 'N/A'}</td>
+              </tr>
+              <tr>
+                <td style="padding: 10px 0; font-weight: bold; color: #333;">Shelter ID:</td>
+                <td style="padding: 10px 0; color: #555; font-family: monospace; font-size: 12px;">${shelterId}</td>
+              </tr>
+            </table>
+          </div>
+
+          <div style="background-color: #fff3e0; padding: 25px; border-radius: 8px; margin: 30px 0; border-left: 4px solid #ff9800;">
+            <h3 style="color: #e65100; margin-top: 0;">Device Information</h3>
+            <table style="width: 100%; border-collapse: collapse;">
+              <tr>
+                <td style="padding: 10px 0; font-weight: bold; color: #333; width: 140px;">Device Name:</td>
+                <td style="padding: 10px 0; color: #555;">${device.name}</td>
+              </tr>
+              <tr>
+                <td style="padding: 10px 0; font-weight: bold; color: #333;">Series Number:</td>
+                <td style="padding: 10px 0; color: #555; font-family: monospace; font-size: 16px; font-weight: bold;">${device.series}</td>
+              </tr>
+              <tr>
+                <td style="padding: 10px 0; font-weight: bold; color: #333;">Device Type:</td>
+                <td style="padding: 10px 0; color: #555;">${device.type}</td>
+              </tr>
+              <tr>
+                <td style="padding: 10px 0; font-weight: bold; color: #333;">Model:</td>
+                <td style="padding: 10px 0; color: #555;">${device.modelname || 'N/A'}</td>
+              </tr>
+              <tr>
+                <td style="padding: 10px 0; font-weight: bold; color: #333;">Location:</td>
+                <td style="padding: 10px 0; color: #555;">${device.location || 'N/A'}</td>
+              </tr>
+              <tr>
+                <td style="padding: 10px 0; font-weight: bold; color: #333;">Machine Type:</td>
+                <td style="padding: 10px 0; color: #555;">${device.machineType || 'N/A'}</td>
+              </tr>
+              <tr>
+                <td style="padding: 10px 0; font-weight: bold; color: #333;">Machine For:</td>
+                <td style="padding: 10px 0; color: #555;">${device.machineFor || 'N/A'}</td>
+              </tr>
+            </table>
+          </div>
+
+          <div style="background-color: #e8f5e9; padding: 20px; border-radius: 8px; margin: 30px 0;">
+            <p style="font-size: 14px; color: #2e7d32; margin: 0;">
+              <strong>Action Required:</strong> Please review this request and take appropriate action. 
+              If approved, use the admin panel to delete the device permanently.
+            </p>
+          </div>
+
+          <p style="font-size: 14px; color: #888; margin-top: 30px; text-align: center;">
+            This email was sent automatically by the Ezattain system.
+          </p>
+        </div>
+      </body>
+      </html>
+    `;
+
+    try {
+      await this.emailService.sendEmail({
+        to: supportEmail,
+        subject: emailSubject,
+        html: emailHtml,
+      });
+      this.logger.log(`Delete request email sent for device: ${series}`);
+    } catch (emailError) {
+      this.logger.error(`Failed to send delete request email: ${emailError.message}`);
+      // Still return success - the request was logged
+    }
+
+    return {
+      message: 'Device deletion request submitted successfully. Support team will review your request.',
+      requestDetails: {
+        deviceSeries: device.series,
+        deviceName: device.name,
+        shelterName: shelter.name,
+        customerId: shelter.customerId,
+        requestedAt: new Date().toISOString(),
+      },
     };
   }
 }

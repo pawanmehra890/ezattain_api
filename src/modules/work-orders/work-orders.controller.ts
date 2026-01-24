@@ -23,30 +23,32 @@ export class WorkOrdersController {
   constructor(private readonly workOrdersService: WorkOrdersService) { }
 
   /**
-   * Create a new work order (shelter only)
+   * Create a new work order (shelter and staff/employee)
    */
   @Post()
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() createWorkOrderDto: CreateWorkOrderDto, @Request() req: any) {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
+    const employeeId = req.user?.employeeId; // For staff/employee users
 
-    // Only shelter users can create work orders
-    if (userRole !== 'shelter') {
-      throw new ForbiddenException('Only shelter users can create work orders');
+    // Shelter and staff/employee users can create work orders
+    if (userRole !== 'shelter' && userRole !== 'staff') {
+      throw new ForbiddenException('Only shelter and staff users can create work orders');
     }
 
     if (!shelterId) {
       throw new BadRequestException('Shelter ID not found in token');
     }
 
-    return this.workOrdersService.create(createWorkOrderDto, shelterId);
+    return this.workOrdersService.create(createWorkOrderDto, shelterId, employeeId);
   }
 
   /**
    * Get all work orders
    * - Admin: sees all work orders (can filter by shelterId query param)
    * - Shelter: sees only their own work orders (shelterId query param is ignored)
+   * - Staff/Employee: sees only their shelter's work orders (shelterId query param is ignored)
    */
   @Get()
   @HttpCode(HttpStatus.OK)
@@ -64,13 +66,20 @@ export class WorkOrdersController {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 10;
 
+    const employeeId = req.user?.employeeId; // For staff/employee users
     let filterShelterId: string | undefined;
 
     if (userRole === 'admin') {
       // Admin can filter by shelterId query parameter, or see all if not provided
       filterShelterId = shelterIdParam || undefined;
     } else if (userRole === 'shelter') {
-      // Shelter users can only see their own work orders (ignore query param)
+      // Shelter users can see all work orders from their shelter
+      if (!shelterId) {
+        throw new BadRequestException('Shelter ID not found in token');
+      }
+      filterShelterId = shelterId;
+    } else if (userRole === 'staff') {
+      // Staff/employee users can only see their own work orders
       if (!shelterId) {
         throw new BadRequestException('Shelter ID not found in token');
       }
@@ -79,13 +88,14 @@ export class WorkOrdersController {
       throw new ForbiddenException('Unauthorized access');
     }
 
-    return this.workOrdersService.findAll(filterShelterId, pageNum, limitNum, startDate, endDate);
+    return this.workOrdersService.findAll(filterShelterId, pageNum, limitNum, startDate, endDate, employeeId);
   }
 
   /**
    * Get all work orders with their complete history
    * - Admin: sees all work orders (can filter by shelterId query param)
-   * - Shelter: sees only their own work orders
+   * - Shelter: sees all work orders from their shelter
+   * - Staff/Employee: sees only their own created work orders
    */
   @Get('history/all')
   @HttpCode(HttpStatus.OK)
@@ -103,11 +113,19 @@ export class WorkOrdersController {
 
     let filterShelterId: string | undefined;
 
+    const employeeId = req.user?.employeeId; // For staff/employee users
+
     if (userRole === 'admin') {
       // Admin can filter by shelterId query parameter, or see all if not provided
       filterShelterId = shelterIdParam || undefined;
     } else if (userRole === 'shelter') {
-      // Shelter users can only see their own work orders (ignore query param)
+      // Shelter users can see all work orders from their shelter
+      if (!shelterId) {
+        throw new BadRequestException('Shelter ID not found in token');
+      }
+      filterShelterId = shelterId;
+    } else if (userRole === 'staff') {
+      // Staff/employee users can only see their own work orders
       if (!shelterId) {
         throw new BadRequestException('Shelter ID not found in token');
       }
@@ -116,7 +134,7 @@ export class WorkOrdersController {
       throw new ForbiddenException('Unauthorized access');
     }
 
-    return this.workOrdersService.findAllWithHistory(filterShelterId, pageNum, limitNum);
+    return this.workOrdersService.findAllWithHistory(filterShelterId, pageNum, limitNum, employeeId);
   }
 
   /**
@@ -127,11 +145,12 @@ export class WorkOrdersController {
   async getHistory(@Param('id') id: string, @Request() req: any) {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
+    const employeeId = req.user?.employeeId; // For staff/employee users
 
-    // Admin can see any work order history, shelter can only see their own
+    // Admin can see any work order history, shelter and staff can only see their own
     const filterShelterId = userRole === 'admin' ? undefined : shelterId;
 
-    return this.workOrdersService.getHistory(id, filterShelterId);
+    return this.workOrdersService.getHistory(id, filterShelterId, employeeId);
   }
 
   /**
@@ -147,17 +166,18 @@ export class WorkOrdersController {
 
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
+    const employeeId = req.user?.employeeId; // For staff/employee users
 
-    // Admin can see any work order, shelter can only see their own
+    // Admin can see any work order, shelter and staff can only see their own
     const filterShelterId = userRole === 'admin' ? undefined : shelterId;
 
-    return this.workOrdersService.findOne(id, filterShelterId);
+    return this.workOrdersService.findOne(id, filterShelterId, employeeId);
   }
 
   /**
    * Update a work order
    * - Admin can update any work order
-   * - Shelter can update only their own work orders
+   * - Shelter and staff can update only their own shelter's work orders
    */
   @Put(':id')
   @HttpCode(HttpStatus.OK)
@@ -168,28 +188,30 @@ export class WorkOrdersController {
   ) {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
+    const employeeId = req.user?.employeeId; // For staff/employee users
 
-    // Admin can update any work order, shelter can only update their own
+    // Admin can update any work order, shelter and staff can only update their own
     const filterShelterId = userRole === 'admin' ? undefined : shelterId;
 
-    return this.workOrdersService.update(id, updateWorkOrderDto, filterShelterId);
+    return this.workOrdersService.update(id, updateWorkOrderDto, filterShelterId, employeeId);
   }
 
   /**
    * Delete a work order
    * - Admin can delete any work order
-   * - Shelter can delete only their own work orders
+   * - Shelter and staff can delete only their own shelter's work orders
    */
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
   async remove(@Param('id') id: string, @Request() req: any) {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
+    const employeeId = req.user?.employeeId; // For staff/employee users
 
-    // Admin can delete any work order, shelter can only delete their own
+    // Admin can delete any work order, shelter and staff can only delete their own
     const filterShelterId = userRole === 'admin' ? undefined : shelterId;
 
-    return this.workOrdersService.remove(id, filterShelterId);
+    return this.workOrdersService.remove(id, filterShelterId, employeeId);
   }
 
   /**

@@ -3,6 +3,7 @@ import {
     Post,
     Get,
     Put,
+    Delete,
     Param,
     Body,
     Query,
@@ -116,6 +117,54 @@ export class DevicesController {
             }
 
             return await this.devicesService.updateDevice(series, updateDeviceDto);
+        } catch (error) {
+            throw ApiErrorHandler.handleSyncError(error);
+        }
+    }
+
+    // Admin only: Hard delete a device from the database
+    @Delete(':series')
+    @HttpCode(HttpStatus.OK)
+    async hardDeleteDevice(
+        @Param('series') series: string,
+        @Request() req: any,
+    ) {
+        try {
+            const userRole = req.user?.role;
+            if (userRole !== 'admin') {
+                throw new UnauthorizedException('Only admin users can delete devices');
+            }
+
+            if (!series) {
+                throw new BadRequestException('Series parameter is required');
+            }
+
+            return await this.devicesService.hardDeleteDevice(series);
+        } catch (error) {
+            throw ApiErrorHandler.handleSyncError(error);
+        }
+    }
+
+    // Shelter users: Request to delete a device (sends email to support)
+    @Post(':series/delete-request')
+    @HttpCode(HttpStatus.OK)
+    async requestDeleteDevice(
+        @Param('series') series: string,
+        @Request() req: any,
+    ) {
+        try {
+            const shelterId = req.user?.shelterId;
+            const userRole = req.user?.role;
+
+            if (!shelterId) {
+                throw new BadRequestException('Shelter ID not found in token. Only shelter users can request device deletion.');
+            }
+
+            if (!series) {
+                throw new BadRequestException('Series parameter is required');
+            }
+
+            return await this.devicesService.requestDeleteDevice(series, shelterId);
         } catch (error) {
             throw ApiErrorHandler.handleSyncError(error);
         }

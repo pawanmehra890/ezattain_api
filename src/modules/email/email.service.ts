@@ -7,7 +7,6 @@ export class EmailService {
   private readonly logger = new Logger(EmailService.name);
   private transporter: nodemailer.Transporter | null = null;
   private hasCredentials: boolean = false;
-  private isGmail: boolean = false;
 
   constructor(private readonly configService: ConfigService) {
     this.initializeTransporter();
@@ -18,17 +17,31 @@ export class EmailService {
    */
   private initializeTransporter() {
     try {
+      this.logger.log('📧 Initializing email service...');
+
       // Email configuration from environment variables
-      const emailUser = this.configService.get<string>('EMAIL_USER') || 'shelterly123@gmail.com';
-      const rawPassword = this.configService.get<string>('EMAIL_PASSWORD') || 'mbhn bqxu cvfc jhog';
+      // Default: Mailgun SMTP settings
+      const emailUser = this.configService.get<string>('EMAIL_USER') || 'ezattain@mail.ezattain.com';
+      const rawPassword = this.configService.get<string>('EMAIL_PASSWORD') || 'ezattain@9456#';
       const emailPassword = rawPassword.replace(/\s+/g, ''); // Remove all spaces
-      const emailHost = this.configService.get<string>('EMAIL_HOST') ||
-        (emailUser && emailUser.includes('@gmail.com') ? 'smtp.gmail.com' : null);
-      const emailPort = parseInt(this.configService.get<string>('EMAIL_PORT') || '587', 10);
-      const emailSecure = this.configService.get<string>('EMAIL_SECURE') === 'true';
+
+      // Mailgun SMTP host
+      const emailHostEnv = this.configService.get<string>('EMAIL_HOST');
+      const emailHost = (emailHostEnv && emailHostEnv.trim()) || 'smtp.mailgun.org';
+
+      this.logger.log(`   Email User: ${emailUser}`);
+      this.logger.log(`   Email Host: ${emailHost}`);
+
+      // Mailgun ports: 25, 587, 2525 (TLS), and 465 (SSL/TLS)
+      // Default to 587 (TLS) or 465 (SSL) if specified
+      const emailPortEnv = this.configService.get<string>('EMAIL_PORT');
+      const emailPort = emailPortEnv ? parseInt(emailPortEnv, 10) : 587;
+
+      // Determine secure based on port: 465 = SSL/TLS (secure: true), others = TLS (secure: false, requiresTLS: true)
+      const emailSecureEnv = this.configService.get<string>('EMAIL_SECURE');
+      const emailSecure = emailSecureEnv === 'true' || emailPort === 465;
 
       this.hasCredentials = !!(emailUser && emailPassword);
-      this.isGmail = !!(emailUser && emailUser.includes('@gmail.com'));
 
       if (!this.hasCredentials || !emailHost) {
         this.logger.warn('⚠️ Email service initialized in DEMO MODE (no credentials provided)');
@@ -36,22 +49,49 @@ export class EmailService {
         return;
       }
 
-      // Create transporter
-      this.transporter = nodemailer.createTransport({
+      // Create transporter with Mailgun configuration
+      // For ports 587, 2525: use TLS (secure: false, requiresTLS: true)
+      // For port 465: use SSL/TLS (secure: true)
+      const transporterConfig: any = {
         host: emailHost,
         port: emailPort,
-        secure: emailSecure,
+        secure: emailSecure, // true for 465, false for 587/2525
         auth: {
           user: emailUser,
           pass: emailPassword,
         },
-      });
+      };
 
-      this.logger.log('✅ Email service initialized');
+      // For TLS ports (587, 2525), enable requireTLS
+      if (!emailSecure && (emailPort === 587 || emailPort === 2525)) {
+        transporterConfig.requireTLS = true;
+      }
+
+      this.transporter = nodemailer.createTransport(transporterConfig);
+
+      // Verify transporter was created
+      if (!this.transporter) {
+        this.logger.error('❌ Failed to create email transporter');
+        this.transporter = null;
+        return;
+      }
+
+      this.logger.log('✅ Email service initialized (Mailgun SMTP)');
       this.logger.log(`   Host: ${emailHost}:${emailPort}`);
       this.logger.log(`   User: ${emailUser}`);
+      this.logger.log(`   Secure: ${emailSecure ? 'SSL/TLS' : 'TLS'}`);
+
+      // Test connection (non-blocking)
+      this.transporter.verify().then(() => {
+        this.logger.log('✅ Email transporter connection verified');
+      }).catch((verifyError) => {
+        this.logger.warn(`⚠️ Email transporter verification failed: ${verifyError.message}`);
+        this.logger.warn('   Email service will still attempt to send emails');
+      });
     } catch (error) {
       this.logger.error(`❌ Error initializing email service: ${error.message}`);
+      this.logger.error(`   Stack: ${error.stack}`);
+      this.transporter = null;
     }
   }
 
@@ -608,8 +648,15 @@ export class EmailService {
    */
   async sendEmail(options: { to: string; subject: string; html?: string; text?: string }) {
     try {
+      // If transporter is not initialized, try to initialize it
       if (!this.transporter) {
-        throw new Error('Email transporter not initialized');
+        this.logger.warn('⚠️ Email transporter not initialized, attempting to reinitialize...');
+        this.initializeTransporter();
+
+        // Check again after reinitialization
+        if (!this.transporter) {
+          throw new Error('Email transporter not initialized. Please check email configuration.');
+        }
       }
 
       const mailOptions = {

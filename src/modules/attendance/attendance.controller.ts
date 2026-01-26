@@ -77,16 +77,18 @@ export class AttendanceController {
     // If no shelterId is provided (neither from token nor query param), show all shelters' data
     const tokenShelterId = req?.user?.shelterId;
     const userRole = req?.user?.role;
+    const employeeId = req?.user?.employeeId;
 
-    // For shelter users, always use token shelterId
+    // For shelter users and staff/employee users, always use token shelterId
     // For admin users, use query param if provided, otherwise undefined (shows all shelters)
     let shelterId: string | undefined;
-    if (tokenShelterId) {
-      // Shelter user - always filter by their shelter
-      shelterId = tokenShelterId;
-    } else if (userRole === 'admin') {
+    if (userRole === 'admin') {
       // Admin user - use query param if provided, otherwise undefined (shows all shelters)
       shelterId = shelterIdParam || undefined;
+    } else if (tokenShelterId) {
+      // Shelter user or Staff/Employee user - always filter by their shelter (from token)
+      // Employee token already contains shelterId of the shelter they belong to
+      shelterId = tokenShelterId;
     } else {
       // Other users - use query param if provided
       shelterId = shelterIdParam;
@@ -179,8 +181,22 @@ export class AttendanceController {
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 50;
-    // Use shelterId from query param if provided, otherwise from token
-    const shelterId = shelterIdParam || req?.user?.shelterId;
+
+    // Get shelterId: for admin, use query param if provided; for shelter users, always use token shelterId
+    const userRole = req?.user?.role;
+    const tokenShelterId = req?.user?.shelterId;
+    let shelterId: string | undefined;
+
+    if (userRole === 'admin') {
+      // Admin can use query param to filter by specific shelter, or see all if not provided
+      shelterId = shelterIdParam;
+    } else if (tokenShelterId) {
+      // Shelter users: always use their token shelterId (ignore query param for security)
+      shelterId = tokenShelterId;
+    } else {
+      // Fallback: use query param if provided
+      shelterId = shelterIdParam;
+    }
 
     return this.attendanceService.findAll({
       page: pageNum,

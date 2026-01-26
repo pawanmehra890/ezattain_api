@@ -7,6 +7,7 @@ import { BulkCreateAttendanceDto } from './dto/bulk-create-attendance.dto';
 import { Device, DeviceDocument } from '../devices/entities/device.entity';
 import { Room, RoomDocument } from '../rooms/entities/room.entity';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
+import { Employee, EmployeeDocument } from '../employees/entities/employee.entity';
 
 @Injectable()
 export class AttendanceService {
@@ -17,6 +18,7 @@ export class AttendanceService {
     @InjectModel(Device.name) private deviceModel: Model<DeviceDocument>,
     @InjectModel(Room.name) private roomModel: Model<RoomDocument>,
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
+    @InjectModel(Employee.name) private employeeModel: Model<EmployeeDocument>,
   ) { }
 
   // Helper method to convert shelterId string to ObjectId for attendance queries
@@ -26,6 +28,7 @@ export class AttendanceService {
     }
     return shelterId;
   }
+
 
   // Helper function to normalize date to YYYY-MM-DD format
   // Accepts: MM/DD/YYYY, DD/MM/YYYY, or YYYY-MM-DD
@@ -199,57 +202,135 @@ export class AttendanceService {
         ? new Types.ObjectId(filters.shelterId)
         : filters.shelterId;
 
-      // Build device query - filter by shelterId and optionally by machineType and machineFor
-      const deviceQuery: any = { shelterId: filters.shelterId };
-      if (filters.machineType) {
-        deviceQuery.machineType = filters.machineType;
-      }
-      if (filters.machineFor) {
-        // Case-insensitive match for machineFor
-        deviceQuery.machineFor = { $regex: new RegExp(`^${filters.machineFor}$`, 'i') };
-      }
+      // If source='manual', manual records don't have series, so filter by shelterId or createdById
+      // For shelter-created records: createdById = shelterId (from token)
+      // For employee-created records: createdById = employeeId, but shelterId = room's shelterId (which matches employee's shelter)
+      if (filters.source === 'manual') {
+        // Get all employee IDs that belong to this shelter (for employee-created records)
+        const employees = await this.employeeModel.find({
+          shelterId: {
+            $in: [
+              shelterObjectId,
+              filters.shelterId,
+              shelterObjectId.toString(),
+            ]
+          },
+          isDeleted: { $ne: true },
+          isActive: true,
+        }).select('_id').lean().exec();
 
-      // Get all devices belonging to this shelter (and matching machineType/machineFor if provided)
-      const devices = await this.deviceModel.find(deviceQuery).exec();
-      // Get all series numbers - include both original and trimmed versions for matching
-      const deviceSeries = devices
-        .map(d => d.series)
-        .filter(s => s && s !== '');
+        const employeeIds = employees.map(emp => emp._id.toString());
+        const employeeObjectIds = employees.map(emp => emp._id);
 
-      // Also create trimmed versions for matching
-      const deviceSeriesTrimmed = deviceSeries.map(s => s.trim());
-      // Combine both to handle any whitespace issues
-      const allSeries = [...new Set([...deviceSeries, ...deviceSeriesTrimmed])];
-
-      const machineTypeInfo = filters.machineType ? ` with machineType "${filters.machineType}"` : '';
-      const machineForInfo = filters.machineFor ? ` with machineFor "${filters.machineFor}"` : '';
-      this.logger.log(`Shelter ${filters.shelterId} has ${devices.length} devices${machineTypeInfo}${machineForInfo} with series: ${deviceSeries.join(', ')}`);
-
-      if (allSeries.length > 0) {
-        // If machineFor or machineType filter is provided, filter by series OR shelterId
-        // This ensures we get all attendance records for the shelter, even if series doesn't match
-        if (filters.machineFor || filters.machineType) {
-          // Filter by series from matching devices OR by shelterId directly
-          // This handles cases where attendance records have shelterId set but series might not match
-          query.$or = [
-            { series: { $in: allSeries } },
-            { shelterId: shelterObjectId },
-          ];
-          this.logger.log(`Filtering attendance by series in [${allSeries.join(', ')}] OR shelterId ${filters.shelterId}${machineTypeInfo}${machineForInfo}`);
-        } else {
-          // Normal filtering: show attendance by shelterId OR series
-          query.$or = [
-            { shelterId: shelterObjectId },
-            { series: { $in: allSeries } },
-          ];
-          this.logger.log(`Filtering attendance by shelterId ${filters.shelterId} OR series in [${allSeries.join(', ')}]`);
-        }
+        // Manual records: filter by:
+        // 1. shelterId (from room) - works for both shelter and employee created records
+        // 2. createdById = shelterId (for shelter-created records)
+        // 3. createdById = employeeId (for employee-created records, where employee belongs to this shelter)
+        query.$or = [
+          { shelterId: shelterObjectId }, // shelterId ObjectId format
+          { shelterId: filters.shelterId }, // shelterId string format
+          { createdById: shelterObjectId }, // createdById = shelterId (for shelter-created records)
+          { createdById: filters.shelterId }, // createdById = shelterId string (for shelter-created records)
+          ...(employeeIds.length > 0 ? [{ createdById: { $in: employeeObjectIds } }] : []), // createdById = employeeId (for employee-created records)
+          ...(employeeIds.length > 0 ? [{ createdById: { $in: employeeIds } }] : []), // createdById = employeeId string (for employee-created records)
+        ];
+        this.logger.log(`Filtering MANUAL attendance by shelterId ${filters.shelterId} (ObjectId: ${shelterObjectId}) - found ${employeeIds.length} employees in this shelter`);
       } else {
-        this.logger.warn(`No devices found for shelter ${filters.shelterId}${machineTypeInfo}${machineForInfo}`);
-        // If no devices found, still allow matching by shelterId directly
-        // This handles cases where attendance records have shelterId set but no devices exist
-        query.shelterId = shelterObjectId;
-        this.logger.log(`No devices found, filtering by shelterId ${filters.shelterId} directly`);
+        // Automatic records or all records: filter by shelterId OR series from devices
+        // Build device query - filter by shelterId and optionally by machineType and machineFor
+        // Handle both ObjectId and string formats for shelterId
+        const deviceQuery: any = {
+          $or: [
+            { shelterId: shelterObjectId },
+            { shelterId: filters.shelterId },
+            { shelterId: shelterObjectId.toString() },
+          ]
+        };
+
+        // Add machineType and machineFor filters if provided (MongoDB will AND these with the $or)
+        if (filters.machineType) {
+          deviceQuery.machineType = filters.machineType;
+        }
+        if (filters.machineFor) {
+          // Case-insensitive match for machineFor
+          deviceQuery.machineFor = { $regex: new RegExp(`^${filters.machineFor}$`, 'i') };
+        }
+
+        // Get all devices belonging to this shelter (and matching machineType/machineFor if provided)
+        const devices = await this.deviceModel.find(deviceQuery).exec();
+        // Get all series numbers - include both original and trimmed versions for matching
+        const deviceSeries = devices
+          .map(d => d.series)
+          .filter(s => s && s !== '');
+
+        // Also create trimmed versions for matching
+        const deviceSeriesTrimmed = deviceSeries.map(s => s.trim());
+        // Combine both to handle any whitespace issues
+        const allSeries = [...new Set([...deviceSeries, ...deviceSeriesTrimmed])];
+
+        const machineTypeInfo = filters.machineType ? ` with machineType "${filters.machineType}"` : '';
+        const machineForInfo = filters.machineFor ? ` with machineFor "${filters.machineFor}"` : '';
+        this.logger.log(`Shelter ${filters.shelterId} has ${devices.length} devices${machineTypeInfo}${machineForInfo} with series: ${deviceSeries.join(', ')}`);
+
+        if (allSeries.length > 0) {
+          // If machineFor or machineType filter is provided, filter by series OR shelterId
+          // This ensures we get all attendance records for the shelter, even if series doesn't match
+          if (filters.machineFor || filters.machineType) {
+            // Filter by series from matching devices OR by shelterId directly (handle both ObjectId and string formats)
+            // This handles cases where attendance records have shelterId set but series might not match
+            // Manual records don't have series, so they need to match by shelterId
+            query.$or = [
+              { series: { $in: allSeries } },
+              { shelterId: shelterObjectId },
+              { shelterId: filters.shelterId },
+              { shelterId: shelterObjectId.toString() },
+            ];
+            this.logger.log(`Filtering attendance by series in [${allSeries.join(', ')}] OR shelterId ${filters.shelterId} (multiple formats)${machineTypeInfo}${machineForInfo}`);
+          } else {
+            // Normal filtering: show attendance by shelterId OR series OR createdById (for manual records)
+            // Handle both ObjectId and string formats for shelterId to include manual records
+            // Manual records don't have series, so they need to match by createdById (shelter that created it) or shelterId
+            // Use $or to match shelterId (both formats) OR createdById (for manual records) OR series (for machine records)
+            query.$or = [
+              { createdById: shelterObjectId }, // createdById ObjectId format (for manual records created by this shelter)
+              { createdById: filters.shelterId }, // createdById string format (for manual records created by this shelter)
+              { shelterId: shelterObjectId }, // shelterId ObjectId format (for backward compatibility)
+              { shelterId: filters.shelterId }, // shelterId string format (for backward compatibility)
+              { series: { $in: allSeries } }, // Machine records via series
+            ];
+            this.logger.log(`Filtering attendance by createdById/shelterId ${filters.shelterId} (ObjectId: ${shelterObjectId}, string: ${filters.shelterId}) OR series in [${allSeries.join(', ')}]`);
+          }
+        } else {
+          this.logger.warn(`No devices found for shelter ${filters.shelterId}${machineTypeInfo}${machineForInfo}`);
+          // If no devices found, still allow matching by createdById (for manual records) or shelterId directly
+          // This handles cases where attendance records have shelterId set but no devices exist
+          // Manual records will match here since they have createdById (shelter that created them) or shelterId
+          query.$or = [
+            { createdById: shelterObjectId }, // createdById ObjectId format (for manual records)
+            { createdById: filters.shelterId }, // createdById string format (for manual records)
+            { shelterId: shelterObjectId }, // shelterId ObjectId format (for backward compatibility)
+            { shelterId: filters.shelterId }, // shelterId string format (for backward compatibility)
+          ];
+          this.logger.log(`No devices found, filtering by createdById/shelterId ${filters.shelterId} directly (ObjectId: ${shelterObjectId}, string: ${filters.shelterId})`);
+        }
+      }
+
+      // For manual records, also log a test query to see what's in the database
+      if (filters.source === 'manual') {
+        const testQuery = { source: 'manual', shelterId: shelterObjectId };
+        const testCount = await this.attendanceModel.countDocuments(testQuery);
+        this.logger.log(`DEBUG: Manual records with shelterId=${shelterObjectId} (ObjectId): ${testCount} found`);
+
+        const testQuery2 = { source: 'manual', shelterId: filters.shelterId };
+        const testCount2 = await this.attendanceModel.countDocuments(testQuery2);
+        this.logger.log(`DEBUG: Manual records with shelterId=${filters.shelterId} (string): ${testCount2} found`);
+
+        // Also check without date filter
+        if (filters.startDate && filters.endDate) {
+          const testQuery3 = { source: 'manual', shelterId: shelterObjectId };
+          const testCount3 = await this.attendanceModel.countDocuments(testQuery3);
+          this.logger.log(`DEBUG: Manual records with shelterId=${shelterObjectId} (no date filter): ${testCount3} found`);
+        }
       }
     }
 
@@ -274,8 +355,10 @@ export class AttendanceService {
     }
 
     // Filter by source (manual or automatic)
+    // Note: This will be moved to $and when combining with date filter if $or exists
     if (filters.source) {
       query.source = filters.source;
+      this.logger.log(`Filtering by source: ${filters.source}`);
     }
 
     // Filter by bed number - find all beds with matching bedNumber and get their assigned enrollIds
@@ -475,7 +558,11 @@ export class AttendanceService {
           delete query.source;
         }
         if (query.shelterId) {
-          andConditions.push({ shelterId: this.convertShelterIdToObjectId(query.shelterId) });
+          // If shelterId is already an ObjectId, keep it as is; otherwise convert
+          const shelterIdValue = query.shelterId instanceof Types.ObjectId
+            ? query.shelterId
+            : this.convertShelterIdToObjectId(query.shelterId);
+          andConditions.push({ shelterId: shelterIdValue });
           delete query.shelterId;
         }
         query.$and = andConditions;
@@ -510,7 +597,11 @@ export class AttendanceService {
           }
 
           if (query.shelterId) {
-            andConditions.push({ shelterId: query.shelterId });
+            // If shelterId is already an ObjectId, keep it as is; otherwise convert
+            const shelterIdValue = query.shelterId instanceof Types.ObjectId
+              ? query.shelterId
+              : this.convertShelterIdToObjectId(query.shelterId);
+            andConditions.push({ shelterId: shelterIdValue });
             delete query.shelterId;
           }
           query.$and = andConditions;
@@ -522,6 +613,32 @@ export class AttendanceService {
       }
       this.logger.log(`Date filter (local timestamps): ${startTimestamp} (${startDateLocal.toISOString()}) to ${endTimestamp} (${endDateLocal.toISOString()})`);
       this.logger.log(`Date filter (string fallback): ${startDateStr} to ${endDateStr}`);
+    }
+
+    // If we have $or for shelterId and source filter, ensure source is in $and (not just at root level)
+    // This ensures source filter applies to all records in the $or
+    // Also, if source='manual', we need to make sure manual records (which don't have series) are included
+    // Check both: if $or exists at root, or if $and contains an $or (after date filter combination)
+    if (query.$or && query.source) {
+      // Move source to $and to ensure it applies to all $or conditions
+      if (!query.$and) {
+        query.$and = [];
+      }
+      query.$and.push({ source: query.source });
+      delete query.source;
+      this.logger.log(`Moved source filter to $and to apply to all $or conditions`);
+    } else if (query.$and && query.source) {
+      // Check if $and contains an $or (from date filter combination)
+      const hasOrInAnd = query.$and.some((condition: any) => condition.$or);
+      if (hasOrInAnd) {
+        // $or is inside $and, so source should also be in $and
+        query.$and.push({ source: query.source });
+        delete query.source;
+        this.logger.log(`Moved source filter to $and (which contains $or from date filter)`);
+      }
+    } else if (query.source && !query.$or && !query.$and) {
+      // If we have source filter but no $or or $and, it's already at root level which is fine
+      this.logger.log(`Source filter applied at root level: ${query.source}`);
     }
 
     this.logger.log(`Final query: ${JSON.stringify(query, null, 2)}`);

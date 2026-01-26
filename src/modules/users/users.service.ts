@@ -591,6 +591,18 @@ export class UsersService {
       }
     }
 
+    // Check for duplicate caresId (icCard) - must be globally unique
+    // Validate BEFORE calling external API to fail fast
+    if (addUserDto.caresId) {
+      const existingUserByCaresId = await this.userModel.findOne({
+        icCard: addUserDto.caresId,
+      }).exec();
+      // If found a user with same caresId, and it's not the current user being updated, throw error
+      if (existingUserByCaresId && (!existing || existingUserByCaresId._id.toString() !== existing._id.toString())) {
+        throw new ConflictException(`User with caresId ${addUserDto.caresId} already exists`);
+      }
+    }
+
     // Prepare request body for external API
     // NOTE: Do NOT include phone, shelterId, or createdByEmployeeId - these are ONLY for our local database
     // The external API only accepts: enrollId, staffNumber, name, departmentId, punchPwd
@@ -1013,6 +1025,14 @@ export class UsersService {
       updateData.sex = updateUserDto.gender === 'Male' ? '0' : updateUserDto.gender === 'Female' ? '1' : updateUserDto.gender;
     }
     if (updateUserDto.caresId !== undefined) {
+      // Check for duplicate caresId (icCard) - must be globally unique
+      // Allow the same user to keep their own caresId
+      const existingUserByCaresId = await this.userModel.findOne({
+        icCard: updateUserDto.caresId,
+      }).exec();
+      if (existingUserByCaresId && existingUserByCaresId._id.toString() !== existingUser._id.toString()) {
+        throw new ConflictException(`User with caresId ${updateUserDto.caresId} already exists`);
+      }
       // Map caresId to icCard field in entity
       updateData.icCard = updateUserDto.caresId;
     }

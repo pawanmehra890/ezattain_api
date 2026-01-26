@@ -129,3 +129,7 @@ export const StaffUserSchema = SchemaFactory.createForClass(StaffUser);
 // Same email/phone can exist in different shelters
 StaffUserSchema.index({ email: 1, shelterId: 1 }, { unique: true, sparse: true });
 StaffUserSchema.index({ phone: 1, shelterId: 1 }, { unique: true, sparse: true });
+
+// Create unique index on icCard (caresId) - must be globally unique
+// Sparse index allows multiple null/undefined values
+StaffUserSchema.index({ icCard: 1 }, { unique: true, sparse: true });

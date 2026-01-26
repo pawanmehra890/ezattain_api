@@ -8,6 +8,7 @@ import { Attendance, AttendanceSchema } from './entities/attendance.entity';
 import { Device, DeviceSchema } from '../devices/entities/device.entity';
 import { Room, RoomSchema } from '../rooms/entities/room.entity';
 import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
+import { Employee, EmployeeSchema } from '../employees/entities/employee.entity';
 
 import { ApiSyncLog, ApiSyncLogSchema } from '../../common/entities/api-sync-log.entity';
 
@@ -19,6 +20,7 @@ import { ApiSyncLog, ApiSyncLogSchema } from '../../common/entities/api-sync-log
       { name: Device.name, schema: DeviceSchema },
       { name: Room.name, schema: RoomSchema },
       { name: Shelter.name, schema: ShelterSchema },
+      { name: Employee.name, schema: EmployeeSchema },
     ]),
     HttpModule.register({
       timeout: 120000, // 2 minutes

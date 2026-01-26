@@ -33,6 +33,11 @@ export class AddUserDto {
   @IsOptional()
   email?: string;
 
+  // Optional gender stored only in local DB, not sent to external API (mapped to sex)
+  @IsString()
+  @IsOptional()
+  gender?: string;
+
   // Optional caresId stored only in local DB, not sent to external API
   @IsString()
   @IsOptional()

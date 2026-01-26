@@ -5,14 +5,14 @@ export type EmployeeDocument = Employee & Document;
 
 @Schema({ timestamps: true, collection: 'employees' })
 export class Employee {
-    @Prop({ required: true })
-    fullName: string;
+  @Prop({ required: true })
+  fullName: string;
 
-    @Prop({ required: true, unique: true })
-    email: string;
+  @Prop({ required: true, unique: true })
+  email: string;
 
-    @Prop({ required: true })
-    phone: string;
+  @Prop({ required: true })
+  phone: string;
 
   @Prop()
   department?: string;
@@ -23,20 +23,20 @@ export class Employee {
   @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })
   shelterId: Types.ObjectId;
 
-    @Prop({ default: 'active' })
-    status: string; // 'active' or 'inactive'
+  @Prop({ default: 'active' })
+  status: string; // 'active' or 'inactive'
 
-    @Prop()
-    password?: string; // Hashed password
+  @Prop()
+  password?: string; // Hashed password
 
-    @Prop({ default: 'staff' })
-    role: string; // 'staff'
+  @Prop({ default: 'staff' })
+  role: string; // 'staff'
 
-    @Prop({ default: true })
-    isActive: boolean;
+  @Prop({ default: true })
+  isActive: boolean;
 
-    @Prop({ default: false })
-    isDeleted: boolean; // For soft delete
+  @Prop({ default: false })
+  isDeleted: boolean; // For soft delete
 }
 
 export const EmployeeSchema = SchemaFactory.createForClass(Employee);

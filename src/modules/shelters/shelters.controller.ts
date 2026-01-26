@@ -64,9 +64,18 @@ export class SheltersController {
       return shelter ? [shelter] : [];
     }
 
-    // For other roles (staff) or no role, return empty array or all shelters
-    // You can adjust this based on your requirements
-    return this.sheltersService.findAll();
+    // If staff/employee token, return only the shelter connected to that employee
+    if (userRole === 'staff') {
+      if (!shelterId) {
+        throw new BadRequestException('Shelter ID not found in token');
+      }
+      const shelter = await this.sheltersService.findOne(shelterId);
+      // Return as array to match the format of findAll
+      return shelter ? [shelter] : [];
+    }
+
+    // For other roles or no role, return empty array
+    return [];
   }
 
   // Get shelter data (shelter only - using token)

@@ -47,14 +47,20 @@ export class UsersController {
     @Query('mobile') mobile?: string,
     @Query('roomNumber') roomNumber?: string,
     @Query('search') search?: string,
+    @Query('pageNum') pageNum?: string,
+    @Query('limit') limit?: string,
   ) {
     const userRole = req.user?.role;
     const tokenShelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
 
+    // Parse pagination parameters
+    const page = pageNum ? parseInt(pageNum, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 50;
+
     if (userRole === 'admin') {
       // Admin can see all users, optionally filtered by shelterId, clientId, mobile, roomNumber, search
-      return this.usersService.findAll(shelterIdParam, clientId, mobile, roomNumber, search);
+      return this.usersService.findAll(shelterIdParam, clientId, mobile, roomNumber, search, page, limitNum);
     }
 
     if (!tokenShelterId) {
@@ -66,10 +72,10 @@ export class UsersController {
       if (!employeeId) {
         throw new BadRequestException('Employee ID not found in token');
       }
-      return this.usersService.findByEmployee(employeeId, tokenShelterId, clientId, mobile, roomNumber, search);
+      return this.usersService.findByEmployee(employeeId, tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum);
     } else if (userRole === 'shelter') {
       // Shelter: see all users in their shelter (shelterId from token, ignore query param)
-      return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search);
+      return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum);
     }
 
     throw new BadRequestException('Invalid user role');

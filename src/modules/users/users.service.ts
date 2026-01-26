@@ -118,7 +118,7 @@ export class UsersService {
   }
 
   // Get all users (admin only) - optionally filtered by shelterId, clientId, mobile, roomNumber, search
-  async findAll(shelterId?: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string) {
+  async findAll(shelterId?: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50) {
     const query: any = {};
     if (shelterId) {
       query.shelterId = shelterId;
@@ -239,7 +239,9 @@ export class UsersService {
     }
 
     // Sort by createdAt descending (newest first)
-    let users = await this.userModel.find(query).sort({ createdAt: -1 }).lean().exec();
+    // Apply pagination
+    const skip = (page - 1) * limit;
+    let users = await this.userModel.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean().exec();
 
     // Filter by enrollId if clientId was provided
     if (enrollIdFilter) {
@@ -258,7 +260,7 @@ export class UsersService {
   }
 
   // Get users by shelter - with filtering
-  async findByShelter(shelterId: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string) {
+  async findByShelter(shelterId: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50) {
     const query: any = { shelterId };
 
     // Filter by clientId - find client and get enrollId
@@ -374,7 +376,9 @@ export class UsersService {
     }
 
     // Sort by createdAt descending (newest first)
-    let users = await this.userModel.find(query).sort({ createdAt: -1 }).lean().exec();
+    // Apply pagination
+    const skip = (page - 1) * limit;
+    let users = await this.userModel.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean().exec();
 
     // Filter by enrollId if clientId was provided
     if (enrollIdFilter) {
@@ -393,7 +397,7 @@ export class UsersService {
   }
 
   // Get users created by an employee - with filtering
-  async findByEmployee(employeeId: string, shelterId: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string) {
+  async findByEmployee(employeeId: string, shelterId: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50) {
     const query: any = {
       createdByEmployeeId: employeeId,
       shelterId: shelterId
@@ -635,7 +639,8 @@ export class UsersService {
         punchPwd: addUserDto.punchPwd,
         phone: addUserDto.phone, // Phone is ONLY stored in our local database, NOT sent to external API
         email: addUserDto.email, // Email is ONLY stored in our local database, NOT sent to external API
-        caresId: addUserDto.caresId, // caresId is ONLY stored in our local database, NOT sent to external API
+        icCard: addUserDto.caresId, // caresId maps to icCard in entity, ONLY stored in our local database, NOT sent to external API
+        sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender || undefined, // gender maps to sex, ONLY stored in our local database, NOT sent to external API
         customerId: parseInt(customerId, 10),
         shelterId: shelterId, // Only for our local database - NOT sent to external API
         createdByEmployeeId: employeeId, // Only for our local database - NOT sent to external API
@@ -1007,6 +1012,10 @@ export class UsersService {
       // Store gender as sex field (convert "Male"/"Female" to "0"/"1" or keep as is)
       updateData.sex = updateUserDto.gender === 'Male' ? '0' : updateUserDto.gender === 'Female' ? '1' : updateUserDto.gender;
     }
+    if (updateUserDto.caresId !== undefined) {
+      // Map caresId to icCard field in entity
+      updateData.icCard = updateUserDto.caresId;
+    }
     if (updateUserDto.shelterId !== undefined) {
       // Validate that the new shelter exists
       const newShelter = await this.shelterModel.findById(updateUserDto.shelterId).exec();
@@ -1211,10 +1220,12 @@ export class UsersService {
     )];
 
     if (shelterIds.length === 0) {
-      // No shelterIds, just return users with shelterName null
+      // No shelterIds, just return users with shelterName null, and map gender/caresId
       return users.map(u => ({
         ...u,
         shelterName: null,
+        gender: u.sex === '0' ? 'Male' : u.sex === '1' ? 'Female' : u.sex || null,
+        caresId: u.icCard || null,
       }));
     }
 
@@ -1245,12 +1256,17 @@ export class UsersService {
       }
     });
 
-    // Enrich users with shelterName
+    // Enrich users with shelterName and map gender/caresId
     // Use Promise.all to handle async lookups for users not found in batch
     const enrichedUsers = await Promise.all(
       users.map(async (user) => {
+        const baseUser = {
+          ...user,
+          gender: user.sex === '0' ? 'Male' : user.sex === '1' ? 'Female' : user.sex || null,
+          caresId: user.icCard || null,
+        };
         if (!user.shelterId) {
-          return { ...user, shelterName: null };
+          return { ...baseUser, shelterName: null };
         }
 
         // Convert user's shelterId to string for matching
@@ -1301,7 +1317,7 @@ export class UsersService {
         }
 
         return {
-          ...user,
+          ...baseUser,
           shelterName: shelterName || null,
         };
       })

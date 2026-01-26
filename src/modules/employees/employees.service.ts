@@ -1,4 +1,4 @@
-import { Injectable, Logger, ConflictException, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, ConflictException, NotFoundException, BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as bcrypt from 'bcrypt';
@@ -418,16 +418,29 @@ export class EmployeesService {
 
     // Handle password update (also update auth user)
     if (updateProfileDto.password) {
+      // Verify current password is provided and correct
+      if (!updateProfileDto.currentPassword) {
+        throw new BadRequestException('Current password is required when updating password');
+      }
+
+      // Verify current password against auth user password (employees use auth_users for login)
+      const authUser = await this.authUserModel.findOne({ email: employee.email }).exec();
+      if (!authUser) {
+        throw new NotFoundException('Auth user not found for employee');
+      }
+
+      const isCurrentPasswordValid = await bcrypt.compare(updateProfileDto.currentPassword, authUser.password);
+      if (!isCurrentPasswordValid) {
+        throw new UnauthorizedException('Current password is incorrect');
+      }
+
       const hashedPassword = await bcrypt.hash(updateProfileDto.password, 10);
       updateData.password = hashedPassword;
 
       // Update auth user password
-      const authUser = await this.authUserModel.findOne({ email: employee.email }).exec();
-      if (authUser) {
-        authUser.password = hashedPassword;
-        await authUser.save();
-        this.logger.log(`Auth user password updated for employee: ${employee.email}`);
-      }
+      authUser.password = hashedPassword;
+      await authUser.save();
+      this.logger.log(`Auth user password updated for employee: ${employee.email}`);
     }
 
     // Update employee

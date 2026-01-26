@@ -32,5 +32,9 @@ export class UpdateEmployeeProfileDto {
   @MinLength(6, { message: 'Password must be at least 6 characters long' })
   password?: string;
 
+  @IsString()
+  @IsOptional()
+  currentPassword?: string; // Required when password is being updated
+
   // Note: shelterId, role, isActive, isDeleted cannot be updated via this endpoint
 }

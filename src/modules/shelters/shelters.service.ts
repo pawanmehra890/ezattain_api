@@ -1,4 +1,4 @@
-import { Injectable, Logger, ConflictException, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, ConflictException, NotFoundException, BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as bcrypt from 'bcrypt';
@@ -518,6 +518,26 @@ export class SheltersService {
 
     // Handle password update (also update auth user)
     if (updateProfileDto.password) {
+      // Verify current password is provided and correct
+      if (!updateProfileDto.currentPassword) {
+        throw new BadRequestException('Current password is required when updating password');
+      }
+
+      // Verify current password against shelter password
+      const isCurrentPasswordValid = await bcrypt.compare(updateProfileDto.currentPassword, shelter.password || '');
+      if (!isCurrentPasswordValid) {
+        // Also check auth user password
+        const authUser = await this.authUserModel.findOne({ email: shelter.email }).exec();
+        if (authUser) {
+          const isAuthPasswordValid = await bcrypt.compare(updateProfileDto.currentPassword, authUser.password);
+          if (!isAuthPasswordValid) {
+            throw new UnauthorizedException('Current password is incorrect');
+          }
+        } else {
+          throw new UnauthorizedException('Current password is incorrect');
+        }
+      }
+
       const hashedPassword = await bcrypt.hash(updateProfileDto.password, 10);
       updateData.password = hashedPassword;
 

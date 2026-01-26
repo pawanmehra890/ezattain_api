@@ -224,6 +224,12 @@ export class AuthService {
             throw new UnauthorizedException('Admin account is inactive');
         }
 
+        // Verify current password
+        const isCurrentPasswordValid = await bcrypt.compare(updatePasswordDto.currentPassword, user.password);
+        if (!isCurrentPasswordValid) {
+            throw new UnauthorizedException('Current password is incorrect');
+        }
+
         // Hash the new password
         const hashedPassword = await bcrypt.hash(updatePasswordDto.password, 10);
 

@@ -55,6 +55,11 @@ export class UpdateUserDto {
   @IsOptional()
   gender?: string;
 
+  // Cares ID (mapped to icCard in entity)
+  @IsString()
+  @IsOptional()
+  caresId?: string;
+
   // Allow changing user's shelter in update
   @IsString()
   @IsOptional()

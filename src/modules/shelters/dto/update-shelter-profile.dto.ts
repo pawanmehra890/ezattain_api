@@ -50,6 +50,10 @@ export class UpdateShelterProfileDto {
   @MinLength(6, { message: 'Password must be at least 6 characters long' })
   password?: string;
 
+  @IsString()
+  @IsOptional()
+  currentPassword?: string; // Required when password is being updated
+
   // Note: code, role, isActive, isDeleted cannot be updated via this endpoint (system-managed)
 
   @IsString()

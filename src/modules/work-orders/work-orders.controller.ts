@@ -66,7 +66,7 @@ export class WorkOrdersController {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 10;
 
-    const employeeId = req.user?.employeeId; // For staff/employee users
+    let employeeId = req.user?.employeeId; // For staff/employee users
     let filterShelterId: string | undefined;
 
     if (userRole === 'admin') {
@@ -79,11 +79,14 @@ export class WorkOrdersController {
       }
       filterShelterId = shelterId;
     } else if (userRole === 'staff') {
-      // Staff/employee users can only see their own work orders
+      // Staff/employee users can see all work orders from their shelter
+      // Changed: Employees now see all shelter work orders, not just the ones they created
       if (!shelterId) {
         throw new BadRequestException('Shelter ID not found in token');
       }
       filterShelterId = shelterId;
+      // Don't pass employeeId so they see all shelter work orders
+      employeeId = undefined;
     } else {
       throw new ForbiddenException('Unauthorized access');
     }
@@ -113,7 +116,7 @@ export class WorkOrdersController {
 
     let filterShelterId: string | undefined;
 
-    const employeeId = req.user?.employeeId; // For staff/employee users
+    let employeeId = req.user?.employeeId; // For staff/employee users
 
     if (userRole === 'admin') {
       // Admin can filter by shelterId query parameter, or see all if not provided
@@ -125,11 +128,14 @@ export class WorkOrdersController {
       }
       filterShelterId = shelterId;
     } else if (userRole === 'staff') {
-      // Staff/employee users can only see their own work orders
+      // Staff/employee users can see all work orders from their shelter
+      // Changed: Employees now see all shelter work orders, not just the ones they created
       if (!shelterId) {
         throw new BadRequestException('Shelter ID not found in token');
       }
       filterShelterId = shelterId;
+      // Don't pass employeeId so they see all shelter work orders
+      employeeId = undefined;
     } else {
       throw new ForbiddenException('Unauthorized access');
     }

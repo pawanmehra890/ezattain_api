@@ -68,11 +68,9 @@ export class UsersController {
     }
 
     if (userRole === 'staff') {
-      // Employee: see only users they created (shelterId from token, ignore query param)
-      if (!employeeId) {
-        throw new BadRequestException('Employee ID not found in token');
-      }
-      return this.usersService.findByEmployee(employeeId, tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum);
+      // Employee: see all users in their shelter (shelterId from token, ignore query param)
+      // Changed: Employees now see all shelter clients, not just the ones they created
+      return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum);
     } else if (userRole === 'shelter') {
       // Shelter: see all users in their shelter (shelterId from token, ignore query param)
       return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum);

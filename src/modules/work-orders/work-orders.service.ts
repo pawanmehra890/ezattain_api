@@ -51,7 +51,7 @@ export class WorkOrdersService {
       // Get work order with populated shelter and category for email
       const workOrderWithShelter = await this.workOrderModel
         .findById(workOrderId)
-        .populate('shelterId', 'name code address city state zipCode')
+        .populate('shelterId', 'name code address city state zipCode fromEmail fromName')
         .populate('categoryId', 'name')
         .exec();
 
@@ -83,7 +83,6 @@ export class WorkOrdersService {
       if (activeEmails && activeEmails.length > 0) {
         this.logger.log(`Sending work order details to ${activeEmails.length} email(s)`);
 
-        const shelterData = workOrderData.shelterId as any;
         const categoryData = workOrderData.categoryId as any;
         const categoryName = categoryData?.name || null;
 
@@ -127,12 +126,19 @@ export class WorkOrdersService {
 
         result.totalEmails = activeEmails.length;
 
+        // Get shelter's custom email settings if available
+        const shelterData = workOrderData.shelterId as any;
+        const customFromEmail = shelterData?.fromEmail || undefined;
+        const customFromName = shelterData?.fromName || undefined;
+
         // Send email to all active email addresses and wait for all to complete
         const emailPromises = activeEmails.map(async (email) => {
           try {
             const emailResult = await this.emailService.sendEmail({
               to: email,
               subject: `Work Order Updated - ${workOrderData.title}${categoryName ? ` [${categoryName}]` : ''}`,
+              fromEmail: customFromEmail,
+              fromName: customFromName,
               html: `
                 <!DOCTYPE html>
                 <html>

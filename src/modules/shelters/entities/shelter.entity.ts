@@ -49,6 +49,17 @@ export class Shelter {
   @Prop()
   logo?: string;
 
+  // Profile Logo (base64 encoded image)
+  @Prop()
+  profileLogo?: string;
+
+  // Custom email sender settings (if set, emails from this shelter will use these)
+  @Prop()
+  fromEmail?: string; // Custom "from" email address
+
+  @Prop()
+  fromName?: string; // Custom "from" name
+
   @Prop({ unique: true, sparse: true })
   dhsid?: string;
 

@@ -512,6 +512,9 @@ export class SheltersService {
     if (updateProfileDto.customerId !== undefined) updateData.customerId = updateProfileDto.customerId;
     if (updateProfileDto.dhsid !== undefined) updateData.dhsid = updateProfileDto.dhsid;
     if (updateProfileDto.organisationId !== undefined) updateData.organisationId = updateProfileDto.organisationId;
+    if (updateProfileDto.profileLogo !== undefined) updateData.profileLogo = updateProfileDto.profileLogo;
+    if (updateProfileDto.fromEmail !== undefined) updateData.fromEmail = updateProfileDto.fromEmail;
+    if (updateProfileDto.fromName !== undefined) updateData.fromName = updateProfileDto.fromName;
 
     // Handle password update (also update auth user)
     if (updateProfileDto.password) {

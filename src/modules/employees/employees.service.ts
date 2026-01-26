@@ -146,6 +146,17 @@ export class EmployeesService {
       }
     }
 
+    // Get shelter's custom email settings if available
+    let customFromEmail: string | undefined;
+    let customFromName: string | undefined;
+    if (shelterId) {
+      const shelter = await this.shelterModel.findById(shelterId).select('fromEmail fromName').exec();
+      if (shelter) {
+        customFromEmail = shelter.fromEmail || undefined;
+        customFromName = shelter.fromName || undefined;
+      }
+    }
+
     // Send email notification to employee with account credentials
     // Send email asynchronously in background (queue system) - don't wait for it
     this.emailService.sendAccountCredentialsEmail(
@@ -161,6 +172,8 @@ export class EmployeesService {
         sex: createEmployeeDto.sex,
         status: createEmployeeDto.status || 'active',
       },
+      customFromEmail,
+      customFromName,
     ).then(emailResult => {
       if (emailResult && emailResult.success) {
         this.logger.log(`Account creation email sent successfully to ${createEmployeeDto.email}`);

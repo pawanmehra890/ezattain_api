@@ -119,6 +119,8 @@ export class EmailService {
    * @param type - 'created' or 'updated'
    * @param role - 'employee' or 'shelter'
    * @param employeeData - Optional additional employee data (phone, department, etc.)
+   * @param fromEmail - Optional custom "from" email address
+   * @param fromName - Optional custom "from" name
    */
   async sendAccountCredentialsEmail(
     to: string,
@@ -133,6 +135,8 @@ export class EmailService {
       sex?: number;
       status?: string;
     },
+    fromEmail?: string,
+    fromName?: string,
   ) {
     try {
       // If no credentials, run in demo mode (log to console)
@@ -158,8 +162,12 @@ export class EmailService {
       const actionTitle = type === 'created' ? 'Account Created' : 'Account Updated';
       const roleText = role === 'employee' ? 'Employee' : 'Shelter';
 
+      // Use custom fromEmail/fromName if provided, otherwise use default
+      const customFromEmail = fromEmail || this.configService.get<string>('EMAIL_USER') || 'noreply@ezattain.com';
+      const customFromName = fromName || 'Ezattain Admin';
+
       const mailOptions = {
-        from: `"Ezattain Admin" <${this.configService.get<string>('EMAIL_USER') || 'noreply@ezattain.com'}>`,
+        from: `"${customFromName}" <${customFromEmail}>`,
         to: to,
         subject: `${actionTitle} - Ezattain ${roleText} Account`,
         html: `
@@ -644,9 +652,9 @@ export class EmailService {
 
   /**
    * Send general email
-   * @param options - Email options {to, subject, html, text}
+   * @param options - Email options {to, subject, html, text, fromEmail?, fromName?}
    */
-  async sendEmail(options: { to: string; subject: string; html?: string; text?: string }) {
+  async sendEmail(options: { to: string; subject: string; html?: string; text?: string; fromEmail?: string; fromName?: string }) {
     try {
       // If transporter is not initialized, try to initialize it
       if (!this.transporter) {
@@ -659,8 +667,12 @@ export class EmailService {
         }
       }
 
+      // Use custom fromEmail/fromName if provided, otherwise use default
+      const fromEmail = options.fromEmail || this.configService.get<string>('EMAIL_USER') || 'noreply@ezattain.com';
+      const fromName = options.fromName || 'Ezattain Admin';
+
       const mailOptions = {
-        from: `"Ezattain Admin" <${this.configService.get<string>('EMAIL_USER') || 'noreply@ezattain.com'}>`,
+        from: `"${fromName}" <${fromEmail}>`,
         to: options.to,
         subject: options.subject,
         html: options.html || options.text,
@@ -689,8 +701,10 @@ export class EmailService {
    * @param to - Recipient email address
    * @param subject - Announcement subject
    * @param message - Announcement message
+   * @param fromEmail - Optional custom "from" email address
+   * @param fromName - Optional custom "from" name
    */
-  async sendAnnouncementEmail(to: string, subject: string, message: string) {
+  async sendAnnouncementEmail(to: string, subject: string, message: string, fromEmail?: string, fromName?: string) {
     try {
       // If no credentials, run in demo mode (log to console)
       if (!this.hasCredentials || !this.transporter) {
@@ -709,8 +723,12 @@ export class EmailService {
         };
       }
 
+      // Use custom fromEmail/fromName if provided, otherwise use default
+      const customFromEmail = fromEmail || this.configService.get<string>('EMAIL_USER') || 'noreply@ezattain.com';
+      const customFromName = fromName || 'Ezattain Announcements';
+
       const mailOptions = {
-        from: `"Ezattain Announcements" <${this.configService.get<string>('EMAIL_USER') || 'noreply@ezattain.com'}>`,
+        from: `"${customFromName}" <${customFromEmail}>`,
         to: to,
         subject: subject,
         html: `

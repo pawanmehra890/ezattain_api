@@ -163,6 +163,7 @@ export class AuthService {
             shelterCode: shelterCode, // Include shelterCode for shelter and staff users
             shelterName: shelter?.name, // Include shelter name for shelter and staff users
             logo: (shelter?.organisationId as any)?.isActive ? (shelter?.organisationId as any)?.logo : shelter?.logo,
+            profileLogo: shelter?.profileLogo, // Include profileLogo for shelter users
         };
     }
 
@@ -186,6 +187,7 @@ export class AuthService {
                 shelterCode: user.shelterCode, // Include shelterCode for shelter and staff users
                 shelterName: user.shelterName, // Include shelter name for shelter and staff users
                 logo: user.logo,
+                profileLogo: user.profileLogo, // Include profileLogo for shelter users
             },
         };
     }

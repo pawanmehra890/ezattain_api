@@ -55,4 +55,16 @@ export class UpdateShelterProfileDto {
   @IsString()
   @IsOptional()
   organisationId?: string;
+
+  @IsString()
+  @IsOptional()
+  profileLogo?: string; // Base64 encoded image
+
+  @IsEmail()
+  @IsOptional()
+  fromEmail?: string; // Custom "from" email address for emails sent by this shelter
+
+  @IsString()
+  @IsOptional()
+  fromName?: string; // Custom "from" name for emails sent by this shelter
 }

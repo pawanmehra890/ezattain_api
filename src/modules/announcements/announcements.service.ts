@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Announcement, AnnouncementDocument } from './entities/announcement.entity';
+import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 import { CreateAnnouncementDto } from './dto/create-announcement.dto';
 import { UpdateAnnouncementDto } from './dto/update-announcement.dto';
 import { EmailService } from '../email/email.service';
@@ -13,6 +14,8 @@ export class AnnouncementsService {
     constructor(
         @InjectModel(Announcement.name)
         private announcementModel: Model<AnnouncementDocument>,
+        @InjectModel(Shelter.name)
+        private shelterModel: Model<ShelterDocument>,
         private emailService: EmailService,
     ) { }
 
@@ -41,11 +44,24 @@ export class AnnouncementsService {
             const announcement = new this.announcementModel(announcementData);
             const savedAnnouncement = await announcement.save();
 
+            // Get shelter's custom email settings if available
+            let customFromEmail: string | undefined;
+            let customFromName: string | undefined;
+            if (shelterId) {
+                const shelter = await this.shelterModel.findById(shelterId).select('fromEmail fromName').exec();
+                if (shelter) {
+                    customFromEmail = shelter.fromEmail || undefined;
+                    customFromName = shelter.fromName || undefined;
+                }
+            }
+
             // Send emails to all recipients asynchronously in background (queue system) - don't wait for them
             this.sendAnnouncementEmails(
                 createAnnouncementDto.subject,
                 createAnnouncementDto.message,
                 createAnnouncementDto.emails,
+                customFromEmail,
+                customFromName,
             ).catch(error => {
                 this.logger.error(`Error sending announcement emails in background: ${error.message}`);
             });
@@ -173,6 +189,18 @@ export class AnnouncementsService {
                 throw new NotFoundException('Announcement not found');
             }
 
+            // Get shelter's custom email settings if available
+            let customFromEmail: string | undefined;
+            let customFromName: string | undefined;
+            const announcementShelterId = announcement.shelterId?.toString() || shelterId;
+            if (announcementShelterId) {
+                const shelter = await this.shelterModel.findById(announcementShelterId).select('fromEmail fromName').exec();
+                if (shelter) {
+                    customFromEmail = shelter.fromEmail || undefined;
+                    customFromName = shelter.fromName || undefined;
+                }
+            }
+
             // Send emails if email list or content was updated
             // Send emails asynchronously in background (queue system) - don't wait for them
             if (updateAnnouncementDto.emails || updateAnnouncementDto.subject || updateAnnouncementDto.message) {
@@ -180,6 +208,8 @@ export class AnnouncementsService {
                     announcement.subject,
                     announcement.message,
                     announcement.emails,
+                    customFromEmail,
+                    customFromName,
                 ).catch(error => {
                     this.logger.error(`Error sending announcement emails in background: ${error.message}`);
                 });
@@ -236,9 +266,11 @@ export class AnnouncementsService {
         subject: string,
         message: string,
         emails: string[],
+        fromEmail?: string,
+        fromName?: string,
     ) {
         const emailPromises = emails.map((email) =>
-            this.emailService.sendAnnouncementEmail(email, subject, message),
+            this.emailService.sendAnnouncementEmail(email, subject, message, fromEmail, fromName),
         );
 
         await Promise.allSettled(emailPromises);

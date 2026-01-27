@@ -17,6 +17,10 @@ export class Employee {
   @Prop()
   department?: string;
 
+  // Base64 profile picture (stored as string)
+  @Prop()
+  profilePicture?: string;
+
   @Prop({ type: Number })
   sex?: number; // 0 for male, 1 for female (same format as live server)
 

@@ -343,7 +343,14 @@ export class EmployeesService {
     const employee = await this.employeeModel
       .findOne({ email, role: 'staff', isDeleted: { $ne: true } })
       .select('-password')
-      .populate('shelterId', 'name code')
+      .populate({
+        path: 'shelterId',
+        select: 'name code logo profileLogo',
+        populate: {
+          path: 'organisationId',
+          select: 'logo isActive',
+        },
+      })
       .lean()
       .exec();
 
@@ -356,9 +363,19 @@ export class EmployeesService {
     }
 
     const [enriched] = await this.enrichWithDepartmentName([employee]);
+    
+    // Get shelter logo and profile logo (similar to login response)
+    const shelter = employee.shelterId as any;
+    const logo = shelter?.organisationId?.isActive 
+      ? (shelter?.organisationId?.logo || shelter?.logo)
+      : shelter?.logo;
+    const profileLogo = shelter?.profileLogo;
+
     return {
       ...enriched,
       status: enriched.isDeleted ? 'deleted' : enriched.status,
+      logo, // Shelter logo (organization logo if active, otherwise shelter logo)
+      profileLogo, // Shelter profile logo
     };
   }
 
@@ -415,6 +432,7 @@ export class EmployeesService {
     if (updateProfileDto.department !== undefined) updateData.department = updateProfileDto.department;
     if (updateProfileDto.sex !== undefined) updateData.sex = updateProfileDto.sex;
     if (updateProfileDto.status !== undefined) updateData.status = updateProfileDto.status;
+    if (updateProfileDto.profilePicture !== undefined) updateData.profilePicture = updateProfileDto.profilePicture;
 
     // Handle password update (also update auth user)
     if (updateProfileDto.password) {

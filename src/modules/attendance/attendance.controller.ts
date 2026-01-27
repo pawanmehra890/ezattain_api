@@ -68,6 +68,8 @@ export class AttendanceController {
     @Query('series') series?: string,
     @Query('bedNumber') bedNumber?: string,
     @Query('shelterId') shelterIdParam?: string, // For admin to filter by shelter (if not provided, shows all shelters)
+    @Query('atten') atten?: string, // Filter: exclude meal-related remarks (Breakfast, Lunch, Dinner)
+    @Query('meals') meals?: string, // Filter: only show meal-related remarks (Breakfast, Lunch, Dinner)
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
@@ -107,6 +109,8 @@ export class AttendanceController {
       checkIn: checkIn === 'true' ? 0 : checkIn === 'false' ? 1 : undefined, // 0 = arrival, 1 = departure
       series,
       bedNumber,
+      atten: atten !== undefined, // Exclude meal-related remarks
+      meals: meals !== undefined, // Only show meal-related remarks
     });
   }
 

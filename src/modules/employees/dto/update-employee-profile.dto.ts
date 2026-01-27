@@ -13,12 +13,17 @@ export class UpdateEmployeeProfileDto {
   @IsOptional()
   phone?: string;
 
+  // Base64 profile picture string
+  @IsString()
+  @IsOptional()
+  profilePicture?: string;
+
   @IsString()
   @IsOptional()
   department?: string;
 
   @IsNumber()
-  @IsOptional()
+  @IsOptional() 
   @IsIn([0, 1], { message: 'Sex must be 0 (male) or 1 (female)' })
   sex?: number; // 0 for male, 1 for female
 

@@ -190,6 +190,8 @@ export class AttendanceService {
     bedNumber?: string;
     roomId?: string; // Filter by room ID
     source?: string; // 'manual' or 'automatic'
+    atten?: boolean; // Filter: exclude meal-related remarks (Breakfast, Lunch, Dinner)
+    meals?: boolean; // Filter: only show meal-related remarks (Breakfast, Lunch, Dinner)
   }) {
     const page = filters.page || 1;
     const limit = filters.limit || 10;
@@ -361,6 +363,47 @@ export class AttendanceService {
       this.logger.log(`Filtering by source: ${filters.source}`);
     }
 
+    // Filter by remark (meals/atten)
+    // Meal-related remarks: Breakfast, Lunch, Dinner (case-insensitive)
+    if (filters.meals) {
+      // Only show records with meal-related remarks (remark must exist and match)
+      query.remark = {
+        $regex: /breakfast|lunch|dinner/i, // Case-insensitive match for Breakfast, Lunch, Dinner
+      };
+      this.logger.log(`Filtering by meals: only showing records with meal-related remarks (Breakfast, Lunch, Dinner)`);
+    } else if (filters.atten) {
+      // Exclude records with meal-related remarks
+      // Use $or to include records where remark doesn't exist, is null, or doesn't match meal patterns
+      // This will be combined with existing $or conditions using $and if needed
+      const remarkFilter = {
+        $or: [
+          { remark: { $exists: false } }, // No remark field
+          { remark: null }, // Remark is null
+          { remark: '' }, // Remark is empty string
+          {
+            remark: {
+              $not: {
+                $regex: /breakfast|lunch|dinner/i, // Case-insensitive: exclude Breakfast, Lunch, Dinner
+              },
+            },
+          },
+        ],
+      };
+
+      // If we already have $or from shelterId filtering, combine with $and
+      if (query.$or && query.$or.length > 0) {
+        if (!query.$and) {
+          query.$and = [];
+        }
+        query.$and.push({ $or: query.$or }, remarkFilter);
+        delete query.$or;
+      } else {
+        // No existing $or, add remark filter directly
+        Object.assign(query, remarkFilter);
+      }
+      this.logger.log(`Filtering by atten: excluding records with meal-related remarks (Breakfast, Lunch, Dinner)`);
+    }
+
     // Filter by bed number - find all beds with matching bedNumber and get their assigned enrollIds
     // For automatic records: filter by enrollIds from beds
     // For manual records: filter by bedNumber field directly in attendance record
@@ -529,6 +572,11 @@ export class AttendanceService {
       // If we already have $and, add date filter to it
       if (query.$and && Array.isArray(query.$and)) {
         query.$and.push(dateFilter);
+        // Also move remark filter to $and if it exists at root level
+        if (query.remark) {
+          query.$and.push({ remark: query.remark });
+          delete query.remark;
+        }
       }
       // If we have $or, combine with date filter using $and
       else if (query.$or && query.$or.length > 0) {
@@ -565,11 +613,21 @@ export class AttendanceService {
           andConditions.push({ shelterId: shelterIdValue });
           delete query.shelterId;
         }
+        if (query.remark) {
+          andConditions.push({ remark: query.remark });
+          delete query.remark;
+        }
+        // Also check if remark filter is in $and (from atten filter)
+        if (query.$and) {
+          // remark filter might already be in $and, so merge them
+          andConditions.push(...query.$and);
+          delete query.$and;
+        }
         query.$and = andConditions;
       } else {
         // No $or or $and, check if we have other conditions that need $and
         const hasOtherConditions = query.enrollId || query.staffName || query.series ||
-          query.inout !== undefined || query.source || query.shelterId;
+          query.inout !== undefined || query.source || query.shelterId || query.remark || query.$and;
         if (hasOtherConditions) {
           const andConditions: any[] = [dateFilter];
           if (query.enrollId) {
@@ -603,6 +661,11 @@ export class AttendanceService {
               : this.convertShelterIdToObjectId(query.shelterId);
             andConditions.push({ shelterId: shelterIdValue });
             delete query.shelterId;
+          }
+
+          if (query.remark) {
+            andConditions.push({ remark: query.remark });
+            delete query.remark;
           }
           query.$and = andConditions;
         } else {

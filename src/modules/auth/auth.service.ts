@@ -96,7 +96,7 @@ export class AuthService {
                 const employee = await this.employeeModel.findOne({
                     email: user.email,
                     isDeleted: { $ne: true }
-                }).exec();
+                }).select('shelterId isActive profilePicture').exec();
                 if (employee) {
                     // Check if employee is active
                     if (!employee.isActive) {
@@ -131,7 +131,7 @@ export class AuthService {
                 const employee = await this.employeeModel.findOne({
                     email: user.email,
                     isDeleted: { $ne: true }
-                }).exec();
+                }).select('isActive profilePicture').exec();
                 if (employee) {
                     // Check if employee is active
                     if (!employee.isActive) {
@@ -154,6 +154,19 @@ export class AuthService {
             throw new UnauthorizedException('Your account is deleted or inactive');
         }
 
+        // Get employee profile picture if it's a staff user
+        let employeeProfilePicture: string | undefined;
+        if (user.role === 'staff' && employeeId) {
+            try {
+                const employee = await this.employeeModel.findById(employeeId).select('profilePicture').lean().exec();
+                if (employee) {
+                    employeeProfilePicture = employee.profilePicture;
+                }
+            } catch (error) {
+                this.logger.warn(`Failed to fetch employee profile picture: ${error.message}`);
+            }
+        }
+
         return {
             email: user.email,
             role: user.role,
@@ -164,6 +177,7 @@ export class AuthService {
             shelterName: shelter?.name, // Include shelter name for shelter and staff users
             logo: (shelter?.organisationId as any)?.isActive ? (shelter?.organisationId as any)?.logo : shelter?.logo,
             profileLogo: shelter?.profileLogo, // Include profileLogo for shelter users
+            profilePicture: employeeProfilePicture, // Include profilePicture for employee users
         };
     }
 
@@ -188,6 +202,7 @@ export class AuthService {
                 shelterName: user.shelterName, // Include shelter name for shelter and staff users
                 logo: user.logo,
                 profileLogo: user.profileLogo, // Include profileLogo for shelter users
+                profilePicture: user.profilePicture, // Include profilePicture for employee users
             },
         };
     }

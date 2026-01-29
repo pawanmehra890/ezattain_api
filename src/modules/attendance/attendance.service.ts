@@ -224,39 +224,23 @@ export class AttendanceService {
         ? new Types.ObjectId(filters.shelterId)
         : filters.shelterId;
 
-      // If source='manual', manual records don't have series, so filter by shelterId or createdById
-      // For shelter-created records: createdById = shelterId (from token)
-      // For employee-created records: createdById = employeeId, but shelterId = room's shelterId (which matches employee's shelter)
+      // If source='manual', manual records don't have series, so filter ONLY by shelterId (from room)
+      // IMPORTANT: We filter by shelterId (room's shelter), NOT by createdById (creator's shelter)
+      // This ensures records are filtered by the room's shelter, not by who created them
+      // Example: If "Lantern Community Services" creates a record for a room in "Downtown Shelter2",
+      // we should only show it when filtering for "Downtown Shelter2", not for "Lantern Community Services"
       if (filters.source === 'manual') {
-        // Get all employee IDs that belong to this shelter (for employee-created records)
-        const employees = await this.employeeModel.find({
-          shelterId: {
-            $in: [
-              shelterObjectId,
-              filters.shelterId,
-              shelterObjectId.toString(),
-            ]
-          },
-          isDeleted: { $ne: true },
-          isActive: true,
-        }).select('_id').lean().exec();
-
-        const employeeIds = employees.map(emp => emp._id.toString());
-        const employeeObjectIds = employees.map(emp => emp._id);
-
-        // Manual records: filter by:
-        // 1. shelterId (from room) - works for both shelter and employee created records
-        // 2. createdById = shelterId (for shelter-created records)
-        // 3. createdById = employeeId (for employee-created records, where employee belongs to this shelter)
-        query.$or = [
-          { shelterId: shelterObjectId }, // shelterId ObjectId format
-          { shelterId: filters.shelterId }, // shelterId string format
-          { createdById: shelterObjectId }, // createdById = shelterId (for shelter-created records)
-          { createdById: filters.shelterId }, // createdById = shelterId string (for shelter-created records)
-          ...(employeeIds.length > 0 ? [{ createdById: { $in: employeeObjectIds } }] : []), // createdById = employeeId (for employee-created records)
-          ...(employeeIds.length > 0 ? [{ createdById: { $in: employeeIds } }] : []), // createdById = employeeId string (for employee-created records)
-        ];
-        this.logger.log(`Filtering MANUAL attendance by shelterId ${filters.shelterId} (ObjectId: ${shelterObjectId}) - found ${employeeIds.length} employees in this shelter`);
+        // Manual records: filter ONLY by shelterId (from room) - this is the correct shelter
+        // Use $in to match both ObjectId and string formats, ensuring we only get records for this exact shelter
+        query.shelterId = {
+          $in: [
+            shelterObjectId,
+            filters.shelterId,
+            shelterObjectId.toString(),
+            String(shelterObjectId),
+          ].filter(Boolean) // Remove any null/undefined values
+        };
+        this.logger.log(`Filtering MANUAL attendance by shelterId ${filters.shelterId} (ObjectId: ${shelterObjectId}) - filtering by room's shelter only (strict match)`);
       } else {
         // Automatic records or all records: filter by shelterId OR series from devices
         // Build device query - filter by shelterId and optionally by machineType and machineFor

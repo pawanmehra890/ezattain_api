@@ -5,6 +5,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 import { AdminSettings, AdminSettingsDocument } from './entities/admin-settings.entity';
+import { Organisation, OrganisationDocument } from '../organisations/entities/organisation.entity';
 
 @Injectable()
 export class LogoService {
@@ -14,6 +15,7 @@ export class LogoService {
     private readonly configService: ConfigService,
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     @InjectModel(AdminSettings.name) private adminSettingsModel: Model<AdminSettingsDocument>,
+    @InjectModel(Organisation.name) private organisationModel: Model<OrganisationDocument>,
   ) {
     // Configure Cloudinary
     cloudinary.config({
@@ -196,25 +198,43 @@ export class LogoService {
   }
 
   /**
-   * Get Shelter Logo
+   * Get Shelter Logo (includes organization logo if shelter has an active organization)
    */
-  async getShelterLogo(shelterId: string): Promise<{ logo: string | null }> {
-    const shelter = await this.shelterModel.findById(shelterId).exec();
+  async getShelterLogo(shelterId: string): Promise<{
+    logo: string | null;
+    organisationLogo: string | null;
+  }> {
+    const shelter = await this.shelterModel
+      .findById(shelterId)
+      .populate('organisationId', 'logo isActive')
+      .exec();
+
     if (!shelter) {
       throw new BadRequestException(`Shelter with ID ${shelterId} not found`);
     }
 
+    // Get organization logo if shelter has an active organization
+    let organisationLogo: string | null = null;
+    if (shelter.organisationId) {
+      const organisation = shelter.organisationId as any;
+      if (organisation?.isActive && organisation?.logo) {
+        organisationLogo = organisation.logo;
+      }
+    }
+
     return {
       logo: shelter.logo || null,
+      organisationLogo,
     };
   }
 
   /**
-   * Get All Logos (Admin + Shelter)
+   * Get All Logos (Admin + Shelter + Organisation)
    */
   async getAllLogos(shelterId?: string): Promise<{
     adminLogo: string | null;
     shelterLogo: string | null;
+    organisationLogo: string | null;
   }> {
     // Get admin logo from database
     const adminSettings = await this.adminSettingsModel.findOne({ key: 'default' }).exec();
@@ -222,15 +242,29 @@ export class LogoService {
     const result: {
       adminLogo: string | null;
       shelterLogo: string | null;
+      organisationLogo: string | null;
     } = {
       adminLogo: adminSettings?.logo || null,
       shelterLogo: null,
+      organisationLogo: null,
     };
 
     if (shelterId) {
-      const shelter = await this.shelterModel.findById(shelterId).exec();
+      const shelter = await this.shelterModel
+        .findById(shelterId)
+        .populate('organisationId', 'logo isActive')
+        .exec();
+
       if (shelter) {
         result.shelterLogo = shelter.logo || null;
+
+        // Get organization logo if shelter has an active organization
+        if (shelter.organisationId) {
+          const organisation = shelter.organisationId as any;
+          if (organisation?.isActive && organisation?.logo) {
+            result.organisationLogo = organisation.logo;
+          }
+        }
       }
     }
 

@@ -44,7 +44,7 @@ export class AnnouncementsController {
 
     /**
      * Get all announcements with pagination and date filters
-     * Query params: page, limit, startDate, endDate
+     * Query params: page, limit, startDate, endDate, shelterId (admin only)
      */
     @Get()
     @HttpCode(HttpStatus.OK)
@@ -54,9 +54,10 @@ export class AnnouncementsController {
         @Query('limit') limit?: string,
         @Query('startDate') startDate?: string,
         @Query('endDate') endDate?: string,
+        @Query('shelterId') shelterIdParam?: string,
     ) {
         const userRole = req.user?.role;
-        const shelterId = req.user?.shelterId;
+        const tokenShelterId = req.user?.shelterId;
 
         const pageNum = page ? parseInt(page, 10) : 1;
         const limitNum = limit ? parseInt(limit, 10) : 10;
@@ -66,8 +67,14 @@ export class AnnouncementsController {
             throw new BadRequestException('Page and limit must be positive numbers');
         }
 
-        // Admin sees all announcements, shelter users see only their own
-        const filterShelterId = userRole === 'admin' ? undefined : shelterId;
+        // Admin can filter by shelterId query param, or see all if not provided
+        // Shelter users always see only their own announcements (from token)
+        let filterShelterId: string | undefined;
+        if (userRole === 'admin') {
+            filterShelterId = shelterIdParam;
+        } else {
+            filterShelterId = tokenShelterId;
+        }
 
         return this.announcementsService.findAll(
             filterShelterId,

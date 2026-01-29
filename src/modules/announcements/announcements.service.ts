@@ -116,16 +116,44 @@ export class AnnouncementsService {
             const [announcements, total] = await Promise.all([
                 this.announcementModel
                     .find(filter)
+                    .populate('shelterId', 'name _id')
                     .sort({ createdAt: -1 })
                     .skip(skip)
                     .limit(limit)
+                    .lean()
                     .exec(),
                 this.announcementModel.countDocuments(filter),
             ]);
 
+            // Map announcements to include shelter name
+            const announcementsWithShelter = announcements.map((announcement: any) => {
+                // Handle populated shelterId (can be ObjectId or populated object)
+                const shelterIdObj = announcement.shelterId;
+                let shelterName: string | null = null;
+                let shelterIdStr: string | null = null;
+
+                if (shelterIdObj) {
+                    if (typeof shelterIdObj === 'object' && 'name' in shelterIdObj) {
+                        // Populated object
+                        shelterName = shelterIdObj.name || null;
+                        shelterIdStr = shelterIdObj._id?.toString() || shelterIdObj.toString();
+                    } else {
+                        // Just ObjectId
+                        shelterIdStr = shelterIdObj.toString();
+                    }
+                }
+
+                const announcementObj: any = {
+                    ...announcement,
+                    shelterName,
+                    shelterId: shelterIdStr,
+                };
+                return announcementObj;
+            });
+
             return {
                 success: true,
-                data: announcements,
+                data: announcementsWithShelter,
                 pagination: {
                     total,
                     page,
@@ -150,15 +178,43 @@ export class AnnouncementsService {
                 filter.shelterId = new Types.ObjectId(shelterId);
             }
 
-            const announcement = await this.announcementModel.findOne(filter).exec();
+            const announcement = await this.announcementModel
+                .findOne(filter)
+                .populate('shelterId', 'name _id')
+                .lean()
+                .exec();
 
             if (!announcement) {
                 throw new NotFoundException('Announcement not found');
             }
 
+            // Add shelter name to response
+            // Handle populated shelterId (can be ObjectId or populated object)
+            const announcementAny = announcement as any;
+            const shelterIdObj = announcementAny.shelterId;
+            let shelterName: string | null = null;
+            let shelterIdStr: string | null = null;
+
+            if (shelterIdObj) {
+                if (typeof shelterIdObj === 'object' && 'name' in shelterIdObj) {
+                    // Populated object
+                    shelterName = shelterIdObj.name || null;
+                    shelterIdStr = shelterIdObj._id?.toString() || shelterIdObj.toString();
+                } else {
+                    // Just ObjectId
+                    shelterIdStr = shelterIdObj.toString();
+                }
+            }
+
+            const announcementObj: any = {
+                ...announcementAny,
+                shelterName,
+                shelterId: shelterIdStr,
+            };
+
             return {
                 success: true,
-                data: announcement,
+                data: announcementObj,
             };
         } catch (error) {
             this.logger.error(`Error fetching announcement: ${error.message}`);

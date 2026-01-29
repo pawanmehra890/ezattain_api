@@ -29,6 +29,25 @@ export class AttendanceService {
     return shelterId;
   }
 
+  // Helper method to convert numeric bed suffix to letter (e.g., "201-1" -> "201-A")
+  private convertBedNumberToLetter(bedNumber: string): string {
+    if (!bedNumber) return bedNumber;
+    // Check if bed number matches pattern like "201-1", "201-2", etc.
+    const match = bedNumber.match(/^(.+)-(\d+)$/);
+    if (match) {
+      const roomPart = match[1]; // e.g., "201"
+      const numericSuffix = parseInt(match[2], 10); // e.g., 1, 2, 3
+
+      // Convert number to letter (1 -> A, 2 -> B, 3 -> C, etc.)
+      if (numericSuffix >= 1 && numericSuffix <= 26) {
+        const letter = String.fromCharCode(64 + numericSuffix); // 65 is 'A', so 64 + 1 = 'A'
+        return `${roomPart}-${letter}`;
+      }
+    }
+    // If pattern doesn't match or number is out of range, return original
+    return bedNumber;
+  }
+
 
   // Helper function to normalize date to YYYY-MM-DD format
   // Accepts: MM/DD/YYYY, DD/MM/YYYY, or YYYY-MM-DD
@@ -192,6 +211,7 @@ export class AttendanceService {
     source?: string; // 'manual' or 'automatic'
     atten?: boolean; // Filter: exclude meal-related remarks (Breakfast, Lunch, Dinner)
     meals?: boolean; // Filter: only show meal-related remarks (Breakfast, Lunch, Dinner)
+    remark?: string; // Filter by specific remark: Breakfast, Lunch, or Dinner
   }) {
     const page = filters.page || 1;
     const limit = filters.limit || 10;
@@ -363,9 +383,17 @@ export class AttendanceService {
       this.logger.log(`Filtering by source: ${filters.source}`);
     }
 
-    // Filter by remark (meals/atten)
+    // Filter by remark (meals/atten/remark)
     // Meal-related remarks: Breakfast, Lunch, Dinner (case-insensitive)
-    if (filters.meals) {
+    const normalizedRemark = filters.remark?.trim();
+    const validRemarks = ['breakfast', 'lunch', 'dinner'];
+    const remarkMatch = normalizedRemark && validRemarks.includes(normalizedRemark.toLowerCase());
+
+    if (remarkMatch) {
+      // Filter by specific remark: Breakfast, Lunch, or Dinner
+      query.remark = { $regex: new RegExp(`^${normalizedRemark!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') };
+      this.logger.log(`Filtering by remark: "${normalizedRemark}"`);
+    } else if (filters.meals) {
       // Only show records with meal-related remarks (remark must exist and match)
       query.remark = {
         $regex: /breakfast|lunch|dinner/i, // Case-insensitive match for Breakfast, Lunch, Dinner
@@ -900,7 +928,8 @@ export class AttendanceService {
           if (record.source === 'manual' && record.roomNumber && record.bedNumber) {
             // Manual record - use roomNumber and bedNumber directly from the record
             recordObj.assignedRoomNumber = record.roomNumber;
-            recordObj.assignedBedNumber = record.bedNumber;
+            // Convert bed number to letter format for display (e.g., "201-1" -> "201-A")
+            recordObj.assignedBedNumber = this.convertBedNumberToLetter(record.bedNumber);
             // Try to find room details for manual records too
             const bedInfo = enrollIdToBedMap.get(record.enrollId);
             if (bedInfo) {
@@ -912,7 +941,8 @@ export class AttendanceService {
             const bedInfo = enrollIdToBedMap.get(record.enrollId);
             if (bedInfo) {
               recordObj.assignedRoomNumber = bedInfo.roomNumber;
-              recordObj.assignedBedNumber = bedInfo.bedNumber;
+              // Convert bed number to letter format for display (e.g., "201-1" -> "201-A")
+              recordObj.assignedBedNumber = this.convertBedNumberToLetter(bedInfo.bedNumber);
               recordObj.roomId = bedInfo.roomId;
               recordObj.floor = bedInfo.floor;
             }
@@ -926,9 +956,11 @@ export class AttendanceService {
         recordObj.entryType = record.source === 'manual' ? 'Manual' : 'Automatic';
 
         // Add shelter name if shelterId exists
+        let shelterName: string | null = null;
         if (record.shelterId) {
           const shelterIdStr = record.shelterId.toString();
-          recordObj.shelterName = shelterMap.get(shelterIdStr) || null;
+          shelterName = shelterMap.get(shelterIdStr) || null;
+          recordObj.shelterName = shelterName;
         } else {
           recordObj.shelterName = null;
         }
@@ -938,11 +970,15 @@ export class AttendanceService {
           recordObj.createdByType = record.createdByType || null;
           recordObj.createdById = record.createdById || null;
           recordObj.createdByName = record.createdByName || null;
-          // Add a readable "created by" label
-          if (record.createdByType === 'employee') {
+
+          // For "Created By" display, show the shelter that owns the room (from shelterId)
+          // This ensures consistency - records for a shelter show that shelter's name, not the creator's shelter
+          if (shelterName) {
+            recordObj.createdBy = `${shelterName} (shelter)`;
+          } else if (record.createdByType === 'employee') {
             recordObj.createdBy = `Employee: ${record.createdByName || 'Unknown'}`;
           } else if (record.createdByType === 'shelter') {
-            recordObj.createdBy = `Shelter: ${record.createdByName || 'Unknown'}`;
+            recordObj.createdBy = `${record.createdByName || 'Unknown'} (shelter)`;
           } else {
             recordObj.createdBy = record.createdByName || 'Unknown';
           }

@@ -70,6 +70,7 @@ export class AttendanceController {
     @Query('shelterId') shelterIdParam?: string, // For admin to filter by shelter (if not provided, shows all shelters)
     @Query('atten') atten?: string, // Filter: exclude meal-related remarks (Breakfast, Lunch, Dinner)
     @Query('meals') meals?: string, // Filter: only show meal-related remarks (Breakfast, Lunch, Dinner)
+    @Query('remark') remark?: string, // Filter by specific remark: Breakfast, Lunch, or Dinner
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
@@ -111,6 +112,7 @@ export class AttendanceController {
       bedNumber,
       atten: atten !== undefined, // Exclude meal-related remarks
       meals: meals !== undefined, // Only show meal-related remarks
+      remark,
     });
   }
 
@@ -181,6 +183,9 @@ export class AttendanceController {
     @Query('machinefor') machineFor?: string,
     @Query('checkIn') checkIn?: string, // "true" for arrival (inout=0), "false" for departure (inout=1)
     @Query('shelterId') shelterIdParam?: string,
+    @Query('atten') atten?: string, // Filter: exclude meal-related remarks (Breakfast, Lunch, Dinner)
+    @Query('meals') meals?: string, // Filter: only show meal-related remarks (Breakfast, Lunch, Dinner)
+    @Query('remark') remark?: string, // Filter by specific remark: Breakfast, Lunch, or Dinner
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
@@ -215,6 +220,9 @@ export class AttendanceController {
       machineFor,
       checkIn: checkIn === 'true' ? 0 : checkIn === 'false' ? 1 : undefined, // 0 = arrival, 1 = departure
       source: 'manual', // Filter only manual records
+      atten: atten !== undefined,
+      meals: meals !== undefined,
+      remark,
     });
   }
 

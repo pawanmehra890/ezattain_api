@@ -386,7 +386,7 @@ export class AttendanceService {
     // Filter by remark (meals/atten/remark)
     // Meal-related remarks: Breakfast, Lunch, Dinner (case-insensitive)
     const normalizedRemark = filters.remark?.trim();
-    const validRemarks = ['breakfast', 'lunch', 'dinner'];
+    const validRemarks = ['breakfast', 'lunch', 'dinner', 'curfew'];
     const remarkMatch = normalizedRemark && validRemarks.includes(normalizedRemark.toLowerCase());
 
     if (remarkMatch) {

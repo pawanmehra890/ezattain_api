@@ -5,6 +5,9 @@ export type WorkOrderDocument = WorkOrder & Document;
 
 @Schema({ timestamps: true, collection: 'work_orders' })
 export class WorkOrder {
+  @Prop({ unique: true, sparse: true })
+  workOrderNumber?: string; // Human-readable ID e.g. WO102-000001
+
   @Prop()
   email?: string; // Optional; notifications use emails array from request
 

@@ -162,6 +162,12 @@ export class WorkOrdersService {
                           <td style="padding: 10px 0; font-weight: bold; color: #333; width: 180px;">Title:</td>
                           <td style="padding: 10px 0; color: #555;">${workOrderData.title || 'N/A'}</td>
                         </tr>
+                        ${categoryName ? `
+                        <tr>
+                          <td style="padding: 10px 0; font-weight: bold; color: #333;">Category:</td>
+                          <td style="padding: 10px 0; color: #555;">${categoryName}</td>
+                        </tr>
+                        ` : ''}
                         <tr>
                           <td style="padding: 10px 0; font-weight: bold; color: #333;">Requester Name:</td>
                           <td style="padding: 10px 0; color: #555;">${workOrderData.requesterName || 'N/A'}</td>
@@ -186,12 +192,6 @@ export class WorkOrdersService {
                             </span>
                           </td>
                         </tr>
-                        ${categoryName ? `
-                        <tr>
-                          <td style="padding: 10px 0; font-weight: bold; color: #333;">Category:</td>
-                          <td style="padding: 10px 0; color: #555;">${categoryName}</td>
-                        </tr>
-                        ` : ''}
                         <tr>
                           <td style="padding: 10px 0; font-weight: bold; color: #333;">Request Date:</td>
                           <td style="padding: 10px 0; color: #555;">${formatDateTime(workOrderData.requestDate)}</td>
@@ -252,12 +252,12 @@ export class WorkOrdersService {
                 Work Order Updated - ${workOrderData.title || 'N/A'}
 
                 Work Order Information:
-                Title: ${workOrderData.title || 'N/A'}
-                Requester Name: ${workOrderData.requesterName || 'N/A'}
+                ${workOrderData.workOrderNumber ? `Work Order Number: ${workOrderData.workOrderNumber}\n` : ''}Title: ${workOrderData.title || 'N/A'}
+                ${categoryName ? `Category: ${categoryName}\n` : ''}Requester Name: ${workOrderData.requesterName || 'N/A'}
                 Requester Email: ${workOrderData.email || 'N/A'}
                 Status: ${statusDisplay}
                 Priority Level: ${priorityDisplay}
-                ${categoryName ? `Category: ${categoryName}\n` : ''}Request Date: ${formatDateTime(workOrderData.requestDate)}
+                Request Date: ${formatDateTime(workOrderData.requestDate)}
                 ${workOrderData.completedDate ? `Completed Date: ${formatDateTime(workOrderData.completedDate)}\n` : ''}${workOrderData.workCompletedBy ? `Completed By: ${workOrderData.workCompletedBy}\n` : ''}
                 Location Details:
                 Shelter: ${shelterData?.name || 'N/A'}
@@ -662,7 +662,7 @@ export class WorkOrdersService {
         workOrderQuery.shelterId = new Types.ObjectId(shelterId);
       }
       workOrderQuery.createdBy = new Types.ObjectId(employeeId);
-      
+
       const workOrder = await this.workOrderModel.findOne(workOrderQuery).exec();
       if (!workOrder) {
         throw new NotFoundException(`Work order with ID ${workOrderId} not found`);

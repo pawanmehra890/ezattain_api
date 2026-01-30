@@ -374,9 +374,10 @@ export class AttendanceService {
     const remarkMatch = normalizedRemark && validRemarks.includes(normalizedRemark.toLowerCase());
 
     if (remarkMatch) {
-      // Filter by specific remark: Breakfast, Lunch, or Dinner
-      query.remark = { $regex: new RegExp(`^${normalizedRemark!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') };
-      this.logger.log(`Filtering by remark: "${normalizedRemark}"`);
+      // Filter by specific remark: match if remark contains the keyword (e.g. remark=Curfew matches "Late curfew", "Curfew")
+      const escaped = normalizedRemark!.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      query.remark = { $regex: new RegExp(escaped, 'i') };
+      this.logger.log(`Filtering by remark (contains): "${normalizedRemark}"`);
     } else if (filters.meals) {
       // Only show records with meal-related remarks (remark must exist and match)
       query.remark = {
@@ -425,7 +426,9 @@ export class AttendanceService {
     if (normalizedBedNumber) {
       const roomQuery: any = {};
       if (filters.shelterId) {
-        roomQuery.shelterId = filters.shelterId;
+        roomQuery.shelterId = Types.ObjectId.isValid(filters.shelterId)
+          ? new Types.ObjectId(filters.shelterId)
+          : filters.shelterId;
       }
       // Also filter by roomId if provided
       if (filters.roomId) {
@@ -441,8 +444,9 @@ export class AttendanceService {
         room.beds.forEach(bed => {
           // Case-insensitive and trimmed comparison
           if (bed.bedNumber && bed.bedNumber.trim().toLowerCase() === normalizedBedNumber.toLowerCase()) {
-            if (bed.assignedUserId) {
-              matchingEnrollIds.add(bed.assignedUserId);
+            const eid = bed.assignedUserId != null ? Number(bed.assignedUserId) : NaN;
+            if (!isNaN(eid)) {
+              matchingEnrollIds.add(eid);
             }
             // Store roomNumber for manual record filtering
             if (!matchingRoomNumber) {
@@ -777,7 +781,9 @@ export class AttendanceService {
     // Also filter by roomId if provided
     const roomQuery: any = {};
     if (filters.shelterId) {
-      roomQuery.shelterId = filters.shelterId;
+      roomQuery.shelterId = Types.ObjectId.isValid(filters.shelterId)
+        ? new Types.ObjectId(filters.shelterId)
+        : filters.shelterId;
     }
     if (filters.roomId) {
       roomQuery._id = filters.roomId;
@@ -785,6 +791,7 @@ export class AttendanceService {
     const allRooms = await this.roomModel.find(roomQuery).exec();
 
     // Create a map of enrollId -> bed assignment info (including room details)
+    // Normalize assignedUserId to number so we match attendance enrollId (handles string from DB)
     const enrollIdToBedMap = new Map<number, {
       roomNumber: string;
       bedNumber: string;
@@ -793,8 +800,9 @@ export class AttendanceService {
     }>();
     allRooms.forEach(room => {
       room.beds.forEach(bed => {
-        if (bed.assignedUserId && enrollIds.includes(bed.assignedUserId)) {
-          enrollIdToBedMap.set(bed.assignedUserId, {
+        const eid = bed.assignedUserId != null ? Number(bed.assignedUserId) : NaN;
+        if (!isNaN(eid) && enrollIds.includes(eid)) {
+          enrollIdToBedMap.set(eid, {
             roomNumber: room.roomNumber,
             bedNumber: bed.bedNumber,
             roomId: room._id.toString(),
@@ -1381,16 +1389,19 @@ export class AttendanceService {
     // Filter by shelterId if provided to only check beds in the same shelter
     const roomQuery: any = {};
     if (filters.shelterId) {
-      roomQuery.shelterId = filters.shelterId;
+      roomQuery.shelterId = Types.ObjectId.isValid(filters.shelterId)
+        ? new Types.ObjectId(filters.shelterId)
+        : filters.shelterId;
     }
     const allRooms = await this.roomModel.find(roomQuery).exec();
 
-    // Create a map of enrollId -> bed assignment info
+    // Create a map of enrollId -> bed assignment info (normalize assignedUserId to number for matching)
     const enrollIdToBedMap = new Map<number, { roomNumber: string; bedNumber: string }>();
     allRooms.forEach(room => {
       room.beds.forEach(bed => {
-        if (bed.assignedUserId && enrollIds.includes(bed.assignedUserId)) {
-          enrollIdToBedMap.set(bed.assignedUserId, {
+        const eid = bed.assignedUserId != null ? Number(bed.assignedUserId) : NaN;
+        if (!isNaN(eid) && enrollIds.includes(eid)) {
+          enrollIdToBedMap.set(eid, {
             roomNumber: room.roomNumber,
             bedNumber: bed.bedNumber,
           });

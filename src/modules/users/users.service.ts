@@ -121,7 +121,11 @@ export class UsersService {
   async findAll(shelterId?: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50) {
     const query: any = {};
     if (shelterId) {
-      query.shelterId = shelterId;
+      if (Types.ObjectId.isValid(shelterId)) {
+        query.shelterId = { $in: [shelterId, new Types.ObjectId(shelterId)] };
+      } else {
+        query.shelterId = shelterId;
+      }
     }
 
     // Filter by clientId - find client and get enrollId
@@ -261,7 +265,12 @@ export class UsersService {
 
   // Get users by shelter - with filtering
   async findByShelter(shelterId: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50) {
-    const query: any = { shelterId };
+    const query: any = {};
+    if (Types.ObjectId.isValid(shelterId)) {
+      query.shelterId = { $in: [shelterId, new Types.ObjectId(shelterId)] };
+    } else {
+      query.shelterId = shelterId;
+    }
 
     // Filter by clientId - find client and get enrollId
     // clientId can be: MongoDB ObjectId (client _id) OR enrollId (number)
@@ -399,9 +408,14 @@ export class UsersService {
   // Get users created by an employee - with filtering
   async findByEmployee(employeeId: string, shelterId: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50) {
     const query: any = {
-      createdByEmployeeId: employeeId,
-      shelterId: shelterId
+      createdByEmployeeId: employeeId
     };
+
+    if (Types.ObjectId.isValid(shelterId)) {
+      query.shelterId = { $in: [shelterId, new Types.ObjectId(shelterId)] };
+    } else {
+      query.shelterId = shelterId;
+    }
 
     // Filter by clientId - find client and get enrollId
     // clientId can be: MongoDB ObjectId (client _id) OR enrollId (number)
@@ -604,7 +618,7 @@ export class UsersService {
     }
 
     // Prepare request body for external API
-    // NOTE: Do NOT include phone, shelterId, or createdByEmployeeId - these are ONLY for our local database
+    // NOTE: Do NOT include phone, shelterId, or createdByEmployeeId - these are ONLY for our local databases
     // The external API only accepts: enrollId, staffNumber, name, departmentId, punchPwd
     const requestBody = {
       apiToken,

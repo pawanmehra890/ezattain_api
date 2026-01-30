@@ -5,8 +5,8 @@ export type WorkOrderDocument = WorkOrder & Document;
 
 @Schema({ timestamps: true, collection: 'work_orders' })
 export class WorkOrder {
-  @Prop({ required: true })
-  email: string; // Email ID
+  @Prop()
+  email?: string; // Optional; notifications use emails array from request
 
   @Prop({ required: true })
   requesterName: string;

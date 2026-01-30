@@ -1,10 +1,6 @@
 import { IsString, IsNotEmpty, IsOptional, IsNumber, IsEmail, IsDateString, IsIn, IsBoolean, IsArray } from 'class-validator';
 
 export class CreateWorkOrderDto {
-  @IsEmail()
-  @IsNotEmpty()
-  email: string;
-
   @IsString()
   @IsNotEmpty()
   requesterName: string;

@@ -322,8 +322,25 @@ export class WorkOrdersService {
       throw new BadRequestException('Shelter is inactive or deleted');
     }
 
+    // Generate work order number: WO102-000001, WO102-000002, etc.
+    const shelterCode = (shelter.code || 'WO').replace(/[^a-zA-Z0-9]/g, '') || 'WO';
+    const prefix = `WO${shelterCode}-`;
+    const latest = await this.workOrderModel
+      .findOne({ shelterId: new Types.ObjectId(shelterId), workOrderNumber: new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\d+$`) })
+      .sort({ workOrderNumber: -1 })
+      .select('workOrderNumber')
+      .lean()
+      .exec();
+    let nextSeq = 1;
+    if (latest?.workOrderNumber) {
+      const match = latest.workOrderNumber.match(/-(\d+)$/);
+      if (match) nextSeq = parseInt(match[1], 10) + 1;
+    }
+    const workOrderNumber = `${prefix}${String(nextSeq).padStart(6, '0')}`;
+
     // Create work order
     const workOrderData: any = {
+      workOrderNumber,
       ...createWorkOrderDto,
       requestDate: new Date(createWorkOrderDto.requestDate),
       shelterId: new Types.ObjectId(shelterId),

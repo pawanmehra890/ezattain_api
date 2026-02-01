@@ -11,8 +11,11 @@ export class WorkOrder {
   @Prop()
   email?: string; // Optional; notifications use emails array from request
 
-  @Prop({ required: true })
-  requesterName: string;
+  @Prop()
+  firstName: string;
+
+  @Prop()
+  lastName: string;
 
   @Prop({ required: true })
   title: string;

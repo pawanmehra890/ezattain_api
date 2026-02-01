@@ -83,12 +83,18 @@ export class EmployeesController {
     return this.employeesService.getEmployeeData(userEmail);
   }
 
-  @Get(':id')
-  async findOne(@Param('id') id: string, @Request() req: any) {
-    const shelterId = req.user?.shelterId;
+  /**
+   * Get all active employee emails (admin only).
+   * IMPORTANT: Must be defined BEFORE @Get(':id') so "active-emails" is not captured as id.
+   */
+  @Get('active-emails')
+  @HttpCode(HttpStatus.OK)
+  async getActiveEmployeeEmails(@Request() req: any, @Query('shelterId') shelterId?: string) {
     const userRole = req.user?.role;
-    const isAdmin = userRole === 'admin';
-    return this.employeesService.findOne(id, shelterId, isAdmin);
+    if (userRole !== 'admin') {
+      throw new BadRequestException('Only admin can access active employee emails');
+    }
+    return this.employeesService.getActiveEmployeeEmails(shelterId);
   }
 
   @Get('email/:email')
@@ -105,6 +111,14 @@ export class EmployeesController {
     const userRole = req.user?.role;
     const isAdmin = userRole === 'admin';
     return this.employeesService.findByPhone(phone, shelterId, isAdmin);
+  }
+
+  @Get(':id')
+  async findOne(@Param('id') id: string, @Request() req: any) {
+    const shelterId = req.user?.shelterId;
+    const userRole = req.user?.role;
+    const isAdmin = userRole === 'admin';
+    return this.employeesService.findOne(id, shelterId, isAdmin);
   }
 
   @Post('bulk-upload')

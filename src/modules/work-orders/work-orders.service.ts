@@ -170,11 +170,7 @@ export class WorkOrdersService {
                         ` : ''}
                         <tr>
                           <td style="padding: 10px 0; font-weight: bold; color: #333;">Requester Name:</td>
-                          <td style="padding: 10px 0; color: #555;">${workOrderData.requesterName || 'N/A'}</td>
-                        </tr>
-                        <tr>
-                          <td style="padding: 10px 0; font-weight: bold; color: #333;">Requester Email:</td>
-                          <td style="padding: 10px 0; color: #555;">${workOrderData.email || 'N/A'}</td>
+                          <td style="padding: 10px 0; color: #555;">${[workOrderData.firstName, workOrderData.lastName].filter(Boolean).join(' ').trim() || 'N/A'}</td>
                         </tr>
                         <tr>
                           <td style="padding: 10px 0; font-weight: bold; color: #333;">Status:</td>
@@ -253,8 +249,7 @@ export class WorkOrdersService {
 
                 Work Order Information:
                 ${workOrderData.workOrderNumber ? `Work Order Number: ${workOrderData.workOrderNumber}\n` : ''}Title: ${workOrderData.title || 'N/A'}
-                ${categoryName ? `Category: ${categoryName}\n` : ''}Requester Name: ${workOrderData.requesterName || 'N/A'}
-                Requester Email: ${workOrderData.email || 'N/A'}
+                ${categoryName ? `Category: ${categoryName}\n` : ''}Requester Name: ${[workOrderData.firstName, workOrderData.lastName].filter(Boolean).join(' ').trim() || 'N/A'}
                 Status: ${statusDisplay}
                 Priority Level: ${priorityDisplay}
                 Request Date: ${formatDateTime(workOrderData.requestDate)}
@@ -521,8 +516,11 @@ export class WorkOrdersService {
     if (updateWorkOrderDto.email !== undefined) {
       updateData.email = updateWorkOrderDto.email;
     }
-    if (updateWorkOrderDto.requesterName !== undefined) {
-      updateData.requesterName = updateWorkOrderDto.requesterName;
+    if (updateWorkOrderDto.firstName !== undefined) {
+      updateData.firstName = updateWorkOrderDto.firstName;
+    }
+    if (updateWorkOrderDto.lastName !== undefined) {
+      updateData.lastName = updateWorkOrderDto.lastName;
     }
     if (updateWorkOrderDto.title !== undefined) {
       updateData.title = updateWorkOrderDto.title;
@@ -716,7 +714,7 @@ export class WorkOrdersService {
     const [historyRecords, total] = await Promise.all([
       this.workOrderHistoryModel
         .find(query)
-        .populate('workOrderId', 'title status requesterName email')
+        .populate('workOrderId', 'workOrderNumber title status firstName lastName email')
         .populate('shelterId', 'name code')
         .sort({ changedAt: -1, createdAt: -1 }) // Most recent first
         .skip(skip)
@@ -826,10 +824,10 @@ export class WorkOrdersService {
   }
 
   /**
-   * Send work order details via email
+   * Send work order details via email (queued in background - returns immediately)
    */
   async sendWorkOrderEmail(sendWorkOrderEmailDto: SendWorkOrderEmailDto) {
-    const { workOrderId, email } = sendWorkOrderEmailDto;
+    const { workOrderId, emails } = sendWorkOrderEmailDto;
 
     if (!Types.ObjectId.isValid(workOrderId)) {
       throw new BadRequestException('Invalid work order ID');
@@ -889,20 +887,8 @@ export class WorkOrdersService {
       ? workOrderData.status.charAt(0).toUpperCase() + workOrderData.status.slice(1).replace('_', ' ')
       : 'N/A';
 
-    // Generate filename with category
-    const sanitizeForFilename = (str: string): string => {
-      return str.replace(/[^a-z0-9]/gi, '_').toLowerCase();
-    };
-    const categoryPart = categoryName ? `_${sanitizeForFilename(categoryName)}` : '';
-    const titlePart = sanitizeForFilename(workOrderData.title || 'work_order');
-    const dateStr = formatDateTime(workOrderData.requestDate).replace(/[^a-z0-9]/gi, '_');
-    const filename = `WorkOrder${categoryPart}_${titlePart}_${dateStr}`;
-
-    // Send email using EmailService
-    const emailResult = await this.emailService.sendEmail({
-      to: email,
-      subject: `Work Order Details - ${workOrderData.title}${categoryName ? ` [${categoryName}]` : ''}`,
-      html: `
+    const subject = `Work Order Details - ${workOrderData.title}${categoryName ? ` [${categoryName}]` : ''}`;
+    const html = `
         <!DOCTYPE html>
         <html>
         <head>
@@ -916,22 +902,23 @@ export class WorkOrdersService {
             <p style="color: #ffffff; margin: 10px 0 0 0; font-size: 16px;">Work Order Details</p>
           </div>
           <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+            <p style="color: #667eea; font-size: 14px; font-weight: bold; margin: 0 0 8px 0;">Work Order ID: ${workOrderData.workOrderNumber || workOrderData._id?.toString() || workOrderId}</p>
             <h2 style="color: #667eea; margin-top: 0; font-size: 24px; border-bottom: 2px solid #667eea; padding-bottom: 10px;">${workOrderData.title || 'N/A'}</h2>
             
             <div style="background-color: #f8f9fa; padding: 25px; border-radius: 8px; margin: 30px 0; border-left: 4px solid #667eea;">
               <h3 style="color: #667eea; margin-top: 0; font-size: 18px;">Work Order Information</h3>
               <table style="width: 100%; border-collapse: collapse;">
                 <tr>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333; width: 180px;">Work Order ID:</td>
+                  <td style="padding: 10px 0; color: #555;">${workOrderData.workOrderNumber || workOrderData._id?.toString() || workOrderId}</td>
+                </tr>
+                <tr>
                   <td style="padding: 10px 0; font-weight: bold; color: #333; width: 180px;">Title:</td>
                   <td style="padding: 10px 0; color: #555;">${workOrderData.title || 'N/A'}</td>
                 </tr>
                 <tr>
                   <td style="padding: 10px 0; font-weight: bold; color: #333;">Requester Name:</td>
-                  <td style="padding: 10px 0; color: #555;">${workOrderData.requesterName || 'N/A'}</td>
-                </tr>
-                <tr>
-                  <td style="padding: 10px 0; font-weight: bold; color: #333;">Requester Email:</td>
-                  <td style="padding: 10px 0; color: #555;">${workOrderData.email || 'N/A'}</td>
+                  <td style="padding: 10px 0; color: #555;">${[workOrderData.firstName, workOrderData.lastName].filter(Boolean).join(' ').trim() || 'N/A'}</td>
                 </tr>
                 <tr>
                   <td style="padding: 10px 0; font-weight: bold; color: #333;">Status:</td>
@@ -1046,14 +1033,14 @@ export class WorkOrdersService {
           </div>
         </body>
         </html>
-      `,
-      text: `
+      `;
+    const text = `
         Work Order Details - ${workOrderData.title || 'N/A'}
 
         Work Order Information:
+        Work Order ID: ${workOrderData.workOrderNumber || workOrderData._id?.toString() || workOrderId}
         Title: ${workOrderData.title || 'N/A'}
-        Requester Name: ${workOrderData.requesterName || 'N/A'}
-        Requester Email: ${workOrderData.email || 'N/A'}
+        Requester Name: ${[workOrderData.firstName, workOrderData.lastName].filter(Boolean).join(' ').trim() || 'N/A'}
         Status: ${statusDisplay}
         Priority Level: ${priorityDisplay}
         ${categoryName ? `Category: ${categoryName}\n` : ''}Request Date: ${formatDateTime(workOrderData.requestDate)}
@@ -1069,20 +1056,30 @@ export class WorkOrdersService {
         ` : ''}
         This is an automated message from Ezattain. Please do not reply to this email.
         For any questions or concerns, please contact your administrator.
-      `,
+      `;
+
+    // Queue emails in background - don't wait for send
+    emails.forEach((toEmail) => {
+      this.emailService
+        .sendEmail({ to: toEmail, subject, html, text })
+        .then((result) => {
+          if (result.success) {
+            this.logger.log(`Work order details email sent to ${toEmail} for work order ${workOrderId}`);
+          } else {
+            this.logger.error(`Failed to send work order email to ${toEmail}: ${result.error || 'Unknown error'}`);
+          }
+        })
+        .catch((err) => this.logger.error(`Failed to send work order email to ${toEmail}: ${err?.message || err}`));
     });
 
-    if (!emailResult.success) {
-      throw new BadRequestException(`Failed to send email: ${emailResult.error || 'Unknown error'}`);
-    }
-
-    this.logger.log(`Work order details email sent to ${email} for work order ${workOrderId}`);
+    this.logger.log(`Queued ${emails.length} work order detail email(s) for work order ${workOrderId}`);
 
     return {
       success: true,
-      message: 'Work order details sent successfully',
-      email: email,
-      workOrderId: workOrderId,
+      message: 'Emails queued for sending',
+      workOrderId,
+      count: emails.length,
+      emails,
     };
   }
 }

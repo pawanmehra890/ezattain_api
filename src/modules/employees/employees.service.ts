@@ -1,6 +1,6 @@
-import { Injectable, Logger, ConflictException, NotFoundException, BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, ConflictException, NotFoundException, BadRequestException, UnauthorizedException, InternalServerErrorException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import * as bcrypt from 'bcrypt';
 import * as XLSX from 'xlsx';
 import { Employee, EmployeeDocument } from './entities/employee.entity';
@@ -290,6 +290,51 @@ export class EmployeesService {
     return this.findAll(shelterId, departmentId, showDeleted, search);
   }
 
+  /**
+   * Get all active employee emails with name (admin only).
+   * Returns only employees that are not deleted and are active.
+   * Optional shelterId: when provided, returns only active employees of that shelter.
+   */
+  async getActiveEmployeeEmails(shelterId?: string): Promise<{ employees: Array<{ email: string; fullName: string; shelterId: string }>; count: number }> {
+    try {
+      const query: any = {
+        isDeleted: { $ne: true },
+        isActive: true,
+      };
+      if (shelterId) {
+        const trimmed = String(shelterId).trim();
+        if (!trimmed || !Types.ObjectId.isValid(trimmed)) {
+          throw new BadRequestException('Invalid shelter ID');
+        }
+        query.shelterId = trimmed;
+      }
+
+      const employees = await this.employeeModel
+        .find(query)
+        .select('email fullName shelterId')
+        .exec();
+
+      const list = employees
+        .filter((doc) => doc && doc.email)
+        .map((doc) => {
+          const sid = doc.shelterId;
+          const shelterIdStr = sid ? (typeof sid === 'string' ? sid : (sid as any).toString()) : '';
+          return {
+            email: doc.email,
+            fullName: doc.fullName || '',
+            shelterId: shelterIdStr,
+          };
+        });
+      return { employees: list, count: list.length };
+    } catch (error: any) {
+      this.logger.error(`getActiveEmployeeEmails error: ${error?.message}`, error?.stack);
+      if (error instanceof BadRequestException) {
+        throw error;
+      }
+      throw new InternalServerErrorException(error?.message || 'Failed to get active employee emails');
+    }
+  }
+
   async findByEmail(email: string, shelterId?: string, showDeleted: boolean = false) {
     const query: any = { email };
     // Only show deleted employees if showDeleted is true (admin)
@@ -363,10 +408,10 @@ export class EmployeesService {
     }
 
     const [enriched] = await this.enrichWithDepartmentName([employee]);
-    
+
     // Get shelter logo and profile logo (similar to login response)
     const shelter = employee.shelterId as any;
-    const logo = shelter?.organisationId?.isActive 
+    const logo = shelter?.organisationId?.isActive
       ? (shelter?.organisationId?.logo || shelter?.logo)
       : shelter?.logo;
     const profileLogo = shelter?.profileLogo;

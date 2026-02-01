@@ -2,8 +2,12 @@ import { IsString, IsNotEmpty, IsOptional, IsNumber, IsEmail, IsDateString, IsIn
 
 export class CreateWorkOrderDto {
   @IsString()
-  @IsNotEmpty()
-  requesterName: string;
+  @IsNotEmpty({ message: 'First name is required' })
+  firstName: string;
+
+  @IsString()
+  @IsNotEmpty({ message: 'Last name is required' })
+  lastName: string;
 
   @IsString()
   @IsNotEmpty()

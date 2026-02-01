@@ -7,7 +7,11 @@ export class UpdateWorkOrderDto {
 
   @IsString()
   @IsOptional()
-  requesterName?: string;
+  firstName?: string;
+
+  @IsString()
+  @IsOptional()
+  lastName?: string;
 
   @IsString()
   @IsOptional()

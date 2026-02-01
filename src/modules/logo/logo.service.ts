@@ -203,28 +203,32 @@ export class LogoService {
   async getShelterLogo(shelterId: string): Promise<{
     logo: string | null;
     organisationLogo: string | null;
+    organisationName: string | null;
   }> {
     const shelter = await this.shelterModel
       .findById(shelterId)
-      .populate('organisationId', 'logo isActive')
+      .populate('organisationId', 'logo isActive name')
       .exec();
 
     if (!shelter) {
       throw new BadRequestException(`Shelter with ID ${shelterId} not found`);
     }
 
-    // Get organization logo if shelter has an active organization
+    // Get organization logo and name if shelter has an active organization
     let organisationLogo: string | null = null;
+    let organisationName: string | null = null;
     if (shelter.organisationId) {
       const organisation = shelter.organisationId as any;
-      if (organisation?.isActive && organisation?.logo) {
-        organisationLogo = organisation.logo;
+      if (organisation?.isActive) {
+        organisationLogo = organisation?.logo || null;
+        organisationName = organisation?.name || null;
       }
     }
 
     return {
       logo: shelter.logo || null,
       organisationLogo,
+      organisationName,
     };
   }
 

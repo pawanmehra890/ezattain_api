@@ -8,6 +8,7 @@ import { Device, DeviceDocument } from '../devices/entities/device.entity';
 import { Room, RoomDocument } from '../rooms/entities/room.entity';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 import { Employee, EmployeeDocument } from '../employees/entities/employee.entity';
+import { ClientPass, ClientPassDocument } from '../passes/entities/client-pass.entity';
 
 @Injectable()
 export class AttendanceService {
@@ -19,6 +20,7 @@ export class AttendanceService {
     @InjectModel(Room.name) private roomModel: Model<RoomDocument>,
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     @InjectModel(Employee.name) private employeeModel: Model<EmployeeDocument>,
+    @InjectModel(ClientPass.name) private clientPassModel: Model<ClientPassDocument>,
   ) { }
 
   // Helper method to convert shelterId string to ObjectId for attendance queries
@@ -48,6 +50,57 @@ export class AttendanceService {
     return bedNumber;
   }
 
+
+  /**
+   * Get pass-based flag for an attendance record: if a pass exists for this date with time window (e.g. 9–10),
+   * compare attendance time to window → 'onTime' | 'early' | 'late' | null (no matching pass).
+   */
+  private getPassFlagForAttendance(
+    recordObj: any,
+    record: any,
+    passes: any[],
+    shelterIdStr: string,
+  ): 'onTime' | 'early' | 'late' | null {
+    let attDate: Date;
+    if (recordObj.arriveTime && typeof recordObj.arriveTime === 'number') {
+      attDate = new Date(recordObj.arriveTime);
+    } else if (recordObj.arriveTimeStr && typeof recordObj.arriveTimeStr === 'string') {
+      const m = recordObj.arriveTimeStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})/);
+      if (!m) return null;
+      attDate = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10), parseInt(m[4], 10), parseInt(m[5], 10), parseInt(m[6], 10));
+    } else {
+      return null;
+    }
+    const attDateStr = `${attDate.getFullYear()}-${String(attDate.getMonth() + 1).padStart(2, '0')}-${String(attDate.getDate()).padStart(2, '0')}`;
+    const attTimeMinutes = attDate.getHours() * 60 + attDate.getMinutes();
+
+    for (const pass of passes) {
+      const passShelterStr = pass.shelterId?.toString?.() || pass.shelterId;
+      if (passShelterStr !== shelterIdStr) continue;
+
+      const passStart = new Date(pass.startDate);
+      const passEnd = new Date(pass.endDate);
+      const passStartStr = `${passStart.getFullYear()}-${String(passStart.getMonth() + 1).padStart(2, '0')}-${String(passStart.getDate()).padStart(2, '0')}`;
+      const passEndStr = `${passEnd.getFullYear()}-${String(passEnd.getMonth() + 1).padStart(2, '0')}-${String(passEnd.getDate()).padStart(2, '0')}`;
+      if (attDateStr < passStartStr || attDateStr > passEndStr) continue;
+
+      const enrollMatch = pass.enrollId != null && record.enrollId != null && Number(pass.enrollId) === Number(record.enrollId);
+      const clientName = pass.clientId?.fullName?.trim?.()?.toLowerCase?.();
+      const staffName = record.staffName?.trim?.()?.toLowerCase?.();
+      const nameMatch = !!clientName && !!staffName && clientName === staffName;
+      if (!enrollMatch && !nameMatch) continue;
+
+      const [startH, startM] = (pass.startTime || '00:00').split(':').map(Number);
+      const [endH, endM] = (pass.endTime || '23:59').split(':').map(Number);
+      const startMinutes = startH * 60 + startM;
+      const endMinutes = endH * 60 + endM;
+
+      if (attTimeMinutes < startMinutes) return 'early';
+      if (attTimeMinutes > endMinutes) return 'late';
+      return 'onTime';
+    }
+    return null;
+  }
 
   // Helper function to normalize date to YYYY-MM-DD format
   // Accepts: MM/DD/YYYY, DD/MM/YYYY, or YYYY-MM-DD
@@ -828,6 +881,39 @@ export class AttendanceService {
       });
     }
 
+    // Fetch passes for pass-based flag (onTime/early/late): date range from rows
+    let passesForFlag: any[] = [];
+    if (shelterIds.length > 0 && rows.length > 0) {
+      const timestamps = rows
+        .map(r => {
+          if (r.arriveTime && typeof r.arriveTime === 'number') return r.arriveTime;
+          if (r.arriveTimeStr && typeof r.arriveTimeStr === 'string') {
+            const parts = r.arriveTimeStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+            if (parts) return new Date(parseInt(parts[1], 10), parseInt(parts[2], 10) - 1, parseInt(parts[3], 10)).getTime();
+          }
+          return null;
+        })
+        .filter((t): t is number => t != null);
+      if (timestamps.length > 0) {
+        const minTs = Math.min(...timestamps);
+        const maxTs = Math.max(...timestamps);
+        const minDate = new Date(minTs);
+        minDate.setHours(0, 0, 0, 0);
+        const maxDate = new Date(maxTs);
+        maxDate.setHours(23, 59, 59, 999);
+        const shelterIdObjs = shelterIds.map(id => (Types.ObjectId.isValid(id) ? new Types.ObjectId(id) : id));
+        passesForFlag = await this.clientPassModel
+          .find({
+            shelterId: { $in: shelterIdObjs },
+            endDate: { $gte: minDate },
+            startDate: { $lte: maxDate },
+          })
+          .populate('clientId', 'fullName')
+          .lean()
+          .exec();
+      }
+    }
+
     // Add machine information and bed assignment to each attendance record
     // Also filter by machineFor if provided (to ensure device's machineFor matches)
     const rowsWithMachineInfo = rows
@@ -980,6 +1066,10 @@ export class AttendanceService {
           recordObj.createdByName = null;
           recordObj.createdBy = null;
         }
+
+        // Pass-based flag: onTime (within pass window), early (before), late (after), or null (no pass)
+        const recShelterStr = record.shelterId?.toString?.() || '';
+        recordObj.passFlag = this.getPassFlagForAttendance(recordObj, record, passesForFlag, recShelterStr);
 
         return recordObj;
       })

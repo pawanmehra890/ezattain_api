@@ -12,11 +12,30 @@ import { Public } from '../../common/decorators/public.decorator';
 export class AuthController {
     constructor(private readonly authService: AuthService) { }
 
+    // Login: validate email+password, send OTP to email. Then call POST /auth/login/verify-otp to get access_token.
     @Post('login')
     @Public()
     @HttpCode(HttpStatus.OK)
     async login(@Body() loginDto: LoginDto) {
         return this.authService.login(loginDto);
+    }
+
+    // Verify OTP and return access_token + user. Logs to login_otp_logs.
+    @Post('login/verify-otp')
+    @Public()
+    @HttpCode(HttpStatus.OK)
+    async verifyLoginOtp(@Body() verifyOtpDto: VerifyOtpDto) {
+        return this.authService.verifyLoginOtp(verifyOtpDto);
+    }
+
+    // Get login OTP verification logs (same user/session info as at login). Admin only.
+    @Get('login-otp-logs')
+    @HttpCode(HttpStatus.OK)
+    async getLoginOtpLogs(@Request() req: any) {
+        if (req.user?.role !== 'admin') {
+            throw new BadRequestException('Only admin can view login OTP logs');
+        }
+        return this.authService.getLoginOtpLogs();
     }
 
     // Get admin data (admin only)

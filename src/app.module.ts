@@ -25,6 +25,7 @@ import { WorkOrdersModule } from './modules/work-orders/work-orders.module';
 import { AnnouncementsModule } from './modules/announcements/announcements.module';
 import { ApiSyncModule } from './modules/api-sync/api-sync.module';
 import { OrganisationsModule } from './modules/organisations/organisations.module';
+import { PassesModule } from './modules/passes/passes.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 
 @Module({
@@ -56,6 +57,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
     AnnouncementsModule,
     ApiSyncModule,
     OrganisationsModule,
+    PassesModule,
   ],
 
   controllers: [AppController],

@@ -13,6 +13,7 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 import { Employee, EmployeeDocument } from '../employees/entities/employee.entity';
 import { EmailService } from '../email/email.service';
+import { LoginOtpLog, LoginOtpLogDocument } from './entities/login-otp-log.entity';
 
 interface OtpData {
     otp: string;
@@ -22,17 +23,42 @@ interface OtpData {
     verified: boolean; // Track if OTP has been verified
 }
 
+/** User payload returned by validateUser - same shape as login response user */
+interface LoginUserPayload {
+    email: string;
+    role: string;
+    userId: string;
+    shelterId?: string;
+    employeeId?: string;
+    shelterCode?: string;
+    shelterName?: string;
+    logo?: string;
+    profileLogo?: string;
+    profilePicture?: string;
+}
+
+interface LoginOtpData {
+    otp: string;
+    email: string;
+    role: string;
+    expiresAt: number;
+    userPayload: LoginUserPayload;
+}
+
 @Injectable()
 export class AuthService {
     private readonly logger = new Logger(AuthService.name);
     // Store OTPs in memory: key = email_role, value = { otp, email, role, expiresAt }
     private otpStore: Map<string, OtpData> = new Map();
+    // Store login OTPs: key = login_email_role, value = { otp, email, role, expiresAt, userPayload }
+    private loginOtpStore: Map<string, LoginOtpData> = new Map();
     private readonly OTP_EXPIRY_TIME = 10 * 60 * 1000; // 10 minutes in milliseconds
 
     constructor(
         @InjectModel(AuthUser.name) private userModel: Model<AuthUserDocument>,
         @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
         @InjectModel(Employee.name) private employeeModel: Model<EmployeeDocument>,
+        @InjectModel(LoginOtpLog.name) private loginOtpLogModel: Model<LoginOtpLogDocument>,
         private jwtService: JwtService,
         private emailService: EmailService,
     ) {
@@ -40,6 +66,7 @@ export class AuthService {
         this.initializeAdmin();
         // Clean up expired OTPs every 5 minutes
         setInterval(() => this.cleanupExpiredOtps(), 5 * 60 * 1000);
+        setInterval(() => this.cleanupExpiredLoginOtps(), 5 * 60 * 1000);
     }
 
     async initializeAdmin() {
@@ -181,30 +208,172 @@ export class AuthService {
         };
     }
 
-    async login(loginDto: LoginDto) {
+    /**
+     * Login (step 1): validate email+password, send OTP to user's email.
+     * Use POST /auth/login/verify-otp with email, otp, role to complete login and get access_token.
+     */
+    async login(loginDto: LoginDto): Promise<{ message: string; email: string; role: string; expiresIn: string }> {
         const user = await this.validateUser(loginDto.email, loginDto.password);
 
-        const payload = {
+        const userPayload: LoginUserPayload = {
             email: user.email,
             role: user.role,
             userId: user.userId,
-            shelterId: user.shelterId, // Include shelterId in token
-            employeeId: user.employeeId, // Include employeeId for staff users
+            shelterId: user.shelterId,
+            employeeId: user.employeeId,
+            shelterCode: user.shelterCode,
+            shelterName: user.shelterName,
+            logo: user.logo,
+            profileLogo: user.profileLogo,
+            profilePicture: user.profilePicture,
+        };
+
+        const otp = this.generateOtp();
+        const expiresAt = Date.now() + this.OTP_EXPIRY_TIME;
+        const otpKey = `login_${user.email}_${user.role}`;
+
+        this.loginOtpStore.set(otpKey, {
+            otp,
+            email: user.email,
+            role: user.role,
+            expiresAt,
+            userPayload,
+        });
+
+        const userName = user.role === 'admin' ? 'Admin' : user.shelterName || user.email;
+        await this.emailService.sendEmail({
+            to: user.email,
+            subject: 'Login OTP - Shelterly',
+            html: `
+                <!DOCTYPE html>
+                <html>
+                <head>
+                    <meta charset="utf-8">
+                    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                    <title>Login OTP</title>
+                </head>
+                <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
+                    <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
+                        <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Shelterly</h1>
+                    </div>
+                    <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+                        <h2 style="color: #667eea; margin-top: 0;">Login OTP</h2>
+                        <p>Hello <strong>${userName}</strong>,</p>
+                        <p>Use the following OTP to complete your login:</p>
+                        <div style="background-color: #f8f9fa; padding: 25px; border-radius: 8px; margin: 20px 0; text-align: center;">
+                            <span style="font-size: 32px; font-weight: bold; color: #667eea; letter-spacing: 8px; font-family: monospace;">${otp}</span>
+                        </div>
+                        <p style="color: #856404; font-size: 14px;">This OTP expires in 10 minutes. Do not share it with anyone.</p>
+                    </div>
+                </body>
+                </html>
+            `,
+            text: `Login OTP - Shelterly\n\nHello ${userName},\n\nYour login OTP is: ${otp}\n\nThis OTP expires in 10 minutes. Do not share it with anyone.`,
+        });
+
+        this.logger.log(`Login OTP sent to ${user.email} (${user.role})`);
+        this.logger.log(`🔐 Login OTP for ${user.email}: ${otp} (expires in 10 minutes)`);
+
+        return {
+            message: 'OTP has been sent to your email. Use it to complete login.',
+            email: user.email,
+            role: user.role,
+            expiresIn: '10 minutes',
+        };
+    }
+
+    /**
+     * Step 2 of login with OTP: verify OTP and return same login response (access_token + user).
+     * Logs the verified login with same user/session info to login_otp_logs.
+     */
+    async verifyLoginOtp(verifyOtpDto: VerifyOtpDto): Promise<{ access_token: string; user: any }> {
+        let { email, otp, role } = verifyOtpDto;
+
+        // Map DTO role 'employee' to auth role 'staff'
+        const authRole = role === 'employee' ? 'staff' : role;
+
+        let otpKey: string | undefined = authRole ? `login_${email}_${authRole}` : undefined;
+        let stored = otpKey ? this.loginOtpStore.get(otpKey) : undefined;
+
+        if (!stored) {
+            for (const r of ['admin', 'shelter', 'staff']) {
+                const k = `login_${email}_${r}`;
+                const data = this.loginOtpStore.get(k);
+                if (data && data.otp === otp) {
+                    stored = data;
+                    otpKey = k;
+                    break;
+                }
+            }
+        }
+
+        if (!stored) {
+            throw new BadRequestException('OTP not found or has expired. Please login again and request a new OTP.');
+        }
+
+        if (Date.now() > stored.expiresAt) {
+            this.loginOtpStore.delete(otpKey!);
+            throw new BadRequestException('OTP has expired. Please login again and request a new OTP.');
+        }
+
+        if (stored.otp !== otp) {
+            throw new BadRequestException('Invalid OTP. Please check and try again.');
+        }
+
+        const userPayload = stored.userPayload;
+
+        // Log OTP-verified login with same info as login response user
+        await this.loginOtpLogModel.create({
+            email: userPayload.email,
+            role: userPayload.role,
+            userId: userPayload.userId,
+            shelterId: userPayload.shelterId,
+            employeeId: userPayload.employeeId,
+            shelterCode: userPayload.shelterCode,
+            shelterName: userPayload.shelterName,
+            logo: userPayload.logo,
+            profileLogo: userPayload.profileLogo,
+            profilePicture: userPayload.profilePicture,
+            verifiedAt: new Date(),
+        });
+
+        this.loginOtpStore.delete(otpKey!);
+        this.logger.log(`Login OTP verified for ${email} (${userPayload.role})`);
+
+        const payload = {
+            email: userPayload.email,
+            role: userPayload.role,
+            userId: userPayload.userId,
+            shelterId: userPayload.shelterId,
+            employeeId: userPayload.employeeId,
         };
 
         return {
             access_token: this.jwtService.sign(payload),
             user: {
-                email: user.email,
-                role: user.role,
-                shelterId: user.shelterId,
-                shelterCode: user.shelterCode, // Include shelterCode for shelter and staff users
-                shelterName: user.shelterName, // Include shelter name for shelter and staff users
-                logo: user.logo,
-                profileLogo: user.profileLogo, // Include profileLogo for shelter users
-                profilePicture: user.profilePicture, // Include profilePicture for employee users
+                email: userPayload.email,
+                role: userPayload.role,
+                shelterId: userPayload.shelterId,
+                shelterCode: userPayload.shelterCode,
+                shelterName: userPayload.shelterName,
+                logo: userPayload.logo,
+                profileLogo: userPayload.profileLogo,
+                profilePicture: userPayload.profilePicture,
             },
         };
+    }
+
+    /**
+     * Get login OTP verification logs (same info as at login). Admin only.
+     */
+    async getLoginOtpLogs(limit: number = 50): Promise<any[]> {
+        const logs = await this.loginOtpLogModel
+            .find()
+            .sort({ verifiedAt: -1 })
+            .limit(limit)
+            .lean()
+            .exec();
+        return logs;
     }
 
     // Get admin data (admin only)
@@ -273,6 +442,18 @@ export class AuthService {
         for (const [key, data] of this.otpStore.entries()) {
             if (data.expiresAt < now) {
                 this.otpStore.delete(key);
+            }
+        }
+    }
+
+    /**
+     * Clean up expired login OTPs from memory
+     */
+    private cleanupExpiredLoginOtps() {
+        const now = Date.now();
+        for (const [key, data] of this.loginOtpStore.entries()) {
+            if (data.expiresAt < now) {
+                this.loginOtpStore.delete(key);
             }
         }
     }

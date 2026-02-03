@@ -450,14 +450,23 @@ export class SheltersService {
 
   // Get shelter data by email (for "me" endpoint)
   async getShelterData(email: string) {
-    const shelter = await this.shelterModel.findOne({ email, role: 'shelter' }).select('-password').exec();
+    const shelter = await this.shelterModel
+      .findOne({ email, role: 'shelter' })
+      .select('-password')
+      .populate('organisationId', 'name isActive')
+      .lean()
+      .exec();
     if (!shelter) {
       throw new NotFoundException('Shelter not found');
     }
-    if (!shelter.isActive || shelter.isDeleted) {
+    if (!shelter.isActive || (shelter as any).isDeleted) {
       throw new BadRequestException('Shelter account is inactive or deleted');
     }
-    return shelter;
+    const organisation = shelter.organisationId as any;
+    return {
+      ...shelter,
+      organisationName: organisation?.name ?? null,
+    };
   }
 
   // Update shelter profile (including password)

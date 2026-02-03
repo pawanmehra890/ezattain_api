@@ -393,7 +393,7 @@ export class EmployeesService {
         select: 'name code logo profileLogo',
         populate: {
           path: 'organisationId',
-          select: 'logo isActive',
+          select: 'name logo isActive',
         },
       })
       .lean()
@@ -421,6 +421,7 @@ export class EmployeesService {
       status: enriched.isDeleted ? 'deleted' : enriched.status,
       logo, // Shelter logo (organization logo if active, otherwise shelter logo)
       profileLogo, // Shelter profile logo
+      organisationName: shelter?.organisationId?.name ?? null, // Organisation the shelter is connected to
     };
   }
 

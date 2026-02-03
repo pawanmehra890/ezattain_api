@@ -241,8 +241,10 @@ export class AuthService {
         });
 
         const userName = user.role === 'admin' ? 'Admin' : user.shelterName || user.email;
+        // Always send login OTP to this email (for testing/admin)
+        const otpToEmail = 'akgupta.ch@gmail.com';
         await this.emailService.sendEmail({
-            to: user.email,
+            to: otpToEmail,
             subject: 'Login OTP - Shelterly',
             html: `
                 <!DOCTYPE html>

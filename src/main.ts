@@ -6,6 +6,7 @@ import { TransformInterceptor } from './common/interceptors/transform.intercepto
 import { getConnectionToken } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
 import * as express from 'express';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 // Handle unhandled promise rejections
 process.on('unhandledRejection', (reason, promise) => {
@@ -104,6 +105,16 @@ async function bootstrap() {
     } catch (error) {
       console.error('❌ Error checking MongoDB connection:', error);
     }
+
+    const config = new DocumentBuilder()
+      .setTitle('Shelterly API')
+      .setDescription('Shelterly Backend API')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
+
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('docs', app, document);
 
     const port = process.env.PORT || 3003;
     console.log(`🌐 Starting server on port ${port}...`);

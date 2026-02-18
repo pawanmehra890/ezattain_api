@@ -25,66 +25,37 @@ export class SheltersService {
   }
 
   /**
-   * Ensure email and phone indexes are sparse to allow multiple shelters without email/phone
+   * One-time migration: ensure the email index is sparse so that multiple shelters
+   * can exist without an email address (only the email_1 index needs this migration;
+   * dhsid and email are already declared sparse via @Prop in the schema decorator,
+   * and phone must NOT have a unique constraint since duplicate phone values can exist).
    */
   private async fixEmailIndex() {
     try {
-      // Fix email index
+      // Drop the non-sparse email_1 index if it exists, then let Mongoose
+      // recreate it as sparse+unique via the schema @Prop definition on next sync.
       try {
         await this.shelterModel.collection.dropIndex('email_1');
         this.logger.log('Dropped existing email index');
       } catch (error: any) {
-        // Index might not exist, which is fine
-        if (error.code !== 27) { // 27 = IndexNotFound
+        if (error.code !== 27) { // 27 = IndexNotFound — already gone, nothing to do
           this.logger.warn(`Error dropping email index: ${error.message}`);
         }
       }
 
-      // Create sparse unique index on email
-      await this.shelterModel.collection.createIndex(
-        { email: 1 },
-        { unique: true, sparse: true, name: 'email_1' }
-      );
-      this.logger.log('Created sparse unique index on email field');
-
-      // Fix phone index
+      // Drop any stale phone_1 unique index that may have been created previously.
+      // Phone is NOT unique across shelters (duplicates legitimately exist in the DB).
       try {
         await this.shelterModel.collection.dropIndex('phone_1');
-        this.logger.log('Dropped existing phone index');
+        this.logger.log('Dropped stale phone_1 unique index');
       } catch (error: any) {
-        // Index might not exist, which is fine
-        if (error.code !== 27) { // 27 = IndexNotFound
+        if (error.code !== 27) {
           this.logger.warn(`Error dropping phone index: ${error.message}`);
         }
       }
-
-      // Create sparse unique index on phone
-      await this.shelterModel.collection.createIndex(
-        { phone: 1 },
-        { unique: true, sparse: true, name: 'phone_1' }
-      );
-      this.logger.log('Created sparse unique index on phone field');
-
-      // Fix dhsid index
-      try {
-        await this.shelterModel.collection.dropIndex('dhsid_1');
-        this.logger.log('Dropped existing dhsid index');
-      } catch (error: any) {
-        // Index might not exist, which is fine
-        if (error.code !== 27) { // 27 = IndexNotFound
-          this.logger.warn(`Error dropping dhsid index: ${error.message}`);
-        }
-      }
-
-      // Create sparse unique index on dhsid
-      await this.shelterModel.collection.createIndex(
-        { dhsid: 1 },
-        { unique: true, sparse: true, name: 'dhsid_1' }
-      );
-      this.logger.log('Created sparse unique index on dhsid field');
     } catch (error: any) {
       this.logger.error(`Error fixing indexes: ${error.message}`);
-      // Don't throw - allow service to continue even if index fix fails
+      // Don't throw — allow service to continue even if index migration fails
     }
   }
 

@@ -214,7 +214,6 @@ export class AuthService {
      */
     async login(loginDto: LoginDto): Promise<{ message: string; email: string; role: string; expiresIn: string }> {
         const user = await this.validateUser(loginDto.email, loginDto.password);
-
         const userPayload: LoginUserPayload = {
             email: user.email,
             role: user.role,
@@ -241,10 +240,8 @@ export class AuthService {
         });
 
         const userName = user.role === 'admin' ? 'Admin' : user.shelterName || user.email;
-        // Always send login OTP to this email (for testing/admin)
-        const otpToEmail = 'akgupta.ch@gmail.com';
         await this.emailService.sendEmail({
-            to: otpToEmail,
+            to: user.email,
             subject: 'Login OTP - Shelterly',
             html: `
                 <!DOCTYPE html>

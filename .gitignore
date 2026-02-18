@@ -11,3 +11,6 @@
 /uploads
 /public
 /.idea
+.exenv
+.DS_Store
+.env.local

@@ -15,18 +15,18 @@ export class WorkOrderEmailService {
     ) { }
 
     /**
-     * Create a new email address (shelter-specific)
+     * Create a new email address (facility-specific)
      */
-    async create(createEmailDto: CreateWorkOrderEmailDto, shelterId: string) {
-        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
-            throw new BadRequestException('Valid shelter ID is required');
+    async create(createEmailDto: CreateWorkOrderEmailDto, facilityId: string) {
+        if (!facilityId || !Types.ObjectId.isValid(facilityId)) {
+            throw new BadRequestException('Valid facility ID is required');
         }
 
         const emailData: any = {
             email: createEmailDto.email,
             isActive: createEmailDto.isActive ?? false,
             name: createEmailDto.name,
-            shelterId: new Types.ObjectId(shelterId),
+            facilityId: new Types.ObjectId(facilityId),
         };
 
         // Convert categoryId string to ObjectId if provided
@@ -40,28 +40,28 @@ export class WorkOrderEmailService {
         const emailRecord = new this.workOrderEmailModel(emailData);
         const savedEmail = await emailRecord.save();
 
-        this.logger.log(`Work order email created: ${savedEmail._id} for shelter ${shelterId}`);
+        this.logger.log(`Work order email created: ${savedEmail._id} for facility ${facilityId}`);
         return savedEmail;
     }
 
     /**
-     * Get all email addresses for a shelter
+     * Get all email addresses for a facility
      */
-    async findAll(shelterId: string) {
-        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
-            throw new BadRequestException('Valid shelter ID is required');
+    async findAll(facilityId: string) {
+        if (!facilityId || !Types.ObjectId.isValid(facilityId)) {
+            throw new BadRequestException('Valid facility ID is required');
         }
 
         const [emails, totalCount, activeCount] = await Promise.all([
             this.workOrderEmailModel
-                .find({ shelterId: new Types.ObjectId(shelterId) })
-                .populate('shelterId', 'name code')
+                .find({ facilityId: new Types.ObjectId(facilityId) })
+                .populate('facilityId', 'name code')
                 .populate('categoryId', 'name')
                 .sort({ createdAt: -1 })
                 .exec(),
-            this.workOrderEmailModel.countDocuments({ shelterId: new Types.ObjectId(shelterId) }).exec(),
+            this.workOrderEmailModel.countDocuments({ facilityId: new Types.ObjectId(facilityId) }).exec(),
             this.workOrderEmailModel.countDocuments({
-                shelterId: new Types.ObjectId(shelterId),
+                facilityId: new Types.ObjectId(facilityId),
                 isActive: true
             }).exec(),
         ]);
@@ -75,11 +75,11 @@ export class WorkOrderEmailService {
     }
 
     /**
-     * Get all email addresses for a shelter filtered by categoryId
+     * Get all email addresses for a facility filtered by categoryId
      */
-    async findByCategoryId(shelterId: string, categoryId: string) {
-        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
-            throw new BadRequestException('Valid shelter ID is required');
+    async findByCategoryId(facilityId: string, categoryId: string) {
+        if (!facilityId || !Types.ObjectId.isValid(facilityId)) {
+            throw new BadRequestException('Valid facility ID is required');
         }
 
         if (!categoryId || !Types.ObjectId.isValid(categoryId)) {
@@ -89,19 +89,19 @@ export class WorkOrderEmailService {
         const [emails, totalCount, activeCount] = await Promise.all([
             this.workOrderEmailModel
                 .find({
-                    shelterId: new Types.ObjectId(shelterId),
+                    facilityId: new Types.ObjectId(facilityId),
                     categoryId: new Types.ObjectId(categoryId),
                 })
-                .populate('shelterId', 'name code')
+                .populate('facilityId', 'name code')
                 .populate('categoryId', 'name')
                 .sort({ createdAt: -1 })
                 .exec(),
             this.workOrderEmailModel.countDocuments({
-                shelterId: new Types.ObjectId(shelterId),
+                facilityId: new Types.ObjectId(facilityId),
                 categoryId: new Types.ObjectId(categoryId),
             }).exec(),
             this.workOrderEmailModel.countDocuments({
-                shelterId: new Types.ObjectId(shelterId),
+                facilityId: new Types.ObjectId(facilityId),
                 categoryId: new Types.ObjectId(categoryId),
                 isActive: true,
             }).exec(),
@@ -116,16 +116,16 @@ export class WorkOrderEmailService {
     }
 
     /**
-     * Get all active email addresses for a shelter
+     * Get all active email addresses for a facility
      */
-    async findActiveEmails(shelterId: string): Promise<string[]> {
-        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
-            throw new BadRequestException('Valid shelter ID is required');
+    async findActiveEmails(facilityId: string): Promise<string[]> {
+        if (!facilityId || !Types.ObjectId.isValid(facilityId)) {
+            throw new BadRequestException('Valid facility ID is required');
         }
 
         const activeEmails = await this.workOrderEmailModel
             .find({
-                shelterId: new Types.ObjectId(shelterId),
+                facilityId: new Types.ObjectId(facilityId),
                 isActive: true,
             })
             .select('email')
@@ -135,16 +135,16 @@ export class WorkOrderEmailService {
     }
 
     /**
-     * Get active email addresses for a shelter filtered by categoryId
+     * Get active email addresses for a facility filtered by categoryId
      * Returns emails that match the categoryId OR have no categoryId (null)
      */
-    async findActiveEmailsByCategory(shelterId: string, categoryId?: string | Types.ObjectId): Promise<string[]> {
-        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
-            throw new BadRequestException('Valid shelter ID is required');
+    async findActiveEmailsByCategory(facilityId: string, categoryId?: string | Types.ObjectId): Promise<string[]> {
+        if (!facilityId || !Types.ObjectId.isValid(facilityId)) {
+            throw new BadRequestException('Valid facility ID is required');
         }
 
         const query: any = {
-            shelterId: new Types.ObjectId(shelterId),
+            facilityId: new Types.ObjectId(facilityId),
             isActive: true,
         };
 
@@ -175,23 +175,23 @@ export class WorkOrderEmailService {
     }
 
     /**
-     * Get a single email address by ID (must belong to the shelter)
+     * Get a single email address by ID (must belong to the facility)
      */
-    async findOne(id: string, shelterId: string) {
+    async findOne(id: string, facilityId: string) {
         if (!Types.ObjectId.isValid(id)) {
             throw new BadRequestException('Invalid email ID');
         }
 
-        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
-            throw new BadRequestException('Valid shelter ID is required');
+        if (!facilityId || !Types.ObjectId.isValid(facilityId)) {
+            throw new BadRequestException('Valid facility ID is required');
         }
 
         const emailRecord = await this.workOrderEmailModel
             .findOne({
                 _id: new Types.ObjectId(id),
-                shelterId: new Types.ObjectId(shelterId),
+                facilityId: new Types.ObjectId(facilityId),
             })
-            .populate('shelterId', 'name code')
+            .populate('facilityId', 'name code')
             .populate('categoryId', 'name')
             .exec();
 
@@ -203,21 +203,21 @@ export class WorkOrderEmailService {
     }
 
     /**
-     * Update an email address (must belong to the shelter)
+     * Update an email address (must belong to the facility)
      */
-    async update(id: string, updateEmailDto: UpdateWorkOrderEmailDto, shelterId: string) {
+    async update(id: string, updateEmailDto: UpdateWorkOrderEmailDto, facilityId: string) {
         if (!Types.ObjectId.isValid(id)) {
             throw new BadRequestException('Invalid email ID');
         }
 
-        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
-            throw new BadRequestException('Valid shelter ID is required');
+        if (!facilityId || !Types.ObjectId.isValid(facilityId)) {
+            throw new BadRequestException('Valid facility ID is required');
         }
 
         const emailRecord = await this.workOrderEmailModel
             .findOne({
                 _id: new Types.ObjectId(id),
-                shelterId: new Types.ObjectId(shelterId),
+                facilityId: new Types.ObjectId(facilityId),
             })
             .exec();
 
@@ -253,21 +253,21 @@ export class WorkOrderEmailService {
     }
 
     /**
-     * Delete an email address (must belong to the shelter)
+     * Delete an email address (must belong to the facility)
      */
-    async remove(id: string, shelterId: string) {
+    async remove(id: string, facilityId: string) {
         if (!Types.ObjectId.isValid(id)) {
             throw new BadRequestException('Invalid email ID');
         }
 
-        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
-            throw new BadRequestException('Valid shelter ID is required');
+        if (!facilityId || !Types.ObjectId.isValid(facilityId)) {
+            throw new BadRequestException('Valid facility ID is required');
         }
 
         const emailRecord = await this.workOrderEmailModel
             .findOneAndDelete({
                 _id: new Types.ObjectId(id),
-                shelterId: new Types.ObjectId(shelterId),
+                facilityId: new Types.ObjectId(facilityId),
             })
             .exec();
 

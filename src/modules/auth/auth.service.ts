@@ -10,7 +10,7 @@ import { RequestOtpDto } from './dto/request-otp.dto';
 import { VerifyOtpResetPasswordDto } from './dto/verify-otp-reset-password.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
-import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
+import { Facility, FacilityDocument } from '../facilities/entities/facility.entity';
 import { Employee, EmployeeDocument } from '../employees/entities/employee.entity';
 import { EmailService } from '../email/email.service';
 import { LoginOtpLog, LoginOtpLogDocument } from './entities/login-otp-log.entity';
@@ -28,10 +28,10 @@ interface LoginUserPayload {
     email: string;
     role: string;
     userId: string;
-    shelterId?: string;
+    facilityId?: string;
     employeeId?: string;
-    shelterCode?: string;
-    shelterName?: string;
+    facilityCode?: string;
+    facilityName?: string;
     logo?: string;
     profileLogo?: string;
     profilePicture?: string;
@@ -56,7 +56,7 @@ export class AuthService {
 
     constructor(
         @InjectModel(AuthUser.name) private userModel: Model<AuthUserDocument>,
-        @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
+        @InjectModel(Facility.name) private facilityModel: Model<FacilityDocument>,
         @InjectModel(Employee.name) private employeeModel: Model<EmployeeDocument>,
         @InjectModel(LoginOtpLog.name) private loginOtpLogModel: Model<LoginOtpLogDocument>,
         private jwtService: JwtService,
@@ -102,42 +102,42 @@ export class AuthService {
             throw new UnauthorizedException('Your account is deleted or inactive');
         }
 
-        let shelterId: string | undefined = user.shelterId;
+        let facilityId: string | undefined = user.facilityId;
         let employeeId: string | undefined = undefined;
-        let shelterCode: string | undefined = undefined;
-        let shelter: ShelterDocument | null = null;
+        let facilityCode: string | undefined = undefined;
+        let facility: FacilityDocument | null = null;
 
-        // If shelterId is not in auth user, try to find it from shelter or employee
-        if (!shelterId) {
-            if (user.role === 'shelter') {
-                // Find shelter by email
-                shelter = await this.shelterModel.findOne({ email: user.email }).populate('organisationId').exec();
-                if (shelter) {
-                    shelterId = shelter._id.toString();
-                    shelterCode = shelter.code; // Get shelter code
-                    // Update auth user with shelterId
-                    await this.userModel.findByIdAndUpdate(user._id, { shelterId }).exec();
+        // If facilityId is not in auth user, try to find it from facility or employee
+        if (!facilityId) {
+            if (user.role === 'facility') {
+                // Find facility by email
+                facility = await this.facilityModel.findOne({ email: user.email }).populate('organisationId').exec();
+                if (facility) {
+                    facilityId = facility._id.toString();
+                    facilityCode = facility.code; // Get facility code
+                    // Update auth user with facilityId
+                    await this.userModel.findByIdAndUpdate(user._id, { facilityId }).exec();
                 }
             } else if (user.role === 'staff') {
                 // Find employee by email (exclude soft-deleted)
                 const employee = await this.employeeModel.findOne({
                     email: user.email,
                     isDeleted: { $ne: true }
-                }).select('shelterId isActive profilePicture').exec();
+                }).select('facilityId isActive profilePicture').exec();
                 if (employee) {
                     // Check if employee is active
                     if (!employee.isActive) {
                         throw new UnauthorizedException('Your account is deleted or inactive');
                     }
-                    shelterId = employee.shelterId.toString();
+                    facilityId = employee.facilityId.toString();
                     employeeId = employee._id.toString(); // Get employee ID
-                    // Update auth user with shelterId
-                    await this.userModel.findByIdAndUpdate(user._id, { shelterId }).exec();
-                    // Get shelter to check if it's active and get shelter code
-                    if (shelterId) {
-                        shelter = await this.shelterModel.findById(shelterId).populate('organisationId').exec();
-                        if (shelter) {
-                            shelterCode = shelter.code; // Get shelter code for staff user
+                    // Update auth user with facilityId
+                    await this.userModel.findByIdAndUpdate(user._id, { facilityId }).exec();
+                    // Get facility to check if it's active and get facility code
+                    if (facilityId) {
+                        facility = await this.facilityModel.findById(facilityId).populate('organisationId').exec();
+                        if (facility) {
+                            facilityCode = facility.code; // Get facility code for staff user
                         }
                     }
                 } else {
@@ -145,16 +145,16 @@ export class AuthService {
                 }
             }
         } else {
-            // Get shelter to check if it's active
-            shelter = await this.shelterModel.findById(shelterId).populate('organisationId').exec();
+            // Get facility to check if it's active
+            facility = await this.facilityModel.findById(facilityId).populate('organisationId').exec();
 
-            // Get shelter code for both shelter and staff users
-            if (shelter) {
-                shelterCode = shelter.code;
+            // Get facility code for both facility and staff users
+            if (facility) {
+                facilityCode = facility.code;
             }
 
             if (user.role === 'staff') {
-                // If shelterId exists, still get employeeId (exclude soft-deleted)
+                // If facilityId exists, still get employeeId (exclude soft-deleted)
                 const employee = await this.employeeModel.findOne({
                     email: user.email,
                     isDeleted: { $ne: true }
@@ -171,13 +171,13 @@ export class AuthService {
             }
         }
 
-        // Check if shelter exists and is active / not deleted (for both shelter and staff users)
-        if (shelterId && shelter) {
-            if (!shelter.isActive || (shelter as any).isDeleted) {
+        // Check if facility exists and is active / not deleted (for both facility and staff users)
+        if (facilityId && facility) {
+            if (!facility.isActive || (facility as any).isDeleted) {
                 throw new UnauthorizedException('Your account is deleted or inactive');
             }
-        } else if (user.role === 'shelter' || user.role === 'staff') {
-            // If shelter user or staff but no shelter found, deny access
+        } else if (user.role === 'facility' || user.role === 'staff') {
+            // If facility user or staff but no facility found, deny access
             throw new UnauthorizedException('Your account is deleted or inactive');
         }
 
@@ -198,12 +198,12 @@ export class AuthService {
             email: user.email,
             role: user.role,
             userId: user._id.toString(),
-            shelterId: shelterId,
+            facilityId: facilityId,
             employeeId: employeeId, // Include employeeId for staff users
-            shelterCode: shelterCode, // Include shelterCode for shelter and staff users
-            shelterName: shelter?.name, // Include shelter name for shelter and staff users
-            logo: (shelter?.organisationId as any)?.isActive ? (shelter?.organisationId as any)?.logo : shelter?.logo,
-            profileLogo: shelter?.profileLogo, // Include profileLogo for shelter users
+            facilityCode: facilityCode, // Include facilityCode for facility and staff users
+            facilityName: facility?.name, // Include facility name for facility and staff users
+            logo: (facility?.organisationId as any)?.isActive ? (facility?.organisationId as any)?.logo : facility?.logo,
+            profileLogo: facility?.profileLogo, // Include profileLogo for facility users
             profilePicture: employeeProfilePicture, // Include profilePicture for employee users
         };
     }
@@ -218,10 +218,10 @@ export class AuthService {
             email: user.email,
             role: user.role,
             userId: user.userId,
-            shelterId: user.shelterId,
+            facilityId: user.facilityId,
             employeeId: user.employeeId,
-            shelterCode: user.shelterCode,
-            shelterName: user.shelterName,
+            facilityCode: user.facilityCode,
+            facilityName: user.facilityName,
             logo: user.logo,
             profileLogo: user.profileLogo,
             profilePicture: user.profilePicture,
@@ -239,10 +239,10 @@ export class AuthService {
             userPayload,
         });
 
-        const userName = user.role === 'admin' ? 'Admin' : user.shelterName || user.email;
+        const userName = user.role === 'admin' ? 'Admin' : user.facilityName || user.email;
         await this.emailService.sendEmail({
             to: user.email,
-            subject: 'Login OTP - Shelterly',
+            subject: 'Login OTP - Facilityly',
             html: `
                 <!DOCTYPE html>
                 <html>
@@ -253,7 +253,7 @@ export class AuthService {
                 </head>
                 <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
                     <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
-                        <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Shelterly</h1>
+                        <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Facilityly</h1>
                     </div>
                     <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
                         <h2 style="color: #667eea; margin-top: 0;">Login OTP</h2>
@@ -267,7 +267,7 @@ export class AuthService {
                 </body>
                 </html>
             `,
-            text: `Login OTP - Shelterly\n\nHello ${userName},\n\nYour login OTP is: ${otp}\n\nThis OTP expires in 10 minutes. Do not share it with anyone.`,
+            text: `Login OTP - Facilityly\n\nHello ${userName},\n\nYour login OTP is: ${otp}\n\nThis OTP expires in 10 minutes. Do not share it with anyone.`,
         });
 
         this.logger.log(`Login OTP sent to ${user.email} (${user.role})`);
@@ -295,7 +295,7 @@ export class AuthService {
         let stored = otpKey ? this.loginOtpStore.get(otpKey) : undefined;
 
         if (!stored) {
-            for (const r of ['admin', 'shelter', 'staff']) {
+            for (const r of ['admin', 'facility', 'staff']) {
                 const k = `login_${email}_${r}`;
                 const data = this.loginOtpStore.get(k);
                 if (data && data.otp === otp) {
@@ -326,10 +326,10 @@ export class AuthService {
             email: userPayload.email,
             role: userPayload.role,
             userId: userPayload.userId,
-            shelterId: userPayload.shelterId,
+            facilityId: userPayload.facilityId,
             employeeId: userPayload.employeeId,
-            shelterCode: userPayload.shelterCode,
-            shelterName: userPayload.shelterName,
+            facilityCode: userPayload.facilityCode,
+            facilityName: userPayload.facilityName,
             logo: userPayload.logo,
             profileLogo: userPayload.profileLogo,
             profilePicture: userPayload.profilePicture,
@@ -343,7 +343,7 @@ export class AuthService {
             email: userPayload.email,
             role: userPayload.role,
             userId: userPayload.userId,
-            shelterId: userPayload.shelterId,
+            facilityId: userPayload.facilityId,
             employeeId: userPayload.employeeId,
         };
 
@@ -352,9 +352,9 @@ export class AuthService {
             user: {
                 email: userPayload.email,
                 role: userPayload.role,
-                shelterId: userPayload.shelterId,
-                shelterCode: userPayload.shelterCode,
-                shelterName: userPayload.shelterName,
+                facilityId: userPayload.facilityId,
+                facilityCode: userPayload.facilityCode,
+                facilityName: userPayload.facilityName,
                 logo: userPayload.logo,
                 profileLogo: userPayload.profileLogo,
                 profilePicture: userPayload.profilePicture,
@@ -461,7 +461,7 @@ export class AuthService {
      * Detect role from auth table by email
      * Maps 'staff' from auth table to 'employee' for DTO
      */
-    private async detectRoleFromAuth(email: string): Promise<'admin' | 'shelter' | 'employee'> {
+    private async detectRoleFromAuth(email: string): Promise<'admin' | 'facility' | 'employee'> {
         const authUser = await this.userModel.findOne({ email, isActive: true }).exec();
 
         if (!authUser) {
@@ -473,9 +473,9 @@ export class AuthService {
             return 'employee';
         }
 
-        // For 'admin' and 'shelter', return as is
-        if (authUser.role === 'admin' || authUser.role === 'shelter') {
-            return authUser.role as 'admin' | 'shelter';
+        // For 'admin' and 'facility', return as is
+        if (authUser.role === 'admin' || authUser.role === 'facility') {
+            return authUser.role as 'admin' | 'facility';
         }
 
         throw new BadRequestException(`Unsupported role: ${authUser.role}`);
@@ -501,14 +501,14 @@ export class AuthService {
             if (user) {
                 userName = 'Admin';
             }
-        } else if (role === 'shelter') {
-            user = await this.shelterModel.findOne({ email, isDeleted: { $ne: true } }).exec();
+        } else if (role === 'facility') {
+            user = await this.facilityModel.findOne({ email, isDeleted: { $ne: true } }).exec();
             if (user) {
-                userName = user.name || 'Shelter';
+                userName = user.name || 'Facility';
                 // Also check auth user
-                const authUser = await this.userModel.findOne({ email, role: 'shelter' }).exec();
+                const authUser = await this.userModel.findOne({ email, role: 'facility' }).exec();
                 if (!authUser || !authUser.isActive) {
-                    throw new BadRequestException('Shelter account is inactive or not found');
+                    throw new BadRequestException('Facility account is inactive or not found');
                 }
             }
         } else if (role === 'employee') {
@@ -642,7 +642,7 @@ export class AuthService {
 
             // If not found with detected role, try all possible roles
             if (!storedOtpData) {
-                const possibleRoles: ('admin' | 'shelter' | 'employee')[] = ['admin', 'shelter', 'employee'];
+                const possibleRoles: ('admin' | 'facility' | 'employee')[] = ['admin', 'facility', 'employee'];
                 for (const possibleRole of possibleRoles) {
                     const possibleKey = `${email}_${possibleRole}`;
                     const possibleOtpData = this.otpStore.get(possibleKey);
@@ -711,7 +711,7 @@ export class AuthService {
 
             // If not found with detected role, try all possible roles to find verified OTP
             if (!storedOtpData || !storedOtpData.verified) {
-                const possibleRoles: ('admin' | 'shelter' | 'employee')[] = ['admin', 'shelter', 'employee'];
+                const possibleRoles: ('admin' | 'facility' | 'employee')[] = ['admin', 'facility', 'employee'];
                 for (const possibleRole of possibleRoles) {
                     const possibleKey = `${email}_${possibleRole}`;
                     const possibleOtpData = this.otpStore.get(possibleKey);
@@ -763,19 +763,19 @@ export class AuthService {
             }
             user.password = hashedPassword;
             await user.save();
-        } else if (role === 'shelter') {
-            const shelter = await this.shelterModel.findOne({ email, isDeleted: { $ne: true } }).exec();
-            if (!shelter) {
-                throw new BadRequestException('Shelter not found');
+        } else if (role === 'facility') {
+            const facility = await this.facilityModel.findOne({ email, isDeleted: { $ne: true } }).exec();
+            if (!facility) {
+                throw new BadRequestException('Facility not found');
             }
-            if (!shelter.isActive) {
-                throw new BadRequestException('Shelter account is inactive');
+            if (!facility.isActive) {
+                throw new BadRequestException('Facility account is inactive');
             }
-            shelter.password = hashedPassword;
-            await shelter.save();
+            facility.password = hashedPassword;
+            await facility.save();
 
             // Also update auth user password if exists
-            const authUser = await this.userModel.findOne({ email, role: 'shelter' }).exec();
+            const authUser = await this.userModel.findOne({ email, role: 'facility' }).exec();
             if (authUser) {
                 authUser.password = hashedPassword;
                 await authUser.save();

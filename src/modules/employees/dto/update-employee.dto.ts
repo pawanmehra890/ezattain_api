@@ -36,7 +36,7 @@ export class UpdateEmployeeDto {
   @IsOptional()
   isActive?: boolean;
 
-  // Note: shelterId cannot be updated via this endpoint
+  // Note: facilityId cannot be updated via this endpoint
   // Note: role cannot be updated via this endpoint
 }
 

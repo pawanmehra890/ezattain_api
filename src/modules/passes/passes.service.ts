@@ -60,7 +60,7 @@ export class PassesService {
   private async getAttendanceStatusForPass(
     pass: { startDate: Date; endDate: Date; startTime: string; endTime: string; enrollId?: number },
     clientFullName: string | null | undefined,
-    shelterIdObj: Types.ObjectId,
+    facilityIdObj: Types.ObjectId,
   ): Promise<PassAttendanceStatus | null> {
     const hasEnrollId = pass.enrollId != null && !isNaN(Number(pass.enrollId));
     const hasName = clientFullName && typeof clientFullName === 'string' && clientFullName.trim().length > 0;
@@ -72,7 +72,7 @@ export class PassesService {
     const [endH, endM] = pass.endTime.split(':').map(Number);
 
     const perDay: PassAttendanceDay[] = [];
-    const shelterMatch = { $in: [shelterIdObj, shelterIdObj.toString()] };
+    const facilityMatch = { $in: [facilityIdObj, facilityIdObj.toString()] };
 
     for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
       const windowStart = new Date(d);
@@ -94,7 +94,7 @@ export class PassesService {
       ];
 
       const query: any = {
-        shelterId: shelterMatch,
+        facilityId: facilityMatch,
         $or: timeCondition,
       };
       if (hasEnrollId) {
@@ -118,12 +118,12 @@ export class PassesService {
     return { perDay, onTimeCount, lateCount, attendanceStatus };
   }
 
-  async create(createClientPassDto: CreateClientPassDto, shelterId: string) {
-    const shelterIdStr = typeof shelterId === 'string' ? shelterId?.trim() : String(shelterId ?? '');
-    if (!shelterIdStr || !Types.ObjectId.isValid(shelterIdStr)) {
-      throw new BadRequestException('Shelter ID not found in token or invalid.');
+  async create(createClientPassDto: CreateClientPassDto, facilityId: string) {
+    const facilityIdStr = typeof facilityId === 'string' ? facilityId?.trim() : String(facilityId ?? '');
+    if (!facilityIdStr || !Types.ObjectId.isValid(facilityIdStr)) {
+      throw new BadRequestException('Facility ID not found in token or invalid.');
     }
-    const shelterIdObj = new Types.ObjectId(shelterIdStr);
+    const facilityIdObj = new Types.ObjectId(facilityIdStr);
 
     const hasEnrollId = createClientPassDto.enrollId != null && !isNaN(Number(createClientPassDto.enrollId));
     const clientIdStr = createClientPassDto.clientId?.trim();
@@ -137,7 +137,7 @@ export class PassesService {
       // Create pass with enrollId only – no client lookup; attendance matched by enrollId
       const pass = new this.clientPassModel({
         enrollId: Number(createClientPassDto.enrollId),
-        shelterId: shelterIdObj,
+        facilityId: facilityIdObj,
         startDate: new Date(createClientPassDto.startDate),
         startTime: createClientPassDto.startTime,
         endDate: new Date(createClientPassDto.endDate),
@@ -147,13 +147,13 @@ export class PassesService {
 
       const populated = await this.clientPassModel
         .findById(pass._id)
-        .populate('shelterId', 'name code')
+        .populate('facilityId', 'name code')
         .lean()
         .exec();
 
       const result = addIsExpiredToPass(populated);
       if (populated) {
-        const attendanceStatus = await this.getAttendanceStatusForPass(populated, null, shelterIdObj);
+        const attendanceStatus = await this.getAttendanceStatusForPass(populated, null, facilityIdObj);
         if (attendanceStatus) (result as any).attendanceStatus = attendanceStatus;
       }
       return result;
@@ -161,14 +161,14 @@ export class PassesService {
 
     // Create with clientId (optional client lookup)
     const clientIdObj = new Types.ObjectId(clientIdStr!);
-    const shelterMatch = { $in: [shelterIdObj, shelterIdStr] };
+    const facilityMatch = { $in: [facilityIdObj, facilityIdStr] };
 
     let client = await this.clientModel
-      .findOne({ _id: clientIdObj, shelterId: shelterMatch })
+      .findOne({ _id: clientIdObj, facilityId: facilityMatch })
       .exec();
     if (!client) {
       client = await this.clientModel
-        .findOne({ caresId: clientIdStr, shelterId: shelterMatch })
+        .findOne({ caresId: clientIdStr, facilityId: facilityMatch })
         .exec();
     }
     const clientExists = !!client;
@@ -178,7 +178,7 @@ export class PassesService {
 
     const pass = new this.clientPassModel({
       clientId: client ? client._id : clientIdObj,
-      shelterId: shelterIdObj,
+      facilityId: facilityIdObj,
       startDate: new Date(createClientPassDto.startDate),
       startTime: createClientPassDto.startTime,
       endDate: new Date(createClientPassDto.endDate),
@@ -189,7 +189,7 @@ export class PassesService {
     const populated = await this.clientPassModel
       .findById(pass._id)
       .populate('clientId', 'fullName email phone')
-      .populate('shelterId', 'name code')
+      .populate('facilityId', 'name code')
       .lean()
       .exec();
 
@@ -200,22 +200,22 @@ export class PassesService {
     }
     if (populated) {
       const clientFullName = (populated as any)?.clientId?.fullName;
-      const attendanceStatus = await this.getAttendanceStatusForPass(populated, clientFullName, shelterIdObj);
+      const attendanceStatus = await this.getAttendanceStatusForPass(populated, clientFullName, facilityIdObj);
       if (attendanceStatus) (result as any).attendanceStatus = attendanceStatus;
     }
     return result;
   }
 
-  async findAllByShelter(shelterId: string) {
-    const shelterIdStr = typeof shelterId === 'string' ? shelterId?.trim() : String(shelterId ?? '');
-    if (!shelterIdStr || !Types.ObjectId.isValid(shelterIdStr)) {
-      throw new BadRequestException('Shelter ID not found in token or invalid.');
+  async findAllByFacility(facilityId: string) {
+    const facilityIdStr = typeof facilityId === 'string' ? facilityId?.trim() : String(facilityId ?? '');
+    if (!facilityIdStr || !Types.ObjectId.isValid(facilityIdStr)) {
+      throw new BadRequestException('Facility ID not found in token or invalid.');
     }
-    const shelterIdObj = new Types.ObjectId(shelterIdStr);
+    const facilityIdObj = new Types.ObjectId(facilityIdStr);
     const passes = await this.clientPassModel
-      .find({ shelterId: { $in: [shelterIdObj, shelterIdStr] } })
+      .find({ facilityId: { $in: [facilityIdObj, facilityIdStr] } })
       .populate('clientId', 'fullName email phone')
-      .populate('shelterId', 'name code')
+      .populate('facilityId', 'name code')
       .sort({ createdAt: -1 })
       .lean()
       .exec();
@@ -223,35 +223,35 @@ export class PassesService {
     const withExpired = passes.map(addIsExpiredToPass);
     for (const p of withExpired) {
       const clientFullName = (p as any)?.clientId?.fullName;
-      const attendanceStatus = await this.getAttendanceStatusForPass(p, clientFullName, shelterIdObj);
+      const attendanceStatus = await this.getAttendanceStatusForPass(p, clientFullName, facilityIdObj);
       if (attendanceStatus) (p as any).attendanceStatus = attendanceStatus;
     }
     return withExpired;
   }
 
-  /** Pass history by enrollId: all passes for this enrollId in your shelter. */
-  async findByEnrollId(enrollId: number, shelterId: string) {
-    const shelterIdStr = typeof shelterId === 'string' ? shelterId?.trim() : String(shelterId ?? '');
-    if (!shelterIdStr || !Types.ObjectId.isValid(shelterIdStr)) {
-      throw new BadRequestException('Shelter ID not found in token or invalid.');
+  /** Pass history by enrollId: all passes for this enrollId in your facility. */
+  async findByEnrollId(enrollId: number, facilityId: string) {
+    const facilityIdStr = typeof facilityId === 'string' ? facilityId?.trim() : String(facilityId ?? '');
+    if (!facilityIdStr || !Types.ObjectId.isValid(facilityIdStr)) {
+      throw new BadRequestException('Facility ID not found in token or invalid.');
     }
-    const shelterIdObj = new Types.ObjectId(shelterIdStr);
+    const facilityIdObj = new Types.ObjectId(facilityIdStr);
     const enrollIdNum = Number(enrollId);
     if (isNaN(enrollIdNum)) {
       throw new BadRequestException('Invalid enrollId');
     }
 
     const passes = await this.clientPassModel
-      .find({ enrollId: enrollIdNum, shelterId: { $in: [shelterIdObj, shelterIdStr] } })
+      .find({ enrollId: enrollIdNum, facilityId: { $in: [facilityIdObj, facilityIdStr] } })
       .populate('clientId', 'fullName email phone')
-      .populate('shelterId', 'name code')
+      .populate('facilityId', 'name code')
       .sort({ createdAt: -1 })
       .lean()
       .exec();
 
     const withExpired = passes.map(addIsExpiredToPass);
     for (const p of withExpired) {
-      const attendanceStatus = await this.getAttendanceStatusForPass(p, (p as any)?.clientId?.fullName, shelterIdObj);
+      const attendanceStatus = await this.getAttendanceStatusForPass(p, (p as any)?.clientId?.fullName, facilityIdObj);
       if (attendanceStatus) (p as any).attendanceStatus = attendanceStatus;
     }
     return withExpired;
@@ -261,20 +261,20 @@ export class PassesService {
    * Pass history for a client: by clientId (MongoDB ObjectId) or by enrollId (number).
    * GET /passes/client/:idOrEnrollId – id can be clientId (24 hex) or enrollId (e.g. 102333).
    */
-  async findByClientIdOrEnrollId(idOrEnrollId: string, shelterId: string) {
+  async findByClientIdOrEnrollId(idOrEnrollId: string, facilityId: string) {
     const str = idOrEnrollId?.trim();
-    const shelterIdStr = typeof shelterId === 'string' ? shelterId?.trim() : String(shelterId ?? '');
+    const facilityIdStr = typeof facilityId === 'string' ? facilityId?.trim() : String(facilityId ?? '');
     if (!str) {
       throw new BadRequestException('Client ID or enrollId is required');
     }
-    if (!shelterIdStr || !Types.ObjectId.isValid(shelterIdStr)) {
-      throw new BadRequestException('Shelter ID not found in token or invalid.');
+    if (!facilityIdStr || !Types.ObjectId.isValid(facilityIdStr)) {
+      throw new BadRequestException('Facility ID not found in token or invalid.');
     }
-    const shelterIdObj = new Types.ObjectId(shelterIdStr);
-    const shelterMatch = { $in: [shelterIdObj, shelterIdStr] };
+    const facilityIdObj = new Types.ObjectId(facilityIdStr);
+    const facilityMatch = { $in: [facilityIdObj, facilityIdStr] };
 
     const isEnrollId = /^\d+$/.test(str);
-    const query: any = { shelterId: shelterMatch };
+    const query: any = { facilityId: facilityMatch };
 
     if (isEnrollId) {
       query.enrollId = Number(str);
@@ -288,7 +288,7 @@ export class PassesService {
     const passes = await this.clientPassModel
       .find(query)
       .populate('clientId', 'fullName email phone')
-      .populate('shelterId', 'name code')
+      .populate('facilityId', 'name code')
       .sort({ createdAt: -1 })
       .lean()
       .exec();
@@ -296,7 +296,7 @@ export class PassesService {
     const withExpired = passes.map(addIsExpiredToPass);
     for (const p of withExpired) {
       const clientFullName = (p as any)?.clientId?.fullName;
-      const attendanceStatus = await this.getAttendanceStatusForPass(p, clientFullName, shelterIdObj);
+      const attendanceStatus = await this.getAttendanceStatusForPass(p, clientFullName, facilityIdObj);
       if (attendanceStatus) (p as any).attendanceStatus = attendanceStatus;
     }
     return withExpired;

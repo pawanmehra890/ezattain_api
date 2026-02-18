@@ -1,6 +1,6 @@
 import { IsString, IsOptional, IsEmail, MinLength } from 'class-validator';
 
-export class UpdateShelterProfileDto {
+export class UpdateFacilityProfileDto {
   @IsString()
   @IsOptional()
   name?: string;
@@ -66,9 +66,9 @@ export class UpdateShelterProfileDto {
 
   @IsEmail()
   @IsOptional()
-  fromEmail?: string; // Custom "from" email address for emails sent by this shelter
+  fromEmail?: string; // Custom "from" email address for emails sent by this facility
 
   @IsString()
   @IsOptional()
-  fromName?: string; // Custom "from" name for emails sent by this shelter
+  fromName?: string; // Custom "from" name for emails sent by this facility
 }

@@ -38,52 +38,52 @@ export class ClientsController {
       throw new BadRequestException('Employee ID not found in token');
     }
 
-    // Remove shelterId from DTO if present - service will get it from employee record
-    delete createClientDto.shelterId;
+    // Remove facilityId from DTO if present - service will get it from employee record
+    delete createClientDto.facilityId;
 
     // Service will:
     // 1. Find the employee by employeeId
-    // 2. Get the employee's shelterId (from employee record)
-    // 3. Set both shelterId and createdByEmployeeId on the client
-    // NOTE: shelterId is ONLY for our local database - NEVER sent to any external API
+    // 2. Get the employee's facilityId (from employee record)
+    // 3. Set both facilityId and createdByEmployeeId on the client
+    // NOTE: facilityId is ONLY for our local database - NEVER sent to any external API
     return this.clientsService.create(createClientDto, employeeId);
   }
 
-  // Shelter can see all clients from their employees, Employee can see only their own
+  // Facility can see all clients from their employees, Employee can see only their own
   @Get()
   @HttpCode(HttpStatus.OK)
   async findAll(
     @Request() req: any,
-    @Query('shelterId') shelterIdParam?: string,
+    @Query('facilityId') facilityIdParam?: string,
     @Query('search') search?: string,
   ) {
     // If no query parameters provided, return all clients (for reset functionality)
-    if (!shelterIdParam && !search) {
+    if (!facilityIdParam && !search) {
       return this.clientsService.findAll();
     }
 
     // If query parameters are provided, apply filters
-    return this.clientsService.findAll(shelterIdParam, search);
+    return this.clientsService.findAll(facilityIdParam, search);
   }
 
   @Get(':id')
   @HttpCode(HttpStatus.OK)
   async findOne(@Param('id') id: string, @Request() req: any) {
-    const shelterId = req.user?.shelterId;
+    const facilityId = req.user?.facilityId;
     const employeeId = req.user?.employeeId; // Use employeeId, not userId
     const userRole = req.user?.role;
 
-    if (!shelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
+    if (!facilityId) {
+      throw new BadRequestException('Facility ID not found in token');
     }
 
     // If employee, verify the client belongs to them
     if (userRole === 'staff' && employeeId) {
-      return this.clientsService.findOneByEmployee(id, employeeId, shelterId);
+      return this.clientsService.findOneByEmployee(id, employeeId, facilityId);
     }
 
-    // Shelter can see any client from their shelter
-    return this.clientsService.findOne(id, shelterId);
+    // Facility can see any client from their facility
+    return this.clientsService.findOne(id, facilityId);
   }
 
   @Put(':id')
@@ -93,50 +93,50 @@ export class ClientsController {
     @Body() updateData: Partial<CreateClientDto>,
     @Request() req: any,
   ) {
-    const shelterId = req.user?.shelterId;
+    const facilityId = req.user?.facilityId;
     const employeeId = req.user?.employeeId; // Use employeeId, not userId
     const userRole = req.user?.role;
 
-    if (!shelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
+    if (!facilityId) {
+      throw new BadRequestException('Facility ID not found in token');
     }
 
     // If employee, verify the client belongs to them
     if (userRole === 'staff' && employeeId) {
-      return this.clientsService.updateByEmployee(id, employeeId, shelterId, updateData);
+      return this.clientsService.updateByEmployee(id, employeeId, facilityId, updateData);
     }
 
-    // Shelter can update any client from their shelter
-    return this.clientsService.update(id, shelterId, updateData);
+    // Facility can update any client from their facility
+    return this.clientsService.update(id, facilityId, updateData);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
   async remove(@Param('id') id: string, @Request() req: any) {
-    const shelterId = req.user?.shelterId;
+    const facilityId = req.user?.facilityId;
     const employeeId = req.user?.employeeId; // Use employeeId, not userId
     const userRole = req.user?.role;
 
-    if (!shelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
+    if (!facilityId) {
+      throw new BadRequestException('Facility ID not found in token');
     }
 
     // If employee, verify the client belongs to them
     if (userRole === 'staff' && employeeId) {
-      return this.clientsService.removeByEmployee(id, employeeId, shelterId);
+      return this.clientsService.removeByEmployee(id, employeeId, facilityId);
     }
 
-    // Shelter can delete any client from their shelter
-    return this.clientsService.remove(id, shelterId);
+    // Facility can delete any client from their facility
+    return this.clientsService.remove(id, facilityId);
   }
 
   @Post('remove')
   @HttpCode(HttpStatus.OK)
   async removeClient(@Body() removeClientDto: RemoveClientDto, @Request() req: any) {
     try {
-      // Get shelterId from token if available
-      const shelterId = req.user?.shelterId;
-      return await this.clientsService.removeClient(removeClientDto, shelterId);
+      // Get facilityId from token if available
+      const facilityId = req.user?.facilityId;
+      return await this.clientsService.removeClient(removeClientDto, facilityId);
     } catch (error) {
       throw ApiErrorHandler.handleSyncError(error);
     }

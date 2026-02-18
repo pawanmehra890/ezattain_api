@@ -32,19 +32,19 @@ export class AnnouncementsController {
         @Body() createAnnouncementDto: CreateAnnouncementDto,
         @Request() req: any,
     ) {
-        const shelterId = req.user?.shelterId;
+        const facilityId = req.user?.facilityId;
         const userId = req.user?.userId;
 
         return this.announcementsService.create(
             createAnnouncementDto,
-            shelterId,
+            facilityId,
             userId,
         );
     }
 
     /**
      * Get all announcements with pagination and date filters
-     * Query params: page, limit, startDate, endDate, shelterId (admin only)
+     * Query params: page, limit, startDate, endDate, facilityId (admin only)
      */
     @Get()
     @HttpCode(HttpStatus.OK)
@@ -54,10 +54,10 @@ export class AnnouncementsController {
         @Query('limit') limit?: string,
         @Query('startDate') startDate?: string,
         @Query('endDate') endDate?: string,
-        @Query('shelterId') shelterIdParam?: string,
+        @Query('facilityId') facilityIdParam?: string,
     ) {
         const userRole = req.user?.role;
-        const tokenShelterId = req.user?.shelterId;
+        const tokenFacilityId = req.user?.facilityId;
 
         const pageNum = page ? parseInt(page, 10) : 1;
         const limitNum = limit ? parseInt(limit, 10) : 10;
@@ -67,17 +67,17 @@ export class AnnouncementsController {
             throw new BadRequestException('Page and limit must be positive numbers');
         }
 
-        // Admin can filter by shelterId query param, or see all if not provided
-        // Shelter users always see only their own announcements (from token)
-        let filterShelterId: string | undefined;
+        // Admin can filter by facilityId query param, or see all if not provided
+        // Facility users always see only their own announcements (from token)
+        let filterFacilityId: string | undefined;
         if (userRole === 'admin') {
-            filterShelterId = shelterIdParam;
+            filterFacilityId = facilityIdParam;
         } else {
-            filterShelterId = tokenShelterId;
+            filterFacilityId = tokenFacilityId;
         }
 
         return this.announcementsService.findAll(
-            filterShelterId,
+            filterFacilityId,
             pageNum,
             limitNum,
             startDate,
@@ -92,12 +92,12 @@ export class AnnouncementsController {
     @HttpCode(HttpStatus.OK)
     async findOne(@Param('id') id: string, @Request() req: any) {
         const userRole = req.user?.role;
-        const shelterId = req.user?.shelterId;
+        const facilityId = req.user?.facilityId;
 
-        // Admin can see any announcement, shelter users see only their own
-        const filterShelterId = userRole === 'admin' ? undefined : shelterId;
+        // Admin can see any announcement, facility users see only their own
+        const filterFacilityId = userRole === 'admin' ? undefined : facilityId;
 
-        return this.announcementsService.findOne(id, filterShelterId);
+        return this.announcementsService.findOne(id, filterFacilityId);
     }
 
     /**
@@ -111,15 +111,15 @@ export class AnnouncementsController {
         @Request() req: any,
     ) {
         const userRole = req.user?.role;
-        const shelterId = req.user?.shelterId;
+        const facilityId = req.user?.facilityId;
 
-        // Admin can update any announcement, shelter users can update only their own
-        const filterShelterId = userRole === 'admin' ? undefined : shelterId;
+        // Admin can update any announcement, facility users can update only their own
+        const filterFacilityId = userRole === 'admin' ? undefined : facilityId;
 
         return this.announcementsService.update(
             id,
             updateAnnouncementDto,
-            filterShelterId,
+            filterFacilityId,
         );
     }
 
@@ -130,11 +130,11 @@ export class AnnouncementsController {
     @HttpCode(HttpStatus.OK)
     async remove(@Param('id') id: string, @Request() req: any) {
         const userRole = req.user?.role;
-        const shelterId = req.user?.shelterId;
+        const facilityId = req.user?.facilityId;
 
-        // Admin can delete any announcement, shelter users can delete only their own
-        const filterShelterId = userRole === 'admin' ? undefined : shelterId;
+        // Admin can delete any announcement, facility users can delete only their own
+        const filterFacilityId = userRole === 'admin' ? undefined : facilityId;
 
-        return this.announcementsService.remove(id, filterShelterId);
+        return this.announcementsService.remove(id, filterFacilityId);
     }
 }

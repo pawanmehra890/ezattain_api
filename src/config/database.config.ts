@@ -8,7 +8,7 @@ export const getDatabaseConfig = (): MongooseModuleOptions => {
     }
 
     // Database name
-    const dbName = 'ShelterApp';
+    const dbName = 'FacilityApp';
 
     // Parse the URI and add database name
     // Format: mongodb+srv://username:password@host/database?options

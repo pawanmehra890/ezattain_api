@@ -60,8 +60,8 @@ export class UpdateUserDto {
   @IsOptional()
   caresId?: string;
 
-  // Allow changing user's shelter in update
+  // Allow changing user's facility in update
   @IsString()
   @IsOptional()
-  shelterId?: string;
+  facilityId?: string;
 }

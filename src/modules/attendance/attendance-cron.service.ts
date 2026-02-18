@@ -8,7 +8,7 @@ import { Model } from 'mongoose';
 import { AttendanceService } from './attendance.service';
 import { CreateAttendanceDto } from './dto/create-attendance.dto';
 import { Device, DeviceDocument } from '../devices/entities/device.entity';
-import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
+import { Facility, FacilityDocument } from '../facilities/entities/facility.entity';
 import { ApiSyncLog, ApiSyncLogDocument } from '../../common/entities/api-sync-log.entity';
 import { Types } from 'mongoose';
 
@@ -85,7 +85,7 @@ export class AttendanceCronService {
         private readonly configService: ConfigService,
         private readonly attendanceService: AttendanceService,
         @InjectModel(Device.name) private deviceModel: Model<DeviceDocument>,
-        @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
+        @InjectModel(Facility.name) private facilityModel: Model<FacilityDocument>,
         @InjectModel(ApiSyncLog.name) private apiSyncLogModel: Model<ApiSyncLogDocument>,
     ) { }
 
@@ -102,8 +102,8 @@ export class AttendanceCronService {
     async syncAttendanceData() {
         const startTime = Date.now();
         this.logger.log(`Starting attendance sync at ${new Date().toISOString()}`);
-        // Get all active shelters with token and customerId
-        const shelters = await this.shelterModel.find({
+        // Get all active facilities with token and customerId
+        const facilities = await this.facilityModel.find({
             isActive: true,
             isDeleted: false,
             $and: [
@@ -114,57 +114,57 @@ export class AttendanceCronService {
             ]
         }).exec();
 
-        if (shelters.length === 0) {
-            this.logger.warn('No active shelters with token and customerId found. Using fallback config values.');
-            // Fallback to config values if no shelters found
-            await this.syncAttendanceDataForShelter(null, null);
+        if (facilities.length === 0) {
+            this.logger.warn('No active facilities with token and customerId found. Using fallback config values.');
+            // Fallback to config values if no facilities found
+            await this.syncAttendanceDataForFacility(null, null);
             return;
         }
 
-        this.logger.log(`Found ${shelters.length} active shelter(s) with API credentials. Syncing for each shelter...`);
+        this.logger.log(`Found ${facilities.length} active facility(s) with API credentials. Syncing for each facility...`);
 
-        // Sync data for each shelter
-        let totalSyncedAllShelters = 0;
-        for (const shelter of shelters) {
+        // Sync data for each facility
+        let totalSyncedAllFacilities = 0;
+        for (const facility of facilities) {
             try {
-                this.logger.log(`\n=== Syncing attendance for shelter: ${shelter.name} (${shelter.code}) ===`);
-                const shelterSynced = await this.syncAttendanceDataForShelter(shelter.token || null, shelter.customerId || null, shelter._id.toString());
-                totalSyncedAllShelters += shelterSynced;
-                this.logger.log(`Completed sync for shelter ${shelter.name}: ${shelterSynced} records`);
+                this.logger.log(`\n=== Syncing attendance for facility: ${facility.name} (${facility.code}) ===`);
+                const facilitySynced = await this.syncAttendanceDataForFacility(facility.token || null, facility.customerId || null, facility._id.toString());
+                totalSyncedAllFacilities += facilitySynced;
+                this.logger.log(`Completed sync for facility ${facility.name}: ${facilitySynced} records`);
             } catch (error) {
-                this.logger.error(`Error syncing attendance for shelter ${shelter.name} (${shelter.code}): ${error.message}`);
-                // Continue with next shelter even if one fails
+                this.logger.error(`Error syncing attendance for facility ${facility.name} (${facility.code}): ${error.message}`);
+                // Continue with next facility even if one fails
             }
         }
 
         const totalTime = Date.now() - startTime;
-        this.logger.log(`\n[CRON] Attendance sync completed for all shelters in ${totalTime}ms (${(totalTime / 1000).toFixed(2)}s). Total records synced: ${totalSyncedAllShelters}`);
-        console.log(`[CRON] Attendance sync completed. Total records synced: ${totalSyncedAllShelters}`);
+        this.logger.log(`\n[CRON] Attendance sync completed for all facilities in ${totalTime}ms (${(totalTime / 1000).toFixed(2)}s). Total records synced: ${totalSyncedAllFacilities}`);
+        console.log(`[CRON] Attendance sync completed. Total records synced: ${totalSyncedAllFacilities}`);
     }
 
     /**
-     * Sync attendance data for a specific shelter using its token and customerId
+     * Sync attendance data for a specific facility using its token and customerId
      */
-    private async syncAttendanceDataForShelter(apiToken: string | null, customerId: string | null, shelterId?: string) {
+    private async syncAttendanceDataForFacility(apiToken: string | null, customerId: string | null, facilityId?: string) {
         const startTime = Date.now();
-        // Get all devices and create a map of series -> shelterId
-        const devices = await this.deviceModel.find(shelterId ? { shelterId } : {}).exec();
-        const seriesToShelterMap = new Map<string, string>();
+        // Get all devices and create a map of series -> facilityId
+        const devices = await this.deviceModel.find(facilityId ? { facilityId } : {}).exec();
+        const seriesToFacilityMap = new Map<string, string>();
         devices.forEach(device => {
-            if (device.series && device.shelterId) {
+            if (device.series && device.facilityId) {
                 // Store both original and trimmed versions for matching
                 const trimmedSeries = device.series.trim();
-                seriesToShelterMap.set(device.series, device.shelterId.toString());
+                seriesToFacilityMap.set(device.series, device.facilityId.toString());
                 if (trimmedSeries !== device.series) {
-                    seriesToShelterMap.set(trimmedSeries, device.shelterId.toString());
+                    seriesToFacilityMap.set(trimmedSeries, device.facilityId.toString());
                 }
             }
         });
-        const deviceSeriesList = Array.from(seriesToShelterMap.keys());
-        this.logger.log(`Found ${seriesToShelterMap.size} devices mapped to shelters. Series: ${deviceSeriesList.join(', ')}`);
+        const deviceSeriesList = Array.from(seriesToFacilityMap.keys());
+        this.logger.log(`Found ${seriesToFacilityMap.size} devices mapped to facilities. Series: ${deviceSeriesList.join(', ')}`);
 
         const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
-        // Use shelter's token/customerId or fallback to config
+        // Use facility's token/customerId or fallback to config
         const finalApiToken = apiToken || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
         const finalCustomerId = customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
         const pageLimit = parseInt(this.configService.get<string>('YUNATT_PAGE_LIMIT') || '50', 10);
@@ -207,7 +207,7 @@ export class AttendanceCronService {
 
                 // Log success to DB
                 await this.logSyncAttempt({
-                    shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
+                    facilityId: facilityId ? new Types.ObjectId(facilityId) : undefined,
                     url,
                     startTime: new Date(pageStartTime),
                     endTime: new Date(pageEndTime),
@@ -249,14 +249,14 @@ export class AttendanceCronService {
 
                 // Transform Yunatt records to attendance DTOs
                 // COMMENTED OUT: Series filtering - allowing all records for now
-                // Only include records where series matches a device belonging to a shelter
+                // Only include records where series matches a device belonging to a facility
                 const totalRecordsFromApi = response.data.data.rows.length;
                 const attendanceRecords: CreateAttendanceDto[] = response.data.data.rows
                     // COMMENTED OUT: Series filtering - allowing all records for now
                     // .filter((record) => {
                     //     // Only sync records that have a series matching a device
                     //     const series = record.series && record.series.trim() !== '' ? record.series.trim() : null;
-                    //     const matches = series && seriesToShelterMap.has(series);
+                    //     const matches = series && seriesToFacilityMap.has(series);
                     //     if (!matches && series) {
                     //         this.logger.warn(`Series "${series}" from API doesn't match any device`);
                     //     }
@@ -266,9 +266,9 @@ export class AttendanceCronService {
                         // Use the API's id if available, otherwise generate a unique ID
                         const recordId = record.id || parseInt(`${record.staffId}${Date.now()}`, 10);
 
-                        // Get series and find matching shelterId
+                        // Get series and find matching facilityId
                         const series = record.series && record.series.trim() !== '' ? record.series.trim() : undefined;
-                        const shelterId = series ? seriesToShelterMap.get(series) : undefined;
+                        const facilityId = series ? seriesToFacilityMap.get(series) : undefined;
 
                         // Handle enrollId - convert to number if it's a string
                         let enrollIdValue: number;
@@ -371,7 +371,7 @@ export class AttendanceCronService {
                             temperatureFah: record.temperatureFah || undefined,
                             deptId: record.deptId || undefined,
                             deptName: record.deptName || record.departmentName || undefined,
-                            shelterId: shelterId, // Set shelterId based on device series match
+                            facilityId: facilityId, // Set facilityId based on device series match
                         } as CreateAttendanceDto;
                     });
 
@@ -405,7 +405,7 @@ export class AttendanceCronService {
 
                 // Log failure to DB
                 await this.logSyncAttempt({
-                    shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
+                    facilityId: facilityId ? new Types.ObjectId(facilityId) : undefined,
                     url: url || `${baseUrl}/getCardRecord`,
                     startTime: new Date(pageStartTime),
                     endTime: new Date(pageEndTime),
@@ -436,7 +436,7 @@ export class AttendanceCronService {
     }
 
     private async logSyncAttempt(data: {
-        shelterId?: Types.ObjectId;
+        facilityId?: Types.ObjectId;
         url: string;
         startTime: Date;
         endTime: Date;
@@ -460,7 +460,7 @@ export class AttendanceCronService {
 
     // Manual trigger method for testing
     async triggerSync() {
-        this.logger.log('Manual sync triggered - will sync for all shelters with API credentials');
+        this.logger.log('Manual sync triggered - will sync for all facilities with API credentials');
         await this.syncAttendanceData();
     }
 }

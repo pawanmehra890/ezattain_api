@@ -7,7 +7,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { DepartmentsService } from './departments.service';
 import { CreateDepartmentDto } from './dto/create-department.dto';
-import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
+import { Facility, FacilityDocument } from '../facilities/entities/facility.entity';
 import { ApiSyncLog, ApiSyncLogDocument } from '../../common/entities/api-sync-log.entity';
 
 interface YunattDepartmentApiResponse {
@@ -37,7 +37,7 @@ export class DepartmentCronService {
         private readonly httpService: HttpService,
         private readonly configService: ConfigService,
         private readonly departmentsService: DepartmentsService,
-        @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
+        @InjectModel(Facility.name) private facilityModel: Model<FacilityDocument>,
         @InjectModel(ApiSyncLog.name) private apiSyncLogModel: Model<ApiSyncLogDocument>,
     ) { }
 
@@ -55,8 +55,8 @@ export class DepartmentCronService {
         const startTime = Date.now();
         this.logger.log(`Starting department sync at ${new Date().toISOString()}`);
 
-        // Get all active shelters with token and customerId
-        const shelters = await this.shelterModel.find({
+        // Get all active facilities with token and customerId
+        const facilities = await this.facilityModel.find({
             isActive: true,
             isDeleted: false,
             $and: [
@@ -67,48 +67,48 @@ export class DepartmentCronService {
             ]
         }).exec();
 
-        if (shelters.length === 0) {
-            this.logger.warn('No active shelters with token and customerId found. Using fallback config values.');
-            // Fallback to config values if no shelters found
-            await this.syncDepartmentDataForShelter(null, null);
+        if (facilities.length === 0) {
+            this.logger.warn('No active facilities with token and customerId found. Using fallback config values.');
+            // Fallback to config values if no facilities found
+            await this.syncDepartmentDataForFacility(null, null);
             return;
         }
 
-        this.logger.log(`Found ${shelters.length} active shelter(s) with API credentials. Syncing for each shelter...`);
+        this.logger.log(`Found ${facilities.length} active facility(s) with API credentials. Syncing for each facility...`);
 
-        // Sync data for each shelter
-        let totalSyncedAllShelters = 0;
-        for (const shelter of shelters) {
+        // Sync data for each facility
+        let totalSyncedAllFacilities = 0;
+        for (const facility of facilities) {
             try {
-                this.logger.log(`\n=== Syncing departments for shelter: ${shelter.name} (${shelter.code}) ===`);
-                const shelterSynced = await this.syncDepartmentDataForShelter(shelter.token || null, shelter.customerId || null, shelter._id.toString());
-                totalSyncedAllShelters += shelterSynced;
-                this.logger.log(`Completed sync for shelter ${shelter.name}: ${shelterSynced} records`);
+                this.logger.log(`\n=== Syncing departments for facility: ${facility.name} (${facility.code}) ===`);
+                const facilitySynced = await this.syncDepartmentDataForFacility(facility.token || null, facility.customerId || null, facility._id.toString());
+                totalSyncedAllFacilities += facilitySynced;
+                this.logger.log(`Completed sync for facility ${facility.name}: ${facilitySynced} records`);
             } catch (error) {
-                this.logger.error(`Error syncing departments for shelter ${shelter.name} (${shelter.code}): ${error.message}`);
-                // Continue with next shelter even if one fails
+                this.logger.error(`Error syncing departments for facility ${facility.name} (${facility.code}): ${error.message}`);
+                // Continue with next facility even if one fails
             }
         }
 
         const totalTime = Date.now() - startTime;
-        this.logger.log(`\n[CRON] Department sync completed for all shelters in ${totalTime}ms (${(totalTime / 1000).toFixed(2)}s). Total records synced: ${totalSyncedAllShelters}`);
-        console.log(`[CRON] Department sync completed. Total records synced: ${totalSyncedAllShelters}`);
+        this.logger.log(`\n[CRON] Department sync completed for all facilities in ${totalTime}ms (${(totalTime / 1000).toFixed(2)}s). Total records synced: ${totalSyncedAllFacilities}`);
+        console.log(`[CRON] Department sync completed. Total records synced: ${totalSyncedAllFacilities}`);
     }
 
     /**
-     * Sync department data for a specific shelter using its token and customerId
+     * Sync department data for a specific facility using its token and customerId
      */
-    private async syncDepartmentDataForShelter(apiToken: string | null, customerId: string | null, shelterId: string | null = null) {
+    private async syncDepartmentDataForFacility(apiToken: string | null, customerId: string | null, facilityId: string | null = null) {
         const startTime = Date.now();
         const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
 
-        // Use shelter's token/customerId (dynamic) or fallback to config only if not provided
+        // Use facility's token/customerId (dynamic) or fallback to config only if not provided
         const finalApiToken = apiToken || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
         const finalCustomerId = customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
 
         // Log which source is being used
         if (apiToken && customerId) {
-            this.logger.log(`Using DYNAMIC credentials from shelter: Token=${apiToken}, CustomerId=${customerId}`);
+            this.logger.log(`Using DYNAMIC credentials from facility: Token=${apiToken}, CustomerId=${customerId}`);
         } else {
             this.logger.warn(`Using FALLBACK config credentials: Token=${finalApiToken}, CustomerId=${finalCustomerId}`);
         }
@@ -144,7 +144,7 @@ export class DepartmentCronService {
 
                 // Log success to DB
                 await this.logSyncAttempt({
-                    shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
+                    facilityId: facilityId ? new Types.ObjectId(facilityId) : undefined,
                     url,
                     startTime: new Date(pageStartTime),
                     endTime: new Date(pageEndTime),
@@ -190,7 +190,7 @@ export class DepartmentCronService {
                 });
 
                 // Sync to local database using bulk create
-                const result = await this.departmentsService.bulkCreate({ rows: departmentRecords }, shelterId || undefined);
+                const result = await this.departmentsService.bulkCreate({ rows: departmentRecords }, facilityId || undefined);
                 totalSynced += result.results.created + result.results.updated;
 
                 // Check if there are more pages
@@ -208,7 +208,7 @@ export class DepartmentCronService {
 
                 // Log failure to DB
                 await this.logSyncAttempt({
-                    shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
+                    facilityId: facilityId ? new Types.ObjectId(facilityId) : undefined,
                     url: url || `${baseUrl}/getDepartment`,
                     startTime: new Date(pageStartTime),
                     endTime: new Date(pageEndTime),
@@ -239,7 +239,7 @@ export class DepartmentCronService {
     }
 
     private async logSyncAttempt(data: {
-        shelterId?: Types.ObjectId;
+        facilityId?: Types.ObjectId;
         url: string;
         startTime: Date;
         endTime: Date;
@@ -263,7 +263,7 @@ export class DepartmentCronService {
 
     // Manual trigger method for testing
     async triggerSync() {
-        this.logger.log('Manual sync triggered - will sync for all shelters with API credentials');
+        this.logger.log('Manual sync triggered - will sync for all facilities with API credentials');
         await this.syncDepartmentData();
     }
 }

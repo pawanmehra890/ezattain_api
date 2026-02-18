@@ -42,7 +42,7 @@ export class UsersController {
   @Get()
   async findAll(
     @Request() req: any,
-    @Query('shelterId') shelterIdParam?: string,
+    @Query('facilityId') facilityIdParam?: string,
     @Query('clientId') clientId?: string,
     @Query('mobile') mobile?: string,
     @Query('roomNumber') roomNumber?: string,
@@ -51,7 +51,7 @@ export class UsersController {
     @Query('limit') limit?: string,
   ) {
     const userRole = req.user?.role;
-    const tokenShelterId = req.user?.shelterId;
+    const tokenFacilityId = req.user?.facilityId;
     const employeeId = req.user?.employeeId;
 
     // Parse pagination parameters
@@ -59,21 +59,21 @@ export class UsersController {
     const limitNum = limit ? parseInt(limit, 10) : 50;
 
     if (userRole === 'admin') {
-      // Admin can see all users, optionally filtered by shelterId, clientId, mobile, roomNumber, search
-      return this.usersService.findAll(shelterIdParam, clientId, mobile, roomNumber, search, page, limitNum);
+      // Admin can see all users, optionally filtered by facilityId, clientId, mobile, roomNumber, search
+      return this.usersService.findAll(facilityIdParam, clientId, mobile, roomNumber, search, page, limitNum);
     }
 
-    if (!tokenShelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
+    if (!tokenFacilityId) {
+      throw new BadRequestException('Facility ID not found in token');
     }
 
     if (userRole === 'staff') {
-      // Employee: see all users in their shelter (shelterId from token, ignore query param)
-      // Changed: Employees now see all shelter clients, not just the ones they created
-      return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum);
-    } else if (userRole === 'shelter') {
-      // Shelter: see all users in their shelter (shelterId from token, ignore query param)
-      return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum);
+      // Employee: see all users in their facility (facilityId from token, ignore query param)
+      // Changed: Employees now see all facility clients, not just the ones they created
+      return this.usersService.findByFacility(tokenFacilityId, clientId, mobile, roomNumber, search, page, limitNum);
+    } else if (userRole === 'facility') {
+      // Facility: see all users in their facility (facilityId from token, ignore query param)
+      return this.usersService.findByFacility(tokenFacilityId, clientId, mobile, roomNumber, search, page, limitNum);
     }
 
     throw new BadRequestException('Invalid user role');
@@ -105,21 +105,21 @@ export class UsersController {
     @Request() req: any,
   ) {
     const userRole = req.user?.role;
-    const tokenShelterId = req.user?.shelterId;
+    const tokenFacilityId = req.user?.facilityId;
 
-    // Admin, shelter, and staff can access bed history
-    if (userRole !== 'admin' && userRole !== 'shelter' && userRole !== 'staff') {
-      throw new BadRequestException('Only admin, shelter, and staff users can access bed history');
+    // Admin, facility, and staff can access bed history
+    if (userRole !== 'admin' && userRole !== 'facility' && userRole !== 'staff') {
+      throw new BadRequestException('Only admin, facility, and staff users can access bed history');
     }
 
-    // Admin can access any client (no shelterId restriction)
-    // Shelter and staff need shelterId
-    if (userRole !== 'admin' && !tokenShelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
+    // Admin can access any client (no facilityId restriction)
+    // Facility and staff need facilityId
+    if (userRole !== 'admin' && !tokenFacilityId) {
+      throw new BadRequestException('Facility ID not found in token');
     }
 
-    // Pass shelterId for shelter/staff, undefined for admin
-    return this.usersService.getBedHistoryByClientId(clientId, userRole === 'admin' ? undefined : tokenShelterId);
+    // Pass facilityId for facility/staff, undefined for admin
+    return this.usersService.getBedHistoryByClientId(clientId, userRole === 'admin' ? undefined : tokenFacilityId);
   }
 
   @Get('bed-history/enroll/:enrollId')
@@ -128,21 +128,21 @@ export class UsersController {
     @Request() req: any,
   ) {
     const userRole = req.user?.role;
-    const tokenShelterId = req.user?.shelterId;
+    const tokenFacilityId = req.user?.facilityId;
 
-    // Admin, shelter, and staff can access bed history
-    if (userRole !== 'admin' && userRole !== 'shelter' && userRole !== 'staff') {
-      throw new BadRequestException('Only admin, shelter, and staff users can access bed history');
+    // Admin, facility, and staff can access bed history
+    if (userRole !== 'admin' && userRole !== 'facility' && userRole !== 'staff') {
+      throw new BadRequestException('Only admin, facility, and staff users can access bed history');
     }
 
-    // Admin can access any user (no shelterId restriction)
-    // Shelter and staff need shelterId
-    if (userRole !== 'admin' && !tokenShelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
+    // Admin can access any user (no facilityId restriction)
+    // Facility and staff need facilityId
+    if (userRole !== 'admin' && !tokenFacilityId) {
+      throw new BadRequestException('Facility ID not found in token');
     }
 
-    // Pass shelterId for shelter/staff, undefined for admin
-    return this.usersService.getBedHistoryByEnrollId(enrollId, userRole === 'admin' ? undefined : tokenShelterId);
+    // Pass facilityId for facility/staff, undefined for admin
+    return this.usersService.getBedHistoryByEnrollId(enrollId, userRole === 'admin' ? undefined : tokenFacilityId);
   }
 
   @Post('sync-now')
@@ -160,21 +160,21 @@ export class UsersController {
   @HttpCode(HttpStatus.CREATED)
   async addUser(@Body() addUserDto: AddUserDto, @Request() req: any) {
     try {
-      // Get shelterId and employeeId from token
-      const shelterId = req.user?.shelterId;
+      // Get facilityId and employeeId from token
+      const facilityId = req.user?.facilityId;
       const employeeId = req.user?.employeeId;
       const userRole = req.user?.role;
 
-      // Only shelter and staff users can add users
-      if (userRole !== 'shelter' && userRole !== 'staff') {
-        throw new BadRequestException('Only shelter and staff users can add users');
+      // Only facility and staff users can add users
+      if (userRole !== 'facility' && userRole !== 'staff') {
+        throw new BadRequestException('Only facility and staff users can add users');
       }
 
-      if (!shelterId) {
-        throw new BadRequestException('Shelter ID not found in token');
+      if (!facilityId) {
+        throw new BadRequestException('Facility ID not found in token');
       }
 
-      return await this.usersService.addUser(addUserDto, shelterId, employeeId);
+      return await this.usersService.addUser(addUserDto, facilityId, employeeId);
     } catch (error) {
       throw ApiErrorHandler.handleSyncError(error);
     }
@@ -204,21 +204,21 @@ export class UsersController {
   @HttpCode(HttpStatus.OK)
   async bulkUpload(@Body() uploadExcelDto: UploadExcelDto, @Request() req: any) {
     try {
-      // Get shelterId and employeeId from token
-      const shelterId = req.user?.shelterId;
+      // Get facilityId and employeeId from token
+      const facilityId = req.user?.facilityId;
       const employeeId = req.user?.employeeId;
       const userRole = req.user?.role;
 
-      // Only shelter and staff users can upload users
-      if (userRole !== 'shelter' && userRole !== 'staff') {
-        throw new BadRequestException('Only shelter and staff users can upload users');
+      // Only facility and staff users can upload users
+      if (userRole !== 'facility' && userRole !== 'staff') {
+        throw new BadRequestException('Only facility and staff users can upload users');
       }
 
-      if (!shelterId) {
-        throw new BadRequestException('Shelter ID not found in token');
+      if (!facilityId) {
+        throw new BadRequestException('Facility ID not found in token');
       }
 
-      return await this.usersService.bulkUpload(uploadExcelDto, shelterId, employeeId);
+      return await this.usersService.bulkUpload(uploadExcelDto, facilityId, employeeId);
     } catch (error) {
       throw ApiErrorHandler.handleSyncError(error);
     }

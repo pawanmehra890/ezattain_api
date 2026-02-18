@@ -25,8 +25,8 @@ export class CheckInCheckOutController {
     @Param('roomNumber') roomNumber: string,
     @Request() req: any,
   ) {
-    const shelterId = req.user?.shelterId;
-    return this.checkInCheckOutService.getBedsByRoomNumber(roomNumber, shelterId);
+    const facilityId = req.user?.facilityId;
+    return this.checkInCheckOutService.getBedsByRoomNumber(roomNumber, facilityId);
   }
 
   // Get user details by bed (when bed is selected)
@@ -37,8 +37,8 @@ export class CheckInCheckOutController {
     @Param('bedNumber') bedNumber: string,
     @Request() req: any,
   ) {
-    const shelterId = req.user?.shelterId;
-    return this.checkInCheckOutService.getUserDetailsByBed(roomNumber, bedNumber, shelterId);
+    const facilityId = req.user?.facilityId;
+    return this.checkInCheckOutService.getUserDetailsByBed(roomNumber, bedNumber, facilityId);
   }
 
   // Check-in API

@@ -12,7 +12,7 @@ import { AddUserDto } from './dto/add-user.dto';
 import { RemoveUserDto } from './dto/remove-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
-import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
+import { Facility, FacilityDocument } from '../facilities/entities/facility.entity';
 import { Room, RoomDocument } from '../rooms/entities/room.entity';
 import { CheckInCheckOut, CheckInCheckOutDocument } from '../check-in-check-out/entities/check-in-check-out.entity';
 import { Client, ClientDocument } from '../clients/entities/client.entity';
@@ -26,7 +26,7 @@ export class UsersService {
 
   constructor(
     @InjectModel(StaffUser.name) private userModel: Model<StaffUserDocument>,
-    @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
+    @InjectModel(Facility.name) private facilityModel: Model<FacilityDocument>,
     @InjectModel(Room.name) private roomModel: Model<RoomDocument>,
     @InjectModel(CheckInCheckOut.name) private checkInCheckOutModel: Model<CheckInCheckOutDocument>,
     @InjectModel(Client.name) private clientModel: Model<ClientDocument>,
@@ -37,10 +37,10 @@ export class UsersService {
   ) { }
 
   // Check rate limit before calling live server API
-  private async checkRateLimit(module: string, shelterId?: string): Promise<void> {
+  private async checkRateLimit(module: string, facilityId?: string): Promise<void> {
     const query: any = { module };
-    if (shelterId) {
-      query.shelterId = new Types.ObjectId(shelterId);
+    if (facilityId) {
+      query.facilityId = new Types.ObjectId(facilityId);
     }
 
     const lastLog = await this.apiSyncLogModel
@@ -117,14 +117,14 @@ export class UsersService {
     };
   }
 
-  // Get all users (admin only) - optionally filtered by shelterId, clientId, mobile, roomNumber, search
-  async findAll(shelterId?: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50) {
+  // Get all users (admin only) - optionally filtered by facilityId, clientId, mobile, roomNumber, search
+  async findAll(facilityId?: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50) {
     const query: any = {};
-    if (shelterId) {
-      if (Types.ObjectId.isValid(shelterId)) {
-        query.shelterId = { $in: [shelterId, new Types.ObjectId(shelterId)] };
+    if (facilityId) {
+      if (Types.ObjectId.isValid(facilityId)) {
+        query.facilityId = { $in: [facilityId, new Types.ObjectId(facilityId)] };
       } else {
-        query.shelterId = shelterId;
+        query.facilityId = facilityId;
       }
     }
 
@@ -199,8 +199,8 @@ export class UsersService {
 
       // Search by Room Number - find rooms matching the search term and get enrollIds from beds
       const roomQuery: any = { roomNumber: { $regex: searchTrimmed, $options: 'i' } };
-      if (shelterId) {
-        roomQuery.shelterId = shelterId;
+      if (facilityId) {
+        roomQuery.facilityId = facilityId;
       }
       const matchingRooms = await this.roomModel.find(roomQuery).lean().exec();
 
@@ -260,16 +260,16 @@ export class UsersService {
     // Enrich with bed information
     users = await this.enrichWithBedInfo(users, roomNumber);
 
-    return this.enrichWithShelterName(users);
+    return this.enrichWithFacilityName(users);
   }
 
-  // Get users by shelter - with filtering
-  async findByShelter(shelterId: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50) {
+  // Get users by facility - with filtering
+  async findByFacility(facilityId: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50) {
     const query: any = {};
-    if (Types.ObjectId.isValid(shelterId)) {
-      query.shelterId = { $in: [shelterId, new Types.ObjectId(shelterId)] };
+    if (Types.ObjectId.isValid(facilityId)) {
+      query.facilityId = { $in: [facilityId, new Types.ObjectId(facilityId)] };
     } else {
-      query.shelterId = shelterId;
+      query.facilityId = facilityId;
     }
 
     // Filter by clientId - find client and get enrollId
@@ -278,12 +278,12 @@ export class UsersService {
     if (clientId) {
       // First, try to find client by ObjectId if it's a valid ObjectId
       if (Types.ObjectId.isValid(clientId)) {
-        const clientQuery: any = { _id: new Types.ObjectId(clientId), shelterId };
+        const clientQuery: any = { _id: new Types.ObjectId(clientId), facilityId };
         const client = await this.clientModel.findOne(clientQuery).lean().exec();
         if (client) {
           // Try to find user by matching client email/phone with user email/phone
-          const userByEmail = await this.userModel.findOne({ email: client.email, shelterId }).lean().exec();
-          const userByPhone = await this.userModel.findOne({ phone: client.phone, shelterId }).lean().exec();
+          const userByEmail = await this.userModel.findOne({ email: client.email, facilityId }).lean().exec();
+          const userByPhone = await this.userModel.findOne({ phone: client.phone, facilityId }).lean().exec();
           const matchingUser = userByEmail || userByPhone;
           if (matchingUser) {
             enrollIdFilter = matchingUser.enrollId || matchingUser.id;
@@ -343,7 +343,7 @@ export class UsersService {
       }
 
       // Search by Room Number - find rooms matching the search term and get enrollIds from beds
-      const roomQuery: any = { roomNumber: { $regex: searchTrimmed, $options: 'i' }, shelterId };
+      const roomQuery: any = { roomNumber: { $regex: searchTrimmed, $options: 'i' }, facilityId };
       const matchingRooms = await this.roomModel.find(roomQuery).lean().exec();
 
       const enrollIdsFromRooms: (number | string)[] = [];
@@ -402,19 +402,19 @@ export class UsersService {
     // Enrich with bed information
     users = await this.enrichWithBedInfo(users, roomNumber);
 
-    return this.enrichWithShelterName(users);
+    return this.enrichWithFacilityName(users);
   }
 
   // Get users created by an employee - with filtering
-  async findByEmployee(employeeId: string, shelterId: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50) {
+  async findByEmployee(employeeId: string, facilityId: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50) {
     const query: any = {
       createdByEmployeeId: employeeId
     };
 
-    if (Types.ObjectId.isValid(shelterId)) {
-      query.shelterId = { $in: [shelterId, new Types.ObjectId(shelterId)] };
+    if (Types.ObjectId.isValid(facilityId)) {
+      query.facilityId = { $in: [facilityId, new Types.ObjectId(facilityId)] };
     } else {
-      query.shelterId = shelterId;
+      query.facilityId = facilityId;
     }
 
     // Filter by clientId - find client and get enrollId
@@ -423,12 +423,12 @@ export class UsersService {
     if (clientId) {
       // First, try to find client by ObjectId if it's a valid ObjectId
       if (Types.ObjectId.isValid(clientId)) {
-        const clientQuery: any = { _id: new Types.ObjectId(clientId), shelterId };
+        const clientQuery: any = { _id: new Types.ObjectId(clientId), facilityId };
         const client = await this.clientModel.findOne(clientQuery).lean().exec();
         if (client) {
           // Try to find user by matching client email/phone with user email/phone
-          const userByEmail = await this.userModel.findOne({ email: client.email, shelterId, createdByEmployeeId: employeeId }).lean().exec();
-          const userByPhone = await this.userModel.findOne({ phone: client.phone, shelterId, createdByEmployeeId: employeeId }).lean().exec();
+          const userByEmail = await this.userModel.findOne({ email: client.email, facilityId, createdByEmployeeId: employeeId }).lean().exec();
+          const userByPhone = await this.userModel.findOne({ phone: client.phone, facilityId, createdByEmployeeId: employeeId }).lean().exec();
           const matchingUser = userByEmail || userByPhone;
           if (matchingUser) {
             enrollIdFilter = matchingUser.enrollId || matchingUser.id;
@@ -488,7 +488,7 @@ export class UsersService {
       }
 
       // Search by Room Number - find rooms matching the search term and get enrollIds from beds
-      const roomQuery: any = { roomNumber: { $regex: searchTrimmed, $options: 'i' }, shelterId };
+      const roomQuery: any = { roomNumber: { $regex: searchTrimmed, $options: 'i' }, facilityId };
       const matchingRooms = await this.roomModel.find(roomQuery).lean().exec();
 
       const enrollIdsFromRooms: (number | string)[] = [];
@@ -544,64 +544,64 @@ export class UsersService {
     // Enrich with bed information
     users = await this.enrichWithBedInfo(users, roomNumber);
 
-    return this.enrichWithShelterName(users);
+    return this.enrichWithFacilityName(users);
   }
 
   // Get user by ID
   async findById(id: number) {
     const user = await this.userModel.findOne({ id }).lean().exec();
     if (!user) return null;
-    const [enriched] = await this.enrichWithShelterName([user]);
+    const [enriched] = await this.enrichWithFacilityName([user]);
     return enriched;
   }
 
   // Get users by customer ID
   async findByCustomerId(customerId: number) {
     const users = await this.userModel.find({ customerId }).sort({ name: 1 }).lean().exec();
-    return this.enrichWithShelterName(users);
+    return this.enrichWithFacilityName(users);
   }
 
   // Get users by department ID
   async findByDepartmentId(departmentId: number) {
     const users = await this.userModel.find({ departmentId }).sort({ name: 1 }).lean().exec();
-    return this.enrichWithShelterName(users);
+    return this.enrichWithFacilityName(users);
   }
 
   // Get users by staff number
   async findByStaffNumber(staffNumber: string) {
     const users = await this.userModel.find({ staffNumber }).sort({ name: 1 }).lean().exec();
-    return this.enrichWithShelterName(users);
+    return this.enrichWithFacilityName(users);
   }
 
   // Add user to external API and local database
-  async addUser(addUserDto: AddUserDto, shelterId: string, employeeId?: string) {
+  async addUser(addUserDto: AddUserDto, facilityId: string, employeeId?: string) {
     // Check rate limit before calling live server API
-    await this.checkRateLimit('CLIENTS', shelterId);
+    await this.checkRateLimit('CLIENTS', facilityId);
 
-    // Get shelter to retrieve token and customerId
-    const shelter = await this.shelterModel.findById(shelterId).exec();
-    if (!shelter) {
-      throw new BadRequestException(`Shelter with ID ${shelterId} not found`);
+    // Get facility to retrieve token and customerId
+    const facility = await this.facilityModel.findById(facilityId).exec();
+    if (!facility) {
+      throw new BadRequestException(`Facility with ID ${facilityId} not found`);
     }
 
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
-    // Use shelter's token/customerId or fallback to config
-    const apiToken = shelter.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
-    const customerId = shelter.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+    // Use facility's token/customerId or fallback to config
+    const apiToken = facility.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+    const customerId = facility.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
 
     // Check if user already exists (by id/enrollId) - check BEFORE calling external API
     const existing = await this.userModel.findOne({ id: addUserDto.enrollId });
 
-    // Check for duplicate phone within the same shelter (if phone is provided)
+    // Check for duplicate phone within the same facility (if phone is provided)
     // Validate BEFORE calling external API to fail fast
     if (addUserDto.phone) {
       const existingUserByPhone = await this.userModel.findOne({
         phone: addUserDto.phone,
-        shelterId: shelterId,
+        facilityId: facilityId,
       }).exec();
       // If found a user with same phone, and it's not the current user being updated, throw error
       if (existingUserByPhone && (!existing || existingUserByPhone._id.toString() !== existing._id.toString())) {
-        throw new ConflictException(`User with phone ${addUserDto.phone} already exists in this shelter`);
+        throw new ConflictException(`User with phone ${addUserDto.phone} already exists in this facility`);
       }
     }
 
@@ -618,7 +618,7 @@ export class UsersService {
     }
 
     // Prepare request body for external API
-    // NOTE: Do NOT include phone, shelterId, or createdByEmployeeId - these are ONLY for our local databases
+    // NOTE: Do NOT include phone, facilityId, or createdByEmployeeId - these are ONLY for our local databases
     // The external API only accepts: enrollId, staffNumber, name, departmentId, punchPwd
     const requestBody = {
       apiToken,
@@ -655,7 +655,7 @@ export class UsersService {
       this.logger.log(`User successfully added to external API: ${response.data.msg || 'Success'}`);
 
       // Save to local database
-      // NOTE: phone, email, caresId, shelterId, and createdByEmployeeId are ONLY for our local database, NOT sent to external API
+      // NOTE: phone, email, caresId, facilityId, and createdByEmployeeId are ONLY for our local database, NOT sent to external API
       const userData: CreateUserDto = {
         id: addUserDto.enrollId, // Use enrollId as id
         enrollId: addUserDto.enrollId.toString(),
@@ -668,7 +668,7 @@ export class UsersService {
         icCard: addUserDto.caresId, // caresId maps to icCard in entity, ONLY stored in our local database, NOT sent to external API
         sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender || undefined, // gender maps to sex, ONLY stored in our local database, NOT sent to external API
         customerId: parseInt(customerId, 10),
-        shelterId: shelterId, // Only for our local database - NOT sent to external API
+        facilityId: facilityId, // Only for our local database - NOT sent to external API
         createdByEmployeeId: employeeId, // Only for our local database - NOT sent to external API
       };
       if (existing) {
@@ -713,7 +713,7 @@ export class UsersService {
     // Check rate limit before calling live server API
     await this.checkRateLimit('CLIENTS');
 
-    // Get shelterId from first user to determine which shelter's credentials to use
+    // Get facilityId from first user to determine which facility's credentials to use
     const firstEnrollId = removeUserDto.enrollId[0];
     const firstEnrollIdStr = typeof firstEnrollId === 'number' ? firstEnrollId.toString() : String(firstEnrollId);
     const firstUser = await this.userModel.findOne({
@@ -726,18 +726,18 @@ export class UsersService {
     let apiToken: string;
     let customerId: string;
 
-    if (firstUser && firstUser.shelterId) {
-      const shelter = await this.shelterModel.findById(firstUser.shelterId).exec();
-      if (shelter) {
-        apiToken = shelter.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
-        customerId = shelter.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+    if (firstUser && firstUser.facilityId) {
+      const facility = await this.facilityModel.findById(firstUser.facilityId).exec();
+      if (facility) {
+        apiToken = facility.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+        customerId = facility.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
       } else {
-        // Fallback to config if shelter not found
+        // Fallback to config if facility not found
         apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
         customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
       }
     } else {
-      // Fallback to config if no user found or no shelterId
+      // Fallback to config if no user found or no facilityId
       apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
       customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
     }
@@ -910,7 +910,7 @@ export class UsersService {
     // Check rate limit before calling live server API
     await this.checkRateLimit('CLIENTS');
 
-    // Find user in local database first to get shelterId
+    // Find user in local database first to get facilityId
     const enrollIdStr = updateUserDto.enrollId.toString();
     const enrollIdNum = typeof updateUserDto.enrollId === 'number' ? updateUserDto.enrollId : parseInt(enrollIdStr, 10);
 
@@ -932,29 +932,29 @@ export class UsersService {
 
     this.logger.log(`✅ Found user in staff_users: id=${existingUser.id}, enrollId="${existingUser.enrollId}", name="${existingUser.name}"`);
 
-    // Get shelter to retrieve token and customerId
-    let shelterId: string | undefined;
-    if (existingUser.shelterId) {
-      shelterId = existingUser.shelterId.toString();
-    } else if (updateUserDto.shelterId) {
-      shelterId = updateUserDto.shelterId;
+    // Get facility to retrieve token and customerId
+    let facilityId: string | undefined;
+    if (existingUser.facilityId) {
+      facilityId = existingUser.facilityId.toString();
+    } else if (updateUserDto.facilityId) {
+      facilityId = updateUserDto.facilityId;
     }
 
     let apiToken: string;
     let customerId: string;
 
-    if (shelterId) {
-      const shelter = await this.shelterModel.findById(shelterId).exec();
-      if (shelter) {
-        apiToken = shelter.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
-        customerId = shelter.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+    if (facilityId) {
+      const facility = await this.facilityModel.findById(facilityId).exec();
+      if (facility) {
+        apiToken = facility.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+        customerId = facility.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
       } else {
-        // Fallback to config if shelter not found
+        // Fallback to config if facility not found
         apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
         customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
       }
     } else {
-      // Fallback to config if no shelterId
+      // Fallback to config if no facilityId
       apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
       customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
     }
@@ -1050,13 +1050,13 @@ export class UsersService {
       // Map caresId to icCard field in entity
       updateData.icCard = updateUserDto.caresId;
     }
-    if (updateUserDto.shelterId !== undefined) {
-      // Validate that the new shelter exists
-      const newShelter = await this.shelterModel.findById(updateUserDto.shelterId).exec();
-      if (!newShelter) {
-        throw new BadRequestException(`Shelter with ID ${updateUserDto.shelterId} not found`);
+    if (updateUserDto.facilityId !== undefined) {
+      // Validate that the new facility exists
+      const newFacility = await this.facilityModel.findById(updateUserDto.facilityId).exec();
+      if (!newFacility) {
+        throw new BadRequestException(`Facility with ID ${updateUserDto.facilityId} not found`);
       }
-      updateData.shelterId = updateUserDto.shelterId;
+      updateData.facilityId = updateUserDto.facilityId;
     }
 
     let localUpdateSuccess = false;
@@ -1114,7 +1114,7 @@ export class UsersService {
     return result;
   }
 
-  async bulkUpload(uploadExcelDto: UploadExcelDto, shelterId: string, employeeId?: string) {
+  async bulkUpload(uploadExcelDto: UploadExcelDto, facilityId: string, employeeId?: string) {
     try {
       // Convert Base64 to buffer - handle different Base64 formats
       let base64Data = uploadExcelDto.file;
@@ -1202,7 +1202,7 @@ export class UsersService {
           };
 
           // Call addUser which adds to both external API and local DB
-          await this.addUser(addUserDto, shelterId, employeeId);
+          await this.addUser(addUserDto, facilityId, employeeId);
           results.created++;
           this.logger.log(`User created via bulk upload: ${name} (enrollId: ${enrollIdNum})`);
 
@@ -1236,61 +1236,61 @@ export class UsersService {
     return undefined;
   }
 
-  // Helper: Enrich user objects with shelterName
-  private async enrichWithShelterName(users: Array<any>): Promise<Array<any>> {
+  // Helper: Enrich user objects with facilityName
+  private async enrichWithFacilityName(users: Array<any>): Promise<Array<any>> {
     if (!users || users.length === 0) return [];
 
-    // Collect unique shelterIds (handle both string and ObjectId formats)
-    const shelterIds = [...new Set(
+    // Collect unique facilityIds (handle both string and ObjectId formats)
+    const facilityIds = [...new Set(
       users
         .map(u => {
-          if (!u.shelterId) return null;
+          if (!u.facilityId) return null;
           // Convert to string for consistent handling
-          if (typeof u.shelterId === 'string') return u.shelterId;
-          if (u.shelterId && typeof u.shelterId.toString === 'function') return u.shelterId.toString();
-          return String(u.shelterId);
+          if (typeof u.facilityId === 'string') return u.facilityId;
+          if (u.facilityId && typeof u.facilityId.toString === 'function') return u.facilityId.toString();
+          return String(u.facilityId);
         })
         .filter((id): id is string => !!id)
     )];
 
-    if (shelterIds.length === 0) {
-      // No shelterIds, just return users with shelterName null, and map gender/caresId
+    if (facilityIds.length === 0) {
+      // No facilityIds, just return users with facilityName null, and map gender/caresId
       return users.map(u => ({
         ...u,
-        shelterName: null,
+        facilityName: null,
         gender: u.sex === '0' ? 'Male' : u.sex === '1' ? 'Female' : u.sex || null,
         caresId: u.icCard || null,
       }));
     }
 
     // Convert valid ObjectIds for querying
-    const objectIds = shelterIds
+    const objectIds = facilityIds
       .filter(id => Types.ObjectId.isValid(id))
       .map(id => new Types.ObjectId(id));
 
-    // Fetch shelters by ObjectId
-    const shelters = await this.shelterModel
+    // Fetch facilities by ObjectId
+    const facilities = await this.facilityModel
       .find({ _id: { $in: objectIds } })
       .select('_id name')
       .lean()
       .exec();
 
-    this.logger.debug(`Found ${shelters.length} shelters for ${shelterIds.length} unique shelterIds`);
+    this.logger.debug(`Found ${facilities.length} facilities for ${facilityIds.length} unique facilityIds`);
 
-    // Create map of shelterId (in multiple formats) -> shelterName
-    const shelterMap = new Map<string, string>();
-    shelters.forEach(shelter => {
-      const shelterIdStr = shelter._id.toString();
+    // Create map of facilityId (in multiple formats) -> facilityName
+    const facilityMap = new Map<string, string>();
+    facilities.forEach(facility => {
+      const facilityIdStr = facility._id.toString();
       // Store in multiple formats for matching
-      shelterMap.set(shelterIdStr, shelter.name);
-      shelterMap.set(shelter._id.toString(), shelter.name);
+      facilityMap.set(facilityIdStr, facility.name);
+      facilityMap.set(facility._id.toString(), facility.name);
       // Also try with the ObjectId itself
-      if (shelter._id instanceof Types.ObjectId) {
-        shelterMap.set(shelter._id.toHexString(), shelter.name);
+      if (facility._id instanceof Types.ObjectId) {
+        facilityMap.set(facility._id.toHexString(), facility.name);
       }
     });
 
-    // Enrich users with shelterName and map gender/caresId
+    // Enrich users with facilityName and map gender/caresId
     // Use Promise.all to handle async lookups for users not found in batch
     const enrichedUsers = await Promise.all(
       users.map(async (user) => {
@@ -1299,60 +1299,60 @@ export class UsersService {
           gender: user.sex === '0' ? 'Male' : user.sex === '1' ? 'Female' : user.sex || null,
           caresId: user.icCard || null,
         };
-        if (!user.shelterId) {
-          return { ...baseUser, shelterName: null };
+        if (!user.facilityId) {
+          return { ...baseUser, facilityName: null };
         }
 
-        // Convert user's shelterId to string for matching
-        let userShelterIdStr: string;
-        if (typeof user.shelterId === 'string') {
-          userShelterIdStr = user.shelterId;
-        } else if (user.shelterId && typeof user.shelterId.toString === 'function') {
-          userShelterIdStr = user.shelterId.toString();
+        // Convert user's facilityId to string for matching
+        let userFacilityIdStr: string;
+        if (typeof user.facilityId === 'string') {
+          userFacilityIdStr = user.facilityId;
+        } else if (user.facilityId && typeof user.facilityId.toString === 'function') {
+          userFacilityIdStr = user.facilityId.toString();
         } else {
-          userShelterIdStr = String(user.shelterId);
+          userFacilityIdStr = String(user.facilityId);
         }
 
-        // Try to find shelter name from map
-        let shelterName = shelterMap.get(userShelterIdStr);
+        // Try to find facility name from map
+        let facilityName = facilityMap.get(userFacilityIdStr);
 
         // If not found and it's a valid ObjectId, try different formats
-        if (!shelterName && Types.ObjectId.isValid(userShelterIdStr)) {
+        if (!facilityName && Types.ObjectId.isValid(userFacilityIdStr)) {
           try {
-            const objectId = new Types.ObjectId(userShelterIdStr);
+            const objectId = new Types.ObjectId(userFacilityIdStr);
             // Try different string formats
-            shelterName = shelterMap.get(objectId.toString()) ||
-              shelterMap.get(objectId.toHexString()) ||
-              shelterMap.get(objectId.toJSON());
+            facilityName = facilityMap.get(objectId.toString()) ||
+              facilityMap.get(objectId.toHexString()) ||
+              facilityMap.get(objectId.toJSON());
           } catch (e) {
             // Invalid ObjectId format, continue
           }
         }
 
         // If still not found, try individual query (fallback)
-        if (!shelterName && Types.ObjectId.isValid(userShelterIdStr)) {
+        if (!facilityName && Types.ObjectId.isValid(userFacilityIdStr)) {
           try {
-            const shelter = await this.shelterModel
-              .findById(userShelterIdStr)
+            const facility = await this.facilityModel
+              .findById(userFacilityIdStr)
               .select('name')
               .lean()
               .exec();
 
-            if (shelter) {
-              shelterName = shelter.name;
+            if (facility) {
+              facilityName = facility.name;
               // Cache it in the map for future use
-              shelterMap.set(userShelterIdStr, shelter.name);
+              facilityMap.set(userFacilityIdStr, facility.name);
             } else {
-              this.logger.warn(`Shelter not found for shelterId: ${userShelterIdStr} (user: ${user.name || user.id})`);
+              this.logger.warn(`Facility not found for facilityId: ${userFacilityIdStr} (user: ${user.name || user.id})`);
             }
           } catch (error) {
-            this.logger.warn(`Error looking up shelter for shelterId: ${userShelterIdStr} - ${error.message}`);
+            this.logger.warn(`Error looking up facility for facilityId: ${userFacilityIdStr} - ${error.message}`);
           }
         }
 
         return {
           ...baseUser,
-          shelterName: shelterName || null,
+          facilityName: facilityName || null,
         };
       })
     );
@@ -1443,7 +1443,7 @@ export class UsersService {
   }
 
   // Get bed history by client ID
-  async getBedHistoryByClientId(clientId: string, shelterId?: string) {
+  async getBedHistoryByClientId(clientId: string, facilityId?: string) {
     // Find client - convert clientId to ObjectId if valid
     let clientQuery: any = {};
 
@@ -1453,35 +1453,35 @@ export class UsersService {
       clientQuery._id = clientId;
     }
 
-    // If shelterId is provided, convert to ObjectId and filter
-    if (shelterId) {
-      if (Types.ObjectId.isValid(shelterId)) {
-        clientQuery.shelterId = new Types.ObjectId(shelterId);
+    // If facilityId is provided, convert to ObjectId and filter
+    if (facilityId) {
+      if (Types.ObjectId.isValid(facilityId)) {
+        clientQuery.facilityId = new Types.ObjectId(facilityId);
       } else {
-        clientQuery.shelterId = shelterId;
+        clientQuery.facilityId = facilityId;
       }
     }
 
     const client = await this.clientModel.findOne(clientQuery).lean().exec();
 
     if (!client) {
-      // Try to find client without shelterId filter to give better error message
+      // Try to find client without facilityId filter to give better error message
       let clientExists = false;
-      if (shelterId) {
+      if (facilityId) {
         const checkQuery: any = {};
         if (Types.ObjectId.isValid(clientId)) {
           checkQuery._id = new Types.ObjectId(clientId);
         } else {
           checkQuery._id = clientId;
         }
-        const clientWithoutShelter = await this.clientModel.findOne(checkQuery).lean().exec();
-        if (clientWithoutShelter) {
+        const clientWithoutFacility = await this.clientModel.findOne(checkQuery).lean().exec();
+        if (clientWithoutFacility) {
           clientExists = true;
         }
       }
 
       if (clientExists) {
-        throw new BadRequestException(`Client with ID ${clientId} not found in this shelter. The client belongs to a different shelter.`);
+        throw new BadRequestException(`Client with ID ${clientId} not found in this facility. The client belongs to a different facility.`);
       } else {
         throw new BadRequestException(`Client with ID ${clientId} not found`);
       }
@@ -1489,9 +1489,9 @@ export class UsersService {
 
     // Find user by matching client email/phone
     const userQuery: any = {};
-    if (shelterId) {
-      // Convert shelterId to string for user query (users store shelterId as string)
-      userQuery.shelterId = shelterId;
+    if (facilityId) {
+      // Convert facilityId to string for user query (users store facilityId as string)
+      userQuery.facilityId = facilityId;
     }
 
     const userByEmail = await this.userModel.findOne({ ...userQuery, email: client.email }).lean().exec();
@@ -1523,12 +1523,12 @@ export class UsersService {
         { enrollId: enrollId?.toString() },
       ],
     };
-    if (shelterId) {
-      // Convert shelterId to ObjectId for check-in/check-out query
-      if (Types.ObjectId.isValid(shelterId)) {
-        historyQuery.shelterId = new Types.ObjectId(shelterId);
+    if (facilityId) {
+      // Convert facilityId to ObjectId for check-in/check-out query
+      if (Types.ObjectId.isValid(facilityId)) {
+        historyQuery.facilityId = new Types.ObjectId(facilityId);
       } else {
-        historyQuery.shelterId = shelterId;
+        historyQuery.facilityId = facilityId;
       }
     }
 
@@ -1553,11 +1553,11 @@ export class UsersService {
 
     // Also get current bed assignment from rooms
     const roomQuery: any = {};
-    if (shelterId) {
-      if (Types.ObjectId.isValid(shelterId)) {
-        roomQuery.shelterId = new Types.ObjectId(shelterId);
+    if (facilityId) {
+      if (Types.ObjectId.isValid(facilityId)) {
+        roomQuery.facilityId = new Types.ObjectId(facilityId);
       } else {
-        roomQuery.shelterId = shelterId;
+        roomQuery.facilityId = facilityId;
       }
     }
 
@@ -1678,7 +1678,7 @@ export class UsersService {
   }
 
   // Get bed history by enrollId
-  async getBedHistoryByEnrollId(enrollId: string | number, shelterId?: string) {
+  async getBedHistoryByEnrollId(enrollId: string | number, facilityId?: string) {
     // Convert enrollId to number if it's a string
     const enrollIdNum = typeof enrollId === 'string' ? parseInt(enrollId, 10) : enrollId;
 
@@ -1695,14 +1695,14 @@ export class UsersService {
       ],
     };
 
-    if (shelterId) {
-      userQuery.shelterId = shelterId;
+    if (facilityId) {
+      userQuery.facilityId = facilityId;
     }
 
     const user = await this.userModel.findOne(userQuery).lean().exec();
 
     if (!user) {
-      throw new BadRequestException(`User with enrollId ${enrollId} not found${shelterId ? ' in this shelter' : ''}`);
+      throw new BadRequestException(`User with enrollId ${enrollId} not found${facilityId ? ' in this facility' : ''}`);
     }
 
     // Find client by matching email/phone with user
@@ -1713,11 +1713,11 @@ export class UsersService {
       ],
     };
 
-    if (shelterId) {
-      if (Types.ObjectId.isValid(shelterId)) {
-        clientQuery.shelterId = new Types.ObjectId(shelterId);
+    if (facilityId) {
+      if (Types.ObjectId.isValid(facilityId)) {
+        clientQuery.facilityId = new Types.ObjectId(facilityId);
       } else {
-        clientQuery.shelterId = shelterId;
+        clientQuery.facilityId = facilityId;
       }
     }
 
@@ -1732,11 +1732,11 @@ export class UsersService {
       ],
     };
 
-    if (shelterId) {
-      if (Types.ObjectId.isValid(shelterId)) {
-        historyQuery.shelterId = new Types.ObjectId(shelterId);
+    if (facilityId) {
+      if (Types.ObjectId.isValid(facilityId)) {
+        historyQuery.facilityId = new Types.ObjectId(facilityId);
       } else {
-        historyQuery.shelterId = shelterId;
+        historyQuery.facilityId = facilityId;
       }
     }
 
@@ -1800,11 +1800,11 @@ export class UsersService {
 
     // Also get current bed assignment from rooms
     const roomQuery: any = {};
-    if (shelterId) {
-      if (Types.ObjectId.isValid(shelterId)) {
-        roomQuery.shelterId = new Types.ObjectId(shelterId);
+    if (facilityId) {
+      if (Types.ObjectId.isValid(facilityId)) {
+        roomQuery.facilityId = new Types.ObjectId(facilityId);
       } else {
-        roomQuery.shelterId = shelterId;
+        roomQuery.facilityId = facilityId;
       }
     }
 

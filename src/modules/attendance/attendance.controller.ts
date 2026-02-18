@@ -48,13 +48,13 @@ export class AttendanceController {
   }
 
   @Get()
-  // Get attendance records - automatically filtered by shelter and optionally by machineType
-  // Flow: Shelter creates Machine (device) -> Machine has series + shelterId + machineType
-  //       -> Attendance comes with series -> system checks if series belongs to shelter's devices
-  //       -> When shelter queries, only sees attendance from their machines (by series match)
+  // Get attendance records - automatically filtered by facility and optionally by machineType
+  // Flow: Facility creates Machine (device) -> Machine has series + facilityId + machineType
+  //       -> Attendance comes with series -> system checks if series belongs to facility's devices
+  //       -> When facility queries, only sees attendance from their machines (by series match)
   //       -> If machineType provided, only shows attendance from machines of that type
-  // Supports all filters: enrollId, clientName, machineType, checkIn, series, startdate, enddate, machineFor, bedNumber, shelterId
-  // When no shelterId is provided (admin), shows all shelters' attendance data
+  // Supports all filters: enrollId, clientName, machineType, checkIn, series, startdate, enddate, machineFor, bedNumber, facilityId
+  // When no facilityId is provided (admin), shows all facilities' attendance data
   async findAll(
     @Query('page') page?: string,
     @Query('limit') limit?: string,
@@ -67,7 +67,7 @@ export class AttendanceController {
     @Query('checkIn') checkIn?: string, // "true" for arrival (inout=0), "false" for departure (inout=1)
     @Query('series') series?: string,
     @Query('bedNumber') bedNumber?: string,
-    @Query('shelterId') shelterIdParam?: string, // For admin to filter by shelter (if not provided, shows all shelters)
+    @Query('facilityId') facilityIdParam?: string, // For admin to filter by facility (if not provided, shows all facilities)
     @Query('atten') atten?: string, // Filter: exclude meal-related remarks (Breakfast, Lunch, Dinner)
     @Query('meals') meals?: string, // Filter: only show meal-related remarks (Breakfast, Lunch, Dinner)
     @Query('remark') remark?: string, // Filter by specific remark: Breakfast, Lunch, or Dinner
@@ -75,32 +75,32 @@ export class AttendanceController {
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 10;
-    // Get shelterId from token - only attendance from this shelter's machines will be shown
-    // For admin (no token shelterId), use query param if provided
-    // If no shelterId is provided (neither from token nor query param), show all shelters' data
-    const tokenShelterId = req?.user?.shelterId;
+    // Get facilityId from token - only attendance from this facility's machines will be shown
+    // For admin (no token facilityId), use query param if provided
+    // If no facilityId is provided (neither from token nor query param), show all facilities' data
+    const tokenFacilityId = req?.user?.facilityId;
     const userRole = req?.user?.role;
     const employeeId = req?.user?.employeeId;
 
-    // For shelter users and staff/employee users, always use token shelterId
-    // For admin users, use query param if provided, otherwise undefined (shows all shelters)
-    let shelterId: string | undefined;
+    // For facility users and staff/employee users, always use token facilityId
+    // For admin users, use query param if provided, otherwise undefined (shows all facilities)
+    let facilityId: string | undefined;
     if (userRole === 'admin') {
-      // Admin user - use query param if provided, otherwise undefined (shows all shelters)
-      shelterId = shelterIdParam || undefined;
-    } else if (tokenShelterId) {
-      // Shelter user or Staff/Employee user - always filter by their shelter (from token)
-      // Employee token already contains shelterId of the shelter they belong to
-      shelterId = tokenShelterId;
+      // Admin user - use query param if provided, otherwise undefined (shows all facilities)
+      facilityId = facilityIdParam || undefined;
+    } else if (tokenFacilityId) {
+      // Facility user or Staff/Employee user - always filter by their facility (from token)
+      // Employee token already contains facilityId of the facility they belong to
+      facilityId = tokenFacilityId;
     } else {
       // Other users - use query param if provided
-      shelterId = shelterIdParam;
+      facilityId = facilityIdParam;
     }
 
     return this.attendanceService.findAll({
       page: pageNum,
       limit: limitNum,
-      shelterId,
+      facilityId,
       startDate,
       endDate,
       machineType,
@@ -118,20 +118,20 @@ export class AttendanceController {
 
   @Get('staff/:staffId')
   async findByStaffId(@Param('staffId') staffId: string, @Request() req?: any) {
-    const shelterId = req?.user?.shelterId;
-    return this.attendanceService.findByStaffId(parseInt(staffId, 10), shelterId);
+    const facilityId = req?.user?.facilityId;
+    return this.attendanceService.findByStaffId(parseInt(staffId, 10), facilityId);
   }
 
   @Get('staff-number/:staffNumber')
   async findByStaffNumber(@Param('staffNumber') staffNumber: string, @Request() req?: any) {
-    const shelterId = req?.user?.shelterId;
-    return this.attendanceService.findByStaffNumber(staffNumber, shelterId);
+    const facilityId = req?.user?.facilityId;
+    return this.attendanceService.findByStaffNumber(staffNumber, facilityId);
   }
 
   @Get('customer/:customerId')
   async findByCustomerId(@Param('customerId') customerId: string, @Request() req?: any) {
-    const shelterId = req?.user?.shelterId;
-    return this.attendanceService.findByCustomerId(parseInt(customerId, 10), shelterId);
+    const facilityId = req?.user?.facilityId;
+    return this.attendanceService.findByCustomerId(parseInt(customerId, 10), facilityId);
   }
 
   @Get('date-range')
@@ -140,8 +140,8 @@ export class AttendanceController {
     @Query('endDate') endDate: string,
     @Request() req?: any,
   ) {
-    const shelterId = req?.user?.shelterId;
-    return this.attendanceService.findByDateRange(startDate, endDate, shelterId);
+    const facilityId = req?.user?.facilityId;
+    return this.attendanceService.findByDateRange(startDate, endDate, facilityId);
   }
 
   @Post('sync-now')
@@ -155,17 +155,17 @@ export class AttendanceController {
     }
   }
 
-  @Post('backfill-shelter-ids')
+  @Post('backfill-facility-ids')
   @HttpCode(HttpStatus.OK)
-  async backfillShelterIds() {
-    return this.attendanceService.backfillShelterIds();
+  async backfillFacilityIds() {
+    return this.attendanceService.backfillFacilityIds();
   }
 
   @Get('debug/check-series/:series')
   @HttpCode(HttpStatus.OK)
   async checkSeries(@Param('series') series: string, @Request() req?: any) {
-    const shelterId = req?.user?.shelterId;
-    return this.attendanceService.checkDeviceSeriesMapping(series, shelterId);
+    const facilityId = req?.user?.facilityId;
+    return this.attendanceService.checkDeviceSeriesMapping(series, facilityId);
   }
 
   @Get('manual')
@@ -182,7 +182,7 @@ export class AttendanceController {
     @Query('machinetype') machineType?: string,
     @Query('machinefor') machineFor?: string,
     @Query('checkIn') checkIn?: string, // "true" for arrival (inout=0), "false" for departure (inout=1)
-    @Query('shelterId') shelterIdParam?: string,
+    @Query('facilityId') facilityIdParam?: string,
     @Query('atten') atten?: string, // Filter: exclude meal-related remarks (Breakfast, Lunch, Dinner)
     @Query('meals') meals?: string, // Filter: only show meal-related remarks (Breakfast, Lunch, Dinner)
     @Query('remark') remark?: string, // Filter by specific remark: Breakfast, Lunch, or Dinner
@@ -191,26 +191,26 @@ export class AttendanceController {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 50;
 
-    // Get shelterId: for admin, use query param if provided; for shelter users, always use token shelterId
+    // Get facilityId: for admin, use query param if provided; for facility users, always use token facilityId
     const userRole = req?.user?.role;
-    const tokenShelterId = req?.user?.shelterId;
-    let shelterId: string | undefined;
+    const tokenFacilityId = req?.user?.facilityId;
+    let facilityId: string | undefined;
 
     if (userRole === 'admin') {
-      // Admin can use query param to filter by specific shelter, or see all if not provided
-      shelterId = shelterIdParam;
-    } else if (tokenShelterId) {
-      // Shelter users: always use their token shelterId (ignore query param for security)
-      shelterId = tokenShelterId;
+      // Admin can use query param to filter by specific facility, or see all if not provided
+      facilityId = facilityIdParam;
+    } else if (tokenFacilityId) {
+      // Facility users: always use their token facilityId (ignore query param for security)
+      facilityId = tokenFacilityId;
     } else {
       // Fallback: use query param if provided
-      shelterId = shelterIdParam;
+      facilityId = facilityIdParam;
     }
 
     return this.attendanceService.findAll({
       page: pageNum,
       limit: limitNum,
-      shelterId,
+      facilityId,
       startDate,
       endDate,
       enrollId: enrollId ? parseInt(enrollId, 10) : undefined,
@@ -244,12 +244,12 @@ export class AttendanceController {
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 50;
-    const shelterId = req?.user?.shelterId;
+    const facilityId = req?.user?.facilityId;
 
     return this.attendanceService.getAttendanceReport({
       page: pageNum,
       limit: limitNum,
-      shelterId,
+      facilityId,
       enrollId: enrollId ? parseInt(enrollId, 10) : undefined,
       clientName: clientName,
       machineType: machineType,

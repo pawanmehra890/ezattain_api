@@ -12,7 +12,7 @@ export class DepartmentsService {
     ) { }
 
     // Create single department record
-    async create(createDepartmentDto: CreateDepartmentDto, shelterId?: string) {
+    async create(createDepartmentDto: CreateDepartmentDto, facilityId?: string) {
         // If ID is provided, use legacy sync logic
         if (createDepartmentDto.id) {
             const existing = await this.departmentModel.findOne({ id: createDepartmentDto.id });
@@ -29,8 +29,8 @@ export class DepartmentsService {
 
         const data: any = { ...createDepartmentDto };
 
-        if (shelterId) {
-            data.shelterId = new Types.ObjectId(shelterId);
+        if (facilityId) {
+            data.facilityId = new Types.ObjectId(facilityId);
         }
 
         // If no ID provided, generate a random one (for backward compatibility if needed) or just skip it
@@ -43,7 +43,7 @@ export class DepartmentsService {
     }
 
     // Bulk create department records
-    async bulkCreate(bulkCreateDto: BulkCreateDepartmentDto, shelterId?: string) {
+    async bulkCreate(bulkCreateDto: BulkCreateDepartmentDto, facilityId?: string) {
         const results = {
             created: 0,
             updated: 0,
@@ -53,20 +53,20 @@ export class DepartmentsService {
         for (const departmentData of bulkCreateDto.rows) {
             try {
                 // Check if record with same ID already exists (duplicate check)
-                // If shelterId is provided, check for duplicate within that shelter only
+                // If facilityId is provided, check for duplicate within that facility only
                 const query: any = { id: departmentData.id };
-                if (shelterId) {
-                    query.shelterId = new Types.ObjectId(shelterId);
+                if (facilityId) {
+                    query.facilityId = new Types.ObjectId(facilityId);
                 }
 
                 const existing = await this.departmentModel.findOne(query);
 
                 if (existing) {
                     // Duplicate found - UPDATE existing record instead of creating new one
-                    // Ensure we don't overwrite the shelterId if it exists (though it should match query)
+                    // Ensure we don't overwrite the facilityId if it exists (though it should match query)
                     const updateData = { ...departmentData };
-                    if (shelterId) {
-                        (updateData as any).shelterId = new Types.ObjectId(shelterId);
+                    if (facilityId) {
+                        (updateData as any).facilityId = new Types.ObjectId(facilityId);
                     }
 
                     await this.departmentModel.findByIdAndUpdate(existing._id, updateData, {
@@ -76,8 +76,8 @@ export class DepartmentsService {
                 } else {
                     // New record - CREATE it
                     const createData: any = { ...departmentData };
-                    if (shelterId) {
-                        createData.shelterId = new Types.ObjectId(shelterId);
+                    if (facilityId) {
+                        createData.facilityId = new Types.ObjectId(facilityId);
                     }
 
                     await this.departmentModel.create(createData);
@@ -95,10 +95,10 @@ export class DepartmentsService {
     }
 
     // Get all departments
-    async findAll(shelterId?: string) {
+    async findAll(facilityId?: string) {
         const query: any = {};
-        if (shelterId) {
-            query.shelterId = new Types.ObjectId(shelterId);
+        if (facilityId) {
+            query.facilityId = new Types.ObjectId(facilityId);
         }
         return this.departmentModel.find(query).sort({ name: 1 }).exec();
     }

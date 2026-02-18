@@ -20,67 +20,67 @@ export class WorkOrderCategoryController {
   constructor(private readonly workOrderCategoryService: WorkOrderCategoryService) {}
 
   /**
-   * Create a new work order category (shelter-specific)
+   * Create a new work order category (facility-specific)
    */
   @Post()
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() createCategoryDto: CreateWorkOrderCategoryDto, @Request() req: any) {
-    const shelterId = req.user?.shelterId;
+    const facilityId = req.user?.facilityId;
 
-    if (!shelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
+    if (!facilityId) {
+      throw new BadRequestException('Facility ID not found in token');
     }
 
-    return this.workOrderCategoryService.create(createCategoryDto, shelterId);
+    return this.workOrderCategoryService.create(createCategoryDto, facilityId);
   }
 
   /**
-   * Get all categories for the current shelter
+   * Get all categories for the current facility
    */
   @Get()
   @HttpCode(HttpStatus.OK)
   async findAll(@Request() req: any) {
-    const shelterId = req.user?.shelterId;
+    const facilityId = req.user?.facilityId;
 
-    if (!shelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
+    if (!facilityId) {
+      throw new BadRequestException('Facility ID not found in token');
     }
 
-    return this.workOrderCategoryService.findAll(shelterId);
+    return this.workOrderCategoryService.findAll(facilityId);
   }
 
   /**
-   * Get all active categories for the current shelter
+   * Get all active categories for the current facility
    */
   @Get('active')
   @HttpCode(HttpStatus.OK)
   async findActive(@Request() req: any) {
-    const shelterId = req.user?.shelterId;
+    const facilityId = req.user?.facilityId;
 
-    if (!shelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
+    if (!facilityId) {
+      throw new BadRequestException('Facility ID not found in token');
     }
 
-    return this.workOrderCategoryService.findActiveCategories(shelterId);
+    return this.workOrderCategoryService.findActiveCategories(facilityId);
   }
 
   /**
-   * Get a single category by ID (must belong to the shelter)
+   * Get a single category by ID (must belong to the facility)
    */
   @Get(':id')
   @HttpCode(HttpStatus.OK)
   async findOne(@Param('id') id: string, @Request() req: any) {
-    const shelterId = req.user?.shelterId;
+    const facilityId = req.user?.facilityId;
 
-    if (!shelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
+    if (!facilityId) {
+      throw new BadRequestException('Facility ID not found in token');
     }
 
-    return this.workOrderCategoryService.findOne(id, shelterId);
+    return this.workOrderCategoryService.findOne(id, facilityId);
   }
 
   /**
-   * Update a category (must belong to the shelter)
+   * Update a category (must belong to the facility)
    */
   @Put(':id')
   @HttpCode(HttpStatus.OK)
@@ -89,27 +89,27 @@ export class WorkOrderCategoryController {
     @Body() updateCategoryDto: UpdateWorkOrderCategoryDto,
     @Request() req: any,
   ) {
-    const shelterId = req.user?.shelterId;
+    const facilityId = req.user?.facilityId;
 
-    if (!shelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
+    if (!facilityId) {
+      throw new BadRequestException('Facility ID not found in token');
     }
 
-    return this.workOrderCategoryService.update(id, updateCategoryDto, shelterId);
+    return this.workOrderCategoryService.update(id, updateCategoryDto, facilityId);
   }
 
   /**
-   * Delete a category (must belong to the shelter)
+   * Delete a category (must belong to the facility)
    */
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
   async remove(@Param('id') id: string, @Request() req: any) {
-    const shelterId = req.user?.shelterId;
+    const facilityId = req.user?.facilityId;
 
-    if (!shelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
+    if (!facilityId) {
+      throw new BadRequestException('Facility ID not found in token');
     }
 
-    return this.workOrderCategoryService.remove(id, shelterId);
+    return this.workOrderCategoryService.remove(id, facilityId);
   }
 }

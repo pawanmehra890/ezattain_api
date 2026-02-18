@@ -7,7 +7,7 @@ import { firstValueFrom } from 'rxjs';
 import { Client, ClientDocument } from './entities/client.entity';
 import { CreateClientDto } from './dto/create-client.dto';
 import { RemoveClientDto } from './dto/remove-client.dto';
-import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
+import { Facility, FacilityDocument } from '../facilities/entities/facility.entity';
 import { Employee, EmployeeDocument } from '../employees/entities/employee.entity';
 import { Attendance, AttendanceDocument } from '../attendance/entities/attendance.entity';
 import { ApiSyncLog, ApiSyncLogDocument } from '../../common/entities/api-sync-log.entity';
@@ -19,24 +19,24 @@ export class ClientsService {
 
   constructor(
     @InjectModel(Client.name) private clientModel: Model<ClientDocument>,
-    @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
+    @InjectModel(Facility.name) private facilityModel: Model<FacilityDocument>,
     @InjectModel(Employee.name) private employeeModel: Model<EmployeeDocument>,
     @InjectModel(Attendance.name) private attendanceModel: Model<AttendanceDocument>,
     @InjectModel(ApiSyncLog.name) private apiSyncLogModel: Model<ApiSyncLogDocument>,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
   ) {
-    // Fix email and phone indexes to be compound unique (email + shelterId, phone + shelterId)
+    // Fix email and phone indexes to be compound unique (email + facilityId, phone + facilityId)
     this.fixClientIndexes().catch(error => {
       this.logger.warn(`Failed to fix client indexes: ${error.message}`);
     });
   }
 
   // Check rate limit before calling live server API
-  private async checkRateLimit(module: string, shelterId?: string): Promise<void> {
+  private async checkRateLimit(module: string, facilityId?: string): Promise<void> {
     const query: any = { module };
-    if (shelterId) {
-      query.shelterId = new Types.ObjectId(shelterId);
+    if (facilityId) {
+      query.facilityId = new Types.ObjectId(facilityId);
     }
 
     const lastLog = await this.apiSyncLogModel
@@ -65,8 +65,8 @@ export class ClientsService {
   }
 
   /**
-   * Ensure email and phone indexes are compound unique (email + shelterId, phone + shelterId)
-   * This allows same email/phone in different shelters, but unique within each shelter
+   * Ensure email and phone indexes are compound unique (email + facilityId, phone + facilityId)
+   * This allows same email/phone in different facilities, but unique within each facility
    */
   private async fixClientIndexes() {
     try {
@@ -80,12 +80,12 @@ export class ClientsService {
         }
       }
 
-      // Create compound unique index on email + shelterId
+      // Create compound unique index on email + facilityId
       await this.clientModel.collection.createIndex(
-        { email: 1, shelterId: 1 },
-        { unique: true, name: 'email_1_shelterId_1' }
+        { email: 1, facilityId: 1 },
+        { unique: true, name: 'email_1_facilityId_1' }
       );
-      this.logger.log('Created compound unique index on email + shelterId');
+      this.logger.log('Created compound unique index on email + facilityId');
 
       // Fix phone index
       try {
@@ -97,12 +97,12 @@ export class ClientsService {
         }
       }
 
-      // Create compound unique index on phone + shelterId
+      // Create compound unique index on phone + facilityId
       await this.clientModel.collection.createIndex(
-        { phone: 1, shelterId: 1 },
-        { unique: true, name: 'phone_1_shelterId_1' }
+        { phone: 1, facilityId: 1 },
+        { unique: true, name: 'phone_1_facilityId_1' }
       );
-      this.logger.log('Created compound unique index on phone + shelterId');
+      this.logger.log('Created compound unique index on phone + facilityId');
     } catch (error: any) {
       this.logger.error(`Error fixing client indexes: ${error.message}`);
       // Don't throw - allow service to continue even if index fix fails
@@ -111,57 +111,57 @@ export class ClientsService {
 
   // Create client (by employee) - employeeId is required
   // This is for MANUAL client creation only - synced clients should NOT use this method
-  // NOTE: shelterId is ONLY for our local database - NEVER sent to any external API
+  // NOTE: facilityId is ONLY for our local database - NEVER sent to any external API
   async create(createClientDto: CreateClientDto, employeeId: string) {
     if (!employeeId) {
       throw new BadRequestException('Employee ID is required to create a client');
     }
 
-    // Verify employee exists and get their shelterId
-    // The employee's shelterId will be used to connect the client to the shelter
+    // Verify employee exists and get their facilityId
+    // The employee's facilityId will be used to connect the client to the facility
     const employee = await this.employeeModel.findById(employeeId).exec();
     if (!employee) {
       throw new NotFoundException(`Employee with ID ${employeeId} not found`);
     }
 
-    if (!employee.shelterId) {
-      throw new BadRequestException(`Employee with ID ${employeeId} does not have a shelter assigned`);
+    if (!employee.facilityId) {
+      throw new BadRequestException(`Employee with ID ${employeeId} does not have a facility assigned`);
     }
 
-    // Get shelterId from employee record (NOT from DTO or token)
-    // This shelterId is ONLY for our local database - NEVER sent to external API
-    const actualShelterId = employee.shelterId; // Keep as ObjectId
+    // Get facilityId from employee record (NOT from DTO or token)
+    // This facilityId is ONLY for our local database - NEVER sent to external API
+    const actualFacilityId = employee.facilityId; // Keep as ObjectId
 
-    // Verify shelter exists
-    const shelter = await this.shelterModel.findById(actualShelterId).exec();
-    if (!shelter) {
-      throw new NotFoundException(`Shelter with ID ${actualShelterId} not found`);
+    // Verify facility exists
+    const facility = await this.facilityModel.findById(actualFacilityId).exec();
+    if (!facility) {
+      throw new NotFoundException(`Facility with ID ${actualFacilityId} not found`);
     }
 
-    // Check for duplicate email within the same shelter (email is required)
+    // Check for duplicate email within the same facility (email is required)
     const existingClientByEmail = await this.clientModel.findOne({
       email: createClientDto.email,
-      shelterId: actualShelterId,
+      facilityId: actualFacilityId,
     }).exec();
     if (existingClientByEmail) {
-      throw new ConflictException(`Client with email ${createClientDto.email} already exists in this shelter`);
+      throw new ConflictException(`Client with email ${createClientDto.email} already exists in this facility`);
     }
 
-    // Check for duplicate phone within the same shelter (phone is required)
+    // Check for duplicate phone within the same facility (phone is required)
     const existingClientByPhone = await this.clientModel.findOne({
       phone: createClientDto.phone,
-      shelterId: actualShelterId,
+      facilityId: actualFacilityId,
     }).exec();
     if (existingClientByPhone) {
-      throw new ConflictException(`Client with phone ${createClientDto.phone} already exists in this shelter`);
+      throw new ConflictException(`Client with phone ${createClientDto.phone} already exists in this facility`);
     }
 
     // Create client in our local database
-    // NOTE: shelterId and createdByEmployeeId are ONLY for our local database
+    // NOTE: facilityId and createdByEmployeeId are ONLY for our local database
     // These fields are NEVER sent to any external API (clients are only stored locally)
     const client = new this.clientModel({
       ...createClientDto,
-      shelterId: actualShelterId, // From employee's shelter - ONLY for our database
+      facilityId: actualFacilityId, // From employee's facility - ONLY for our database
       createdByEmployeeId: employeeId, // Employee who created this - ONLY for our database
     });
 
@@ -169,17 +169,17 @@ export class ClientsService {
   }
 
   // Get all clients (filtered to only active clients)
-  // Optional filters: shelterId, search
+  // Optional filters: facilityId, search
   // If no filters provided, returns all active clients
-  async findAll(shelterId?: string, search?: string) {
+  async findAll(facilityId?: string, search?: string) {
     const baseConditions: any = {
       isActive: true,
       status: 'active'
     };
 
-    // Filter by shelterId if provided
-    if (shelterId) {
-      baseConditions.shelterId = new Types.ObjectId(shelterId);
+    // Filter by facilityId if provided
+    if (facilityId) {
+      baseConditions.facilityId = new Types.ObjectId(facilityId);
     }
 
     let finalQuery: any;
@@ -209,129 +209,129 @@ export class ClientsService {
     return this.clientModel.find(finalQuery).sort({ fullName: 1 }).exec();
   }
 
-  // Get all clients for a shelter (filtered to only active clients)
-  async findAllByShelter(shelterId: string) {
-    const shelterObjectId = new Types.ObjectId(shelterId);
+  // Get all clients for a facility (filtered to only active clients)
+  async findAllByFacility(facilityId: string) {
+    const facilityObjectId = new Types.ObjectId(facilityId);
     return this.clientModel.find({
-      shelterId: shelterObjectId,
+      facilityId: facilityObjectId,
       isActive: true,
       status: 'active'
     }).sort({ fullName: 1 }).exec();
   }
 
-  // Get client by ID (within shelter)
-  async findOne(id: string, shelterId: string) {
-    const shelterObjectId = new Types.ObjectId(shelterId);
-    const client = await this.clientModel.findOne({ _id: id, shelterId: shelterObjectId }).exec();
+  // Get client by ID (within facility)
+  async findOne(id: string, facilityId: string) {
+    const facilityObjectId = new Types.ObjectId(facilityId);
+    const client = await this.clientModel.findOne({ _id: id, facilityId: facilityObjectId }).exec();
     if (!client) {
-      throw new NotFoundException(`Client with ID ${id} not found in this shelter`);
+      throw new NotFoundException(`Client with ID ${id} not found in this facility`);
     }
     return client;
   }
 
   // Get clients created by an employee (filtered to only active clients)
-  async findByEmployee(employeeId: string, shelterId: string) {
-    const shelterObjectId = new Types.ObjectId(shelterId);
+  async findByEmployee(employeeId: string, facilityId: string) {
+    const facilityObjectId = new Types.ObjectId(facilityId);
     const employeeObjectId = new Types.ObjectId(employeeId);
     return this.clientModel.find({
       createdByEmployeeId: employeeObjectId,
-      shelterId: shelterObjectId,
+      facilityId: facilityObjectId,
       isActive: true,
       status: 'active',
     }).sort({ fullName: 1 }).exec();
   }
 
   // Update client
-  async update(id: string, shelterId: string, updateData: Partial<CreateClientDto>) {
-    // Find client by ID (don't restrict by shelterId initially, in case we're changing shelter)
+  async update(id: string, facilityId: string, updateData: Partial<CreateClientDto>) {
+    // Find client by ID (don't restrict by facilityId initially, in case we're changing facility)
     const client = await this.clientModel.findById(id).exec();
     if (!client) {
       throw new NotFoundException(`Client with ID ${id} not found`);
     }
 
-    // Determine the target shelterId (use new one if provided, otherwise keep current)
-    let targetShelterId: Types.ObjectId;
-    if (updateData.shelterId) {
-      // Validate that the new shelter exists
-      const newShelter = await this.shelterModel.findById(updateData.shelterId).exec();
-      if (!newShelter) {
-        throw new NotFoundException(`Shelter with ID ${updateData.shelterId} not found`);
+    // Determine the target facilityId (use new one if provided, otherwise keep current)
+    let targetFacilityId: Types.ObjectId;
+    if (updateData.facilityId) {
+      // Validate that the new facility exists
+      const newFacility = await this.facilityModel.findById(updateData.facilityId).exec();
+      if (!newFacility) {
+        throw new NotFoundException(`Facility with ID ${updateData.facilityId} not found`);
       }
-      targetShelterId = new Types.ObjectId(updateData.shelterId);
+      targetFacilityId = new Types.ObjectId(updateData.facilityId);
     } else {
-      // Use current shelterId or the one from token
-      targetShelterId = client.shelterId || new Types.ObjectId(shelterId);
+      // Use current facilityId or the one from token
+      targetFacilityId = client.facilityId || new Types.ObjectId(facilityId);
     }
 
-    // Check for duplicate email/phone in the TARGET shelter (where client will be after update)
-    const targetShelterIdStr = targetShelterId.toString();
+    // Check for duplicate email/phone in the TARGET facility (where client will be after update)
+    const targetFacilityIdStr = targetFacilityId.toString();
 
     if (updateData.email && updateData.email !== client.email) {
       const existing = await this.clientModel.findOne({
         email: updateData.email,
-        shelterId: targetShelterId,
+        facilityId: targetFacilityId,
         _id: { $ne: id },
       }).exec();
       if (existing) {
-        throw new ConflictException(`Client with email ${updateData.email} already exists in the target shelter`);
+        throw new ConflictException(`Client with email ${updateData.email} already exists in the target facility`);
       }
-    } else if (updateData.shelterId && client.email) {
-      // If changing shelter, check if email conflicts in new shelter
+    } else if (updateData.facilityId && client.email) {
+      // If changing facility, check if email conflicts in new facility
       const existing = await this.clientModel.findOne({
         email: client.email,
-        shelterId: targetShelterId,
+        facilityId: targetFacilityId,
         _id: { $ne: id },
       }).exec();
       if (existing) {
-        throw new ConflictException(`Client with email ${client.email} already exists in the target shelter`);
+        throw new ConflictException(`Client with email ${client.email} already exists in the target facility`);
       }
     }
 
     if (updateData.phone && updateData.phone !== client.phone) {
       const existing = await this.clientModel.findOne({
         phone: updateData.phone,
-        shelterId: targetShelterId,
+        facilityId: targetFacilityId,
         _id: { $ne: id },
       }).exec();
       if (existing) {
-        throw new ConflictException(`Client with phone ${updateData.phone} already exists in the target shelter`);
+        throw new ConflictException(`Client with phone ${updateData.phone} already exists in the target facility`);
       }
-    } else if (updateData.shelterId && client.phone) {
-      // If changing shelter, check if phone conflicts in new shelter
+    } else if (updateData.facilityId && client.phone) {
+      // If changing facility, check if phone conflicts in new facility
       const existing = await this.clientModel.findOne({
         phone: client.phone,
-        shelterId: targetShelterId,
+        facilityId: targetFacilityId,
         _id: { $ne: id },
       }).exec();
       if (existing) {
-        throw new ConflictException(`Client with phone ${client.phone} already exists in the target shelter`);
+        throw new ConflictException(`Client with phone ${client.phone} already exists in the target facility`);
       }
     }
 
     // Update client data
     Object.assign(client, updateData);
 
-    // Set shelterId if it was provided in updateData
-    if (updateData.shelterId) {
-      client.shelterId = targetShelterId;
+    // Set facilityId if it was provided in updateData
+    if (updateData.facilityId) {
+      client.facilityId = targetFacilityId;
     }
 
     return client.save();
   }
 
   // Delete client
-  async remove(id: string, shelterId: string) {
-    const shelterObjectId = new Types.ObjectId(shelterId);
-    const client = await this.clientModel.findOne({ _id: id, shelterId: shelterObjectId }).exec();
+  async remove(id: string, facilityId: string) {
+    const facilityObjectId = new Types.ObjectId(facilityId);
+    const client = await this.clientModel.findOne({ _id: id, facilityId: facilityObjectId }).exec();
     if (!client) {
-      throw new NotFoundException(`Client with ID ${id} not found in this shelter`);
+      throw new NotFoundException(`Client with ID ${id} not found in this facility`);
     }
 
     // Delete related attendance records by matching client name with staffName
-    // and ensuring they belong to the same shelter
+    // and ensuring they belong to the same facility
     const deletedAttendanceCount = await this.attendanceModel.deleteMany({
       staffName: client.fullName,
-      shelterId: shelterObjectId,
+      facilityId: facilityObjectId,
     }).exec();
 
     this.logger.log(`Deleted ${deletedAttendanceCount.deletedCount} attendance records for client ${client.fullName} (ID: ${id})`);
@@ -341,13 +341,13 @@ export class ClientsService {
   }
 
   // Get client by ID for specific employee
-  async findOneByEmployee(id: string, employeeId: string, shelterId: string) {
-    const shelterObjectId = new Types.ObjectId(shelterId);
+  async findOneByEmployee(id: string, employeeId: string, facilityId: string) {
+    const facilityObjectId = new Types.ObjectId(facilityId);
     const employeeObjectId = new Types.ObjectId(employeeId);
     const client = await this.clientModel.findOne({
       _id: id,
       createdByEmployeeId: employeeObjectId,
-      shelterId: shelterObjectId,
+      facilityId: facilityObjectId,
     }).exec();
     if (!client) {
       throw new NotFoundException(`Client with ID ${id} not found for this employee`);
@@ -356,9 +356,9 @@ export class ClientsService {
   }
 
   // Update client by employee (verify ownership)
-  async updateByEmployee(id: string, employeeId: string, shelterId: string, updateData: Partial<CreateClientDto>) {
+  async updateByEmployee(id: string, employeeId: string, facilityId: string, updateData: Partial<CreateClientDto>) {
     const employeeObjectId = new Types.ObjectId(employeeId);
-    // Find client by ID and employee (don't restrict by shelterId initially, in case we're changing shelter)
+    // Find client by ID and employee (don't restrict by facilityId initially, in case we're changing facility)
     const client = await this.clientModel.findOne({
       _id: id,
       createdByEmployeeId: employeeObjectId,
@@ -367,92 +367,92 @@ export class ClientsService {
       throw new NotFoundException(`Client with ID ${id} not found for this employee`);
     }
 
-    // Determine the target shelterId (use new one if provided, otherwise keep current)
-    let targetShelterId: Types.ObjectId;
-    if (updateData.shelterId) {
-      // Validate that the new shelter exists
-      const newShelter = await this.shelterModel.findById(updateData.shelterId).exec();
-      if (!newShelter) {
-        throw new NotFoundException(`Shelter with ID ${updateData.shelterId} not found`);
+    // Determine the target facilityId (use new one if provided, otherwise keep current)
+    let targetFacilityId: Types.ObjectId;
+    if (updateData.facilityId) {
+      // Validate that the new facility exists
+      const newFacility = await this.facilityModel.findById(updateData.facilityId).exec();
+      if (!newFacility) {
+        throw new NotFoundException(`Facility with ID ${updateData.facilityId} not found`);
       }
-      targetShelterId = new Types.ObjectId(updateData.shelterId);
+      targetFacilityId = new Types.ObjectId(updateData.facilityId);
     } else {
-      // Use current shelterId or the one from token
-      targetShelterId = client.shelterId || new Types.ObjectId(shelterId);
+      // Use current facilityId or the one from token
+      targetFacilityId = client.facilityId || new Types.ObjectId(facilityId);
     }
 
-    // Check for duplicate email/phone in the TARGET shelter (where client will be after update)
+    // Check for duplicate email/phone in the TARGET facility (where client will be after update)
     if (updateData.email && updateData.email !== client.email) {
       const existing = await this.clientModel.findOne({
         email: updateData.email,
-        shelterId: targetShelterId,
+        facilityId: targetFacilityId,
         _id: { $ne: id },
       }).exec();
       if (existing) {
-        throw new ConflictException(`Client with email ${updateData.email} already exists in the target shelter`);
+        throw new ConflictException(`Client with email ${updateData.email} already exists in the target facility`);
       }
-    } else if (updateData.shelterId && client.email) {
-      // If changing shelter, check if email conflicts in new shelter
+    } else if (updateData.facilityId && client.email) {
+      // If changing facility, check if email conflicts in new facility
       const existing = await this.clientModel.findOne({
         email: client.email,
-        shelterId: targetShelterId,
+        facilityId: targetFacilityId,
         _id: { $ne: id },
       }).exec();
       if (existing) {
-        throw new ConflictException(`Client with email ${client.email} already exists in the target shelter`);
+        throw new ConflictException(`Client with email ${client.email} already exists in the target facility`);
       }
     }
 
     if (updateData.phone && updateData.phone !== client.phone) {
       const existing = await this.clientModel.findOne({
         phone: updateData.phone,
-        shelterId: targetShelterId,
+        facilityId: targetFacilityId,
         _id: { $ne: id },
       }).exec();
       if (existing) {
-        throw new ConflictException(`Client with phone ${updateData.phone} already exists in the target shelter`);
+        throw new ConflictException(`Client with phone ${updateData.phone} already exists in the target facility`);
       }
-    } else if (updateData.shelterId && client.phone) {
-      // If changing shelter, check if phone conflicts in new shelter
+    } else if (updateData.facilityId && client.phone) {
+      // If changing facility, check if phone conflicts in new facility
       const existing = await this.clientModel.findOne({
         phone: client.phone,
-        shelterId: targetShelterId,
+        facilityId: targetFacilityId,
         _id: { $ne: id },
       }).exec();
       if (existing) {
-        throw new ConflictException(`Client with phone ${client.phone} already exists in the target shelter`);
+        throw new ConflictException(`Client with phone ${client.phone} already exists in the target facility`);
       }
     }
 
     // Update client data
     Object.assign(client, updateData);
 
-    // Set shelterId if it was provided in updateData
-    if (updateData.shelterId) {
-      client.shelterId = targetShelterId;
+    // Set facilityId if it was provided in updateData
+    if (updateData.facilityId) {
+      client.facilityId = targetFacilityId;
     }
 
     return client.save();
   }
 
   // Delete client by employee (verify ownership)
-  async removeByEmployee(id: string, employeeId: string, shelterId: string) {
-    const shelterObjectId = new Types.ObjectId(shelterId);
+  async removeByEmployee(id: string, employeeId: string, facilityId: string) {
+    const facilityObjectId = new Types.ObjectId(facilityId);
     const employeeObjectId = new Types.ObjectId(employeeId);
     const client = await this.clientModel.findOne({
       _id: id,
       createdByEmployeeId: employeeObjectId,
-      shelterId: shelterObjectId,
+      facilityId: facilityObjectId,
     }).exec();
     if (!client) {
       throw new NotFoundException(`Client with ID ${id} not found for this employee`);
     }
 
     // Delete related attendance records by matching client name with staffName
-    // and ensuring they belong to the same shelter
+    // and ensuring they belong to the same facility
     const deletedAttendanceCount = await this.attendanceModel.deleteMany({
       staffName: client.fullName,
-      shelterId: shelterObjectId,
+      facilityId: facilityObjectId,
     }).exec();
 
     this.logger.log(`Deleted ${deletedAttendanceCount.deletedCount} attendance records for client ${client.fullName} (ID: ${id})`);
@@ -462,30 +462,30 @@ export class ClientsService {
   }
 
   // Remove clients from external API (Yunatt) and local database
-  async removeClient(removeClientDto: RemoveClientDto, shelterId?: string) {
+  async removeClient(removeClientDto: RemoveClientDto, facilityId?: string) {
     // Check rate limit before calling live server API
-    await this.checkRateLimit('CLIENTS', shelterId);
+    await this.checkRateLimit('CLIENTS', facilityId);
 
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
 
-    // Get token from shelter if shelterId provided
+    // Get token from facility if facilityId provided
     let apiToken: string;
-    if (shelterId) {
-      const shelter = await this.shelterModel.findById(shelterId).exec();
-      if (shelter && shelter.token) {
-        apiToken = shelter.token;
+    if (facilityId) {
+      const facility = await this.facilityModel.findById(facilityId).exec();
+      if (facility && facility.token) {
+        apiToken = facility.token;
       } else {
-        // Fallback to config if shelter not found or no token
+        // Fallback to config if facility not found or no token
         apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
       }
     } else {
-      // Try to get shelterId from first client if clientIds provided
+      // Try to get facilityId from first client if clientIds provided
       if (removeClientDto.clientIds && removeClientDto.clientIds.length > 0) {
         const firstClient = await this.clientModel.findById(removeClientDto.clientIds[0]).exec();
-        if (firstClient && firstClient.shelterId) {
-          const shelter = await this.shelterModel.findById(firstClient.shelterId).exec();
-          if (shelter && shelter.token) {
-            apiToken = shelter.token;
+        if (firstClient && firstClient.facilityId) {
+          const facility = await this.facilityModel.findById(firstClient.facilityId).exec();
+          if (facility && facility.token) {
+            apiToken = facility.token;
           } else {
             apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
           }
@@ -529,7 +529,7 @@ export class ClientsService {
 
         try {
           await this.apiSyncLogModel.create({
-            shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
+            facilityId: facilityId ? new Types.ObjectId(facilityId) : undefined,
             url: `${baseUrl}/removeUser`,
             startTime: new Date(startTime),
             endTime: new Date(endTime),
@@ -550,7 +550,7 @@ export class ClientsService {
 
         try {
           await this.apiSyncLogModel.create({
-            shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
+            facilityId: facilityId ? new Types.ObjectId(facilityId) : undefined,
             url: `${baseUrl}/removeUser`,
             startTime: new Date(startTime),
             endTime: new Date(endTime),
@@ -573,7 +573,7 @@ export class ClientsService {
 
       try {
         await this.apiSyncLogModel.create({
-          shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
+          facilityId: facilityId ? new Types.ObjectId(facilityId) : undefined,
           url: `${baseUrl}/removeUser`,
           startTime: new Date(startTime),
           endTime: new Date(endTime),
@@ -624,11 +624,11 @@ export class ClientsService {
           const client = await this.clientModel.findById(clientId).exec();
           if (client) {
             // Delete related attendance records by matching client name with staffName
-            // and ensuring they belong to the same shelter
-            if (client.shelterId) {
+            // and ensuring they belong to the same facility
+            if (client.facilityId) {
               const deletedAttendanceCount = await this.attendanceModel.deleteMany({
                 staffName: client.fullName,
-                shelterId: client.shelterId,
+                facilityId: client.facilityId,
               }).exec();
               this.logger.log(`Deleted ${deletedAttendanceCount.deletedCount} attendance records for client ${client.fullName} (ID: ${clientId})`);
             }

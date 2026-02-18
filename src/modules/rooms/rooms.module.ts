@@ -8,7 +8,7 @@ import { Room, RoomSchema } from './entities/room.entity';
 import { StaffUser, StaffUserSchema } from '../users/entities/user.entity';
 import { BedAssignmentHistory, BedAssignmentHistorySchema } from './entities/bed-assignment-history.entity';
 import { Client, ClientSchema } from '../clients/entities/client.entity';
-import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
+import { Facility, FacilitySchema } from '../facilities/entities/facility.entity';
 
 @Module({
   imports: [
@@ -17,7 +17,7 @@ import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
       { name: StaffUser.name, schema: StaffUserSchema },
       { name: BedAssignmentHistory.name, schema: BedAssignmentHistorySchema },
       { name: Client.name, schema: ClientSchema },
-      { name: Shelter.name, schema: ShelterSchema },
+      { name: Facility.name, schema: FacilitySchema },
     ]),
   ],
   controllers: [RoomsController],
@@ -51,19 +51,19 @@ export class RoomsModule implements OnModuleInit {
       // Check if compound index exists
       const compoundIndex = indexes.find(
         (idx) =>
-          idx.name === 'roomNumber_1_shelterId_1' ||
-          (idx.key.roomNumber === 1 && idx.key.shelterId === 1)
+          idx.name === 'roomNumber_1_facilityId_1' ||
+          (idx.key.roomNumber === 1 && idx.key.facilityId === 1)
       );
 
       if (!compoundIndex) {
-        console.log('📝 Creating compound index (roomNumber + shelterId)...');
+        console.log('📝 Creating compound index (roomNumber + facilityId)...');
         await collection.createIndex(
-          { roomNumber: 1, shelterId: 1 },
-          { unique: true, name: 'roomNumber_1_shelterId_1' }
+          { roomNumber: 1, facilityId: 1 },
+          { unique: true, name: 'roomNumber_1_facilityId_1' }
         );
-        console.log('✅ Created compound index: roomNumber_1_shelterId_1');
+        console.log('✅ Created compound index: roomNumber_1_facilityId_1');
       } else {
-        console.log('✅ Compound index (roomNumber + shelterId) already exists');
+        console.log('✅ Compound index (roomNumber + facilityId) already exists');
       }
     } catch (error: any) {
       // Don't fail startup if index fix fails, just log it

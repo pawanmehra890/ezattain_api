@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { v2 as cloudinary } from 'cloudinary';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
+import { Facility, FacilityDocument } from '../facilities/entities/facility.entity';
 import { AdminSettings, AdminSettingsDocument } from './entities/admin-settings.entity';
 import { Organisation, OrganisationDocument } from '../organisations/entities/organisation.entity';
 
@@ -13,7 +13,7 @@ export class LogoService {
 
   constructor(
     private readonly configService: ConfigService,
-    @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
+    @InjectModel(Facility.name) private facilityModel: Model<FacilityDocument>,
     @InjectModel(AdminSettings.name) private adminSettingsModel: Model<AdminSettingsDocument>,
     @InjectModel(Organisation.name) private organisationModel: Model<OrganisationDocument>,
   ) {
@@ -86,7 +86,7 @@ export class LogoService {
       }
 
       const uploadOptions: any = {
-        folder: `shelterly/${folder}`,
+        folder: `facilityly/${folder}`,
         resource_type: 'image',
         overwrite: true,
       };
@@ -122,7 +122,7 @@ export class LogoService {
       const publicId = filename.split('.')[0];
       const folder = urlParts[urlParts.length - 2];
 
-      await cloudinary.uploader.destroy(`shelterly/${folder}/${publicId}`);
+      await cloudinary.uploader.destroy(`facilityly/${folder}/${publicId}`);
       this.logger.log(`Image deleted from Cloudinary: ${imageUrl}`);
     } catch (error) {
       this.logger.warn(`Error deleting from Cloudinary: ${error.message}`);
@@ -171,54 +171,54 @@ export class LogoService {
   }
 
   /**
-   * Upload/Update Shelter Logo
+   * Upload/Update Facility Logo
    */
-  async uploadShelterLogo(shelterId: string, file: string): Promise<{ logo: string; message: string }> {
-    const shelter = await this.shelterModel.findById(shelterId).exec();
-    if (!shelter) {
-      throw new BadRequestException(`Shelter with ID ${shelterId} not found`);
+  async uploadFacilityLogo(facilityId: string, file: string): Promise<{ logo: string; message: string }> {
+    const facility = await this.facilityModel.findById(facilityId).exec();
+    if (!facility) {
+      throw new BadRequestException(`Facility with ID ${facilityId} not found`);
     }
 
     // Delete old logo if exists
-    if (shelter.logo) {
-      await this.deleteFromCloudinary(shelter.logo);
+    if (facility.logo) {
+      await this.deleteFromCloudinary(facility.logo);
     }
 
     // Upload new logo
-    const logoUrl = await this.uploadToCloudinary(file, 'shelters', `shelter-${shelterId}`);
+    const logoUrl = await this.uploadToCloudinary(file, 'facilities', `facility-${facilityId}`);
 
-    // Update shelter with new logo
-    shelter.logo = logoUrl;
-    await shelter.save();
+    // Update facility with new logo
+    facility.logo = logoUrl;
+    await facility.save();
 
     return {
       logo: logoUrl,
-      message: 'Shelter logo uploaded successfully',
+      message: 'Facility logo uploaded successfully',
     };
   }
 
   /**
-   * Get Shelter Logo (includes organization logo if shelter has an active organization)
+   * Get Facility Logo (includes organization logo if facility has an active organization)
    */
-  async getShelterLogo(shelterId: string): Promise<{
+  async getFacilityLogo(facilityId: string): Promise<{
     logo: string | null;
     organisationLogo: string | null;
     organisationName: string | null;
   }> {
-    const shelter = await this.shelterModel
-      .findById(shelterId)
+    const facility = await this.facilityModel
+      .findById(facilityId)
       .populate('organisationId', 'logo isActive name')
       .exec();
 
-    if (!shelter) {
-      throw new BadRequestException(`Shelter with ID ${shelterId} not found`);
+    if (!facility) {
+      throw new BadRequestException(`Facility with ID ${facilityId} not found`);
     }
 
-    // Get organization logo and name if shelter has an active organization
+    // Get organization logo and name if facility has an active organization
     let organisationLogo: string | null = null;
     let organisationName: string | null = null;
-    if (shelter.organisationId) {
-      const organisation = shelter.organisationId as any;
+    if (facility.organisationId) {
+      const organisation = facility.organisationId as any;
       if (organisation?.isActive) {
         organisationLogo = organisation?.logo || null;
         organisationName = organisation?.name || null;
@@ -226,18 +226,18 @@ export class LogoService {
     }
 
     return {
-      logo: shelter.logo || null,
+      logo: facility.logo || null,
       organisationLogo,
       organisationName,
     };
   }
 
   /**
-   * Get All Logos (Admin + Shelter + Organisation)
+   * Get All Logos (Admin + Facility + Organisation)
    */
-  async getAllLogos(shelterId?: string): Promise<{
+  async getAllLogos(facilityId?: string): Promise<{
     adminLogo: string | null;
-    shelterLogo: string | null;
+    facilityLogo: string | null;
     organisationLogo: string | null;
   }> {
     // Get admin logo from database
@@ -245,26 +245,26 @@ export class LogoService {
 
     const result: {
       adminLogo: string | null;
-      shelterLogo: string | null;
+      facilityLogo: string | null;
       organisationLogo: string | null;
     } = {
       adminLogo: adminSettings?.logo || null,
-      shelterLogo: null,
+      facilityLogo: null,
       organisationLogo: null,
     };
 
-    if (shelterId) {
-      const shelter = await this.shelterModel
-        .findById(shelterId)
+    if (facilityId) {
+      const facility = await this.facilityModel
+        .findById(facilityId)
         .populate('organisationId', 'logo isActive')
         .exec();
 
-      if (shelter) {
-        result.shelterLogo = shelter.logo || null;
+      if (facility) {
+        result.facilityLogo = facility.logo || null;
 
-        // Get organization logo if shelter has an active organization
-        if (shelter.organisationId) {
-          const organisation = shelter.organisationId as any;
+        // Get organization logo if facility has an active organization
+        if (facility.organisationId) {
+          const organisation = facility.organisationId as any;
           if (organisation?.isActive && organisation?.logo) {
             result.organisationLogo = organisation.logo;
           }

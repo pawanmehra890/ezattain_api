@@ -33,12 +33,12 @@ export class ApiRateLimitGuard implements CanActivate {
     }
 
     const request = context.switchToHttp().getRequest();
-    const shelterId = request.user?.shelterId || request.query?.shelterId || request.body?.shelterId;
+    const facilityId = request.user?.facilityId || request.query?.facilityId || request.body?.facilityId;
 
     // Check last API call for this module
     const query: any = { module };
-    if (shelterId) {
-      query.shelterId = shelterId;
+    if (facilityId) {
+      query.facilityId = facilityId;
     }
 
     const lastLog = await this.apiSyncLogModel

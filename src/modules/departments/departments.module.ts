@@ -5,14 +5,14 @@ import { DepartmentsController } from './departments.controller';
 import { DepartmentsService } from './departments.service';
 import { DepartmentCronService } from './departments-cron.service';
 import { Department, DepartmentSchema } from './entities/department.entity';
-import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
+import { Facility, FacilitySchema } from '../facilities/entities/facility.entity';
 import { ApiSyncLog, ApiSyncLogSchema } from '../../common/entities/api-sync-log.entity';
 
 @Module({
     imports: [
         MongooseModule.forFeature([
             { name: Department.name, schema: DepartmentSchema },
-            { name: Shelter.name, schema: ShelterSchema },
+            { name: Facility.name, schema: FacilitySchema },
             { name: ApiSyncLog.name, schema: ApiSyncLogSchema },
         ]),
         HttpModule.register({

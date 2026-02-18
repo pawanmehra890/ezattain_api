@@ -1,8 +1,8 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
-import { SheltersController } from './shelters.controller';
-import { SheltersService } from './shelters.service';
-import { Shelter, ShelterSchema } from './entities/shelter.entity';
+import { FacilitiesController } from './facilities.controller';
+import { FacilitiesService } from './facilities.service';
+import { Facility, FacilitySchema } from './entities/facility.entity';
 import { AuthUser, AuthUserSchema } from '../auth/entities/auth-user.entity';
 import { AuthModule } from '../auth/auth.module';
 import { EmailModule } from '../email/email.module';
@@ -10,15 +10,15 @@ import { EmailModule } from '../email/email.module';
 @Module({
   imports: [
     MongooseModule.forFeature([
-      { name: Shelter.name, schema: ShelterSchema },
+      { name: Facility.name, schema: FacilitySchema },
       { name: AuthUser.name, schema: AuthUserSchema },
     ]),
     AuthModule,
     EmailModule,
   ],
-  controllers: [SheltersController],
-  providers: [SheltersService],
-  exports: [SheltersService],
+  controllers: [FacilitiesController],
+  providers: [FacilitiesService],
+  exports: [FacilitiesService],
 })
-export class SheltersModule {}
+export class FacilitiesModule {}
 

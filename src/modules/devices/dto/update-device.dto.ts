@@ -50,7 +50,7 @@ export class UpdateDeviceDto {
 
   @IsString()
   @IsOptional()
-  shelterId?: string; // Allow admin to change shelter assignment
+  facilityId?: string; // Allow admin to change facility assignment
 
   @IsString()
   @IsOptional()

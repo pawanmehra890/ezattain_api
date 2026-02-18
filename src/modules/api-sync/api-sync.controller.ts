@@ -6,15 +6,15 @@ export class ApiSyncController {
   constructor(private readonly apiSyncService: ApiSyncService) {}
 
   // Check if a specific module API can be called (rate limit check)
-  // GET /api/api-sync/check?module=ATTENDANCE&shelterId=xxx
+  // GET /api/api-sync/check?module=ATTENDANCE&facilityId=xxx
   @Get('check')
   @HttpCode(HttpStatus.OK)
   async checkRateLimit(
     @Query('module') module: string,
-    @Query('shelterId') shelterIdParam?: string,
+    @Query('facilityId') facilityIdParam?: string,
     @Request() req?: any,
   ) {
-    const shelterId = shelterIdParam || req?.user?.shelterId;
+    const facilityId = facilityIdParam || req?.user?.facilityId;
     
     if (!module) {
       return {
@@ -22,40 +22,40 @@ export class ApiSyncController {
       };
     }
 
-    return this.apiSyncService.checkRateLimit(module, shelterId);
+    return this.apiSyncService.checkRateLimit(module, facilityId);
   }
 
   // Get sync status for all modules
-  // GET /api/api-sync/status?shelterId=xxx
+  // GET /api/api-sync/status?facilityId=xxx
   @Get('status')
   @HttpCode(HttpStatus.OK)
   async getSyncStatus(
-    @Query('shelterId') shelterIdParam?: string,
+    @Query('facilityId') facilityIdParam?: string,
     @Request() req?: any,
   ) {
-    const shelterId = shelterIdParam || req?.user?.shelterId;
-    return this.apiSyncService.getSyncStatus(shelterId);
+    const facilityId = facilityIdParam || req?.user?.facilityId;
+    return this.apiSyncService.getSyncStatus(facilityId);
   }
 
   // Get sync logs with pagination
-  // GET /api/api-sync/logs?page=1&limit=20&module=ATTENDANCE&shelterId=xxx&status=SUCCESS
+  // GET /api/api-sync/logs?page=1&limit=20&module=ATTENDANCE&facilityId=xxx&status=SUCCESS
   @Get('logs')
   @HttpCode(HttpStatus.OK)
   async getSyncLogs(
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('module') module?: string,
-    @Query('shelterId') shelterIdParam?: string,
+    @Query('facilityId') facilityIdParam?: string,
     @Query('status') status?: string,
     @Request() req?: any,
   ) {
-    const shelterId = shelterIdParam || req?.user?.shelterId;
+    const facilityId = facilityIdParam || req?.user?.facilityId;
     
     return this.apiSyncService.getSyncLogs({
       page: page ? parseInt(page, 10) : 1,
       limit: limit ? parseInt(limit, 10) : 20,
       module,
-      shelterId,
+      facilityId,
       status,
     });
   }

@@ -22,7 +22,7 @@ export class CreateEmployeeDto {
     @IsIn([0, 1], { message: 'Sex must be 0 (male) or 1 (female)' })
     sex?: number; // 0 for male, 1 for female (same format as live server)
 
-    // Note: shelterId is NOT in DTO - it comes from token and is handled separately
+    // Note: facilityId is NOT in DTO - it comes from token and is handled separately
 
     @IsString()
     @IsOptional()

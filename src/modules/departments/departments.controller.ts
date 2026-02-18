@@ -27,8 +27,8 @@ export class DepartmentsController {
     @Post()
     @HttpCode(HttpStatus.CREATED)
     async create(@Body() createDepartmentDto: CreateDepartmentDto, @Request() req: any) {
-        const shelterId = req.user?.shelterId;
-        return this.departmentsService.create(createDepartmentDto, shelterId);
+        const facilityId = req.user?.facilityId;
+        return this.departmentsService.create(createDepartmentDto, facilityId);
     }
 
     @Post('bulk')
@@ -39,9 +39,9 @@ export class DepartmentsController {
 
     @Get()
     async findAll(@Request() req: any) {
-        const shelterId = req.user?.shelterId;
-        // Admin (no shelterId) sees all, Shelter user sees only theirs
-        return this.departmentsService.findAll(shelterId);
+        const facilityId = req.user?.facilityId;
+        // Admin (no facilityId) sees all, Facility user sees only theirs
+        return this.departmentsService.findAll(facilityId);
     }
 
     @Get(':id')

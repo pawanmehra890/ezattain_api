@@ -99,6 +99,6 @@ export class CreateAttendanceDto {
 
   @IsString()
   @IsOptional()
-  shelterId?: string;
+  facilityId?: string;
 }
 

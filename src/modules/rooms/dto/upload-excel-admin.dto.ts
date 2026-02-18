@@ -7,5 +7,5 @@ export class UploadExcelAdminDto {
 
     @IsString()
     @IsNotEmpty()
-    shelterId: string; // Shelter ID for admin to specify
+    facilityId: string; // Facility ID for admin to specify
 }

@@ -5,7 +5,7 @@ import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 import { UsersCronService } from './users-cron.service';
 import { StaffUser, StaffUserSchema } from './entities/user.entity';
-import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
+import { Facility, FacilitySchema } from '../facilities/entities/facility.entity';
 import { Room, RoomSchema } from '../rooms/entities/room.entity';
 import { CheckInCheckOut, CheckInCheckOutSchema } from '../check-in-check-out/entities/check-in-check-out.entity';
 import { Client, ClientSchema } from '../clients/entities/client.entity';
@@ -16,7 +16,7 @@ import { ApiSyncLog, ApiSyncLogSchema } from '../../common/entities/api-sync-log
   imports: [
     MongooseModule.forFeature([
       { name: StaffUser.name, schema: StaffUserSchema },
-      { name: Shelter.name, schema: ShelterSchema },
+      { name: Facility.name, schema: FacilitySchema },
       { name: Room.name, schema: RoomSchema },
       { name: CheckInCheckOut.name, schema: CheckInCheckOutSchema },
       { name: Client.name, schema: ClientSchema },

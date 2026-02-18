@@ -2,19 +2,19 @@ import { Injectable, Logger, ConflictException, NotFoundException, BadRequestExc
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import * as bcrypt from 'bcrypt';
-import { Shelter, ShelterDocument } from './entities/shelter.entity';
-import { CreateShelterDto } from './dto/create-shelter.dto';
-import { UpdateShelterCredentialsDto } from './dto/update-shelter-credentials.dto';
-import { UpdateShelterProfileDto } from './dto/update-shelter-profile.dto';
+import { Facility, FacilityDocument } from './entities/facility.entity';
+import { CreateFacilityDto } from './dto/create-facility.dto';
+import { UpdateFacilityCredentialsDto } from './dto/update-facility-credentials.dto';
+import { UpdateFacilityProfileDto } from './dto/update-facility-profile.dto';
 import { AuthUser, AuthUserDocument } from '../auth/entities/auth-user.entity';
 import { EmailService } from '../email/email.service';
 
 @Injectable()
-export class SheltersService {
-  private readonly logger = new Logger(SheltersService.name);
+export class FacilitiesService {
+  private readonly logger = new Logger(FacilitiesService.name);
 
   constructor(
-    @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
+    @InjectModel(Facility.name) private facilityModel: Model<FacilityDocument>,
     @InjectModel(AuthUser.name) private authUserModel: Model<AuthUserDocument>,
     private readonly emailService: EmailService,
   ) {
@@ -25,7 +25,7 @@ export class SheltersService {
   }
 
   /**
-   * One-time migration: ensure the email index is sparse so that multiple shelters
+   * One-time migration: ensure the email index is sparse so that multiple facilities
    * can exist without an email address (only the email_1 index needs this migration;
    * dhsid and email are already declared sparse via @Prop in the schema decorator,
    * and phone must NOT have a unique constraint since duplicate phone values can exist).
@@ -35,7 +35,7 @@ export class SheltersService {
       // Drop the non-sparse email_1 index if it exists, then let Mongoose
       // recreate it as sparse+unique via the schema @Prop definition on next sync.
       try {
-        await this.shelterModel.collection.dropIndex('email_1');
+        await this.facilityModel.collection.dropIndex('email_1');
         this.logger.log('Dropped existing email index');
       } catch (error: any) {
         if (error.code !== 27) { // 27 = IndexNotFound — already gone, nothing to do
@@ -44,9 +44,9 @@ export class SheltersService {
       }
 
       // Drop any stale phone_1 unique index that may have been created previously.
-      // Phone is NOT unique across shelters (duplicates legitimately exist in the DB).
+      // Phone is NOT unique across facilities (duplicates legitimately exist in the DB).
       try {
-        await this.shelterModel.collection.dropIndex('phone_1');
+        await this.facilityModel.collection.dropIndex('phone_1');
         this.logger.log('Dropped stale phone_1 unique index');
       } catch (error: any) {
         if (error.code !== 27) {
@@ -59,87 +59,87 @@ export class SheltersService {
     }
   }
 
-  async create(createShelterDto: CreateShelterDto) {
+  async create(createFacilityDto: CreateFacilityDto) {
     try {
-      this.logger.log(`[CREATE SHELTER] Starting - Request data: ${JSON.stringify(createShelterDto)}`);
+      this.logger.log(`[CREATE SHELTER] Starting - Request data: ${JSON.stringify(createFacilityDto)}`);
 
-      // If id is provided -> UPDATE existing shelter (upsert behavior on same API)
-      if (createShelterDto.id) {
-        this.logger.log(`[CREATE SHELTER] Update mode - ID: ${createShelterDto.id}`);
+      // If id is provided -> UPDATE existing facility (upsert behavior on same API)
+      if (createFacilityDto.id) {
+        this.logger.log(`[CREATE SHELTER] Update mode - ID: ${createFacilityDto.id}`);
 
         try {
-          const shelter = await this.shelterModel.findById(createShelterDto.id);
-          if (!shelter) {
-            this.logger.error(`[CREATE SHELTER] Shelter not found with ID: ${createShelterDto.id}`);
-            throw new NotFoundException(`Shelter with ID ${createShelterDto.id} not found`);
+          const facility = await this.facilityModel.findById(createFacilityDto.id);
+          if (!facility) {
+            this.logger.error(`[CREATE SHELTER] Facility not found with ID: ${createFacilityDto.id}`);
+            throw new NotFoundException(`Facility with ID ${createFacilityDto.id} not found`);
           }
 
-          this.logger.log(`[CREATE SHELTER] Found existing shelter: ${shelter.name} (${shelter.code})`);
+          this.logger.log(`[CREATE SHELTER] Found existing facility: ${facility.name} (${facility.code})`);
 
           // If code is being changed, ensure new code is unique
-          if (createShelterDto.code && createShelterDto.code !== shelter.code) {
-            this.logger.log(`[CREATE SHELTER] Checking code uniqueness: ${createShelterDto.code}`);
-            const existingWithCode = await this.shelterModel.findOne({ code: createShelterDto.code });
+          if (createFacilityDto.code && createFacilityDto.code !== facility.code) {
+            this.logger.log(`[CREATE SHELTER] Checking code uniqueness: ${createFacilityDto.code}`);
+            const existingWithCode = await this.facilityModel.findOne({ code: createFacilityDto.code });
             if (existingWithCode) {
-              this.logger.error(`[CREATE SHELTER] Code already exists: ${createShelterDto.code}`);
-              throw new ConflictException(`Shelter with code ${createShelterDto.code} already exists`);
+              this.logger.error(`[CREATE SHELTER] Code already exists: ${createFacilityDto.code}`);
+              throw new ConflictException(`Facility with code ${createFacilityDto.code} already exists`);
             }
           }
 
           // If phone is being changed, ensure new phone is unique
-          if (createShelterDto.phone && createShelterDto.phone !== shelter.phone) {
-            this.logger.log(`[CREATE SHELTER] Checking phone uniqueness: ${createShelterDto.phone}`);
-            const existingWithPhone = await this.shelterModel.findOne({ phone: createShelterDto.phone });
+          if (createFacilityDto.phone && createFacilityDto.phone !== facility.phone) {
+            this.logger.log(`[CREATE SHELTER] Checking phone uniqueness: ${createFacilityDto.phone}`);
+            const existingWithPhone = await this.facilityModel.findOne({ phone: createFacilityDto.phone });
             if (existingWithPhone) {
-              this.logger.error(`[CREATE SHELTER] Phone already exists: ${createShelterDto.phone}`);
-              throw new ConflictException(`Shelter with phone number ${createShelterDto.phone} already exists`);
+              this.logger.error(`[CREATE SHELTER] Phone already exists: ${createFacilityDto.phone}`);
+              throw new ConflictException(`Facility with phone number ${createFacilityDto.phone} already exists`);
             }
           }
 
           // If dhsid is being changed, ensure new dhsid is unique
-          if (createShelterDto.dhsid && createShelterDto.dhsid !== shelter.dhsid) {
-            this.logger.log(`[CREATE SHELTER] Checking dhsid uniqueness: ${createShelterDto.dhsid}`);
-            const existingWithDhsid = await this.shelterModel.findOne({ dhsid: createShelterDto.dhsid });
+          if (createFacilityDto.dhsid && createFacilityDto.dhsid !== facility.dhsid) {
+            this.logger.log(`[CREATE SHELTER] Checking dhsid uniqueness: ${createFacilityDto.dhsid}`);
+            const existingWithDhsid = await this.facilityModel.findOne({ dhsid: createFacilityDto.dhsid });
             if (existingWithDhsid) {
-              this.logger.error(`[CREATE SHELTER] DHSID already exists: ${createShelterDto.dhsid}`);
-              throw new ConflictException(`Shelter with DHSID ${createShelterDto.dhsid} already exists`);
+              this.logger.error(`[CREATE SHELTER] DHSID already exists: ${createFacilityDto.dhsid}`);
+              throw new ConflictException(`Facility with DHSID ${createFacilityDto.dhsid} already exists`);
             }
           }
 
-          const updateData: Partial<Shelter> = {};
-          if (createShelterDto.name !== undefined) updateData.name = createShelterDto.name;
-          if (createShelterDto.code !== undefined) updateData.code = createShelterDto.code;
-          if (createShelterDto.address !== undefined) updateData.address = createShelterDto.address;
-          if (createShelterDto.city !== undefined) updateData.city = createShelterDto.city;
-          if (createShelterDto.phone !== undefined) updateData.phone = createShelterDto.phone;
-          if (createShelterDto.state !== undefined) updateData.state = createShelterDto.state;
-          if (createShelterDto.token !== undefined) updateData.token = createShelterDto.token;
-          if (createShelterDto.customerId !== undefined) updateData.customerId = createShelterDto.customerId;
-          if (createShelterDto.isActive !== undefined) updateData.isActive = createShelterDto.isActive;
-          if (createShelterDto.dhsid !== undefined) updateData.dhsid = createShelterDto.dhsid;
-          if (createShelterDto.zipCode !== undefined) updateData.zipCode = createShelterDto.zipCode;
-          if (createShelterDto.billingEmail !== undefined) updateData.billingEmail = createShelterDto.billingEmail;
-          if (createShelterDto.organisationId !== undefined) updateData.organisationId = createShelterDto.organisationId;
+          const updateData: Partial<Facility> = {};
+          if (createFacilityDto.name !== undefined) updateData.name = createFacilityDto.name;
+          if (createFacilityDto.code !== undefined) updateData.code = createFacilityDto.code;
+          if (createFacilityDto.address !== undefined) updateData.address = createFacilityDto.address;
+          if (createFacilityDto.city !== undefined) updateData.city = createFacilityDto.city;
+          if (createFacilityDto.phone !== undefined) updateData.phone = createFacilityDto.phone;
+          if (createFacilityDto.state !== undefined) updateData.state = createFacilityDto.state;
+          if (createFacilityDto.token !== undefined) updateData.token = createFacilityDto.token;
+          if (createFacilityDto.customerId !== undefined) updateData.customerId = createFacilityDto.customerId;
+          if (createFacilityDto.isActive !== undefined) updateData.isActive = createFacilityDto.isActive;
+          if (createFacilityDto.dhsid !== undefined) updateData.dhsid = createFacilityDto.dhsid;
+          if (createFacilityDto.zipCode !== undefined) updateData.zipCode = createFacilityDto.zipCode;
+          if (createFacilityDto.billingEmail !== undefined) updateData.billingEmail = createFacilityDto.billingEmail;
+          if (createFacilityDto.organisationId !== undefined) updateData.organisationId = createFacilityDto.organisationId;
 
           this.logger.log(`[CREATE SHELTER] Update data: ${JSON.stringify(updateData)}`);
 
-          const updatedShelter = await this.shelterModel
-            .findByIdAndUpdate(createShelterDto.id, updateData, { new: true })
+          const updatedFacility = await this.facilityModel
+            .findByIdAndUpdate(createFacilityDto.id, updateData, { new: true })
             .select('-password')
             .exec();
 
-          if (!updatedShelter) {
-            this.logger.error(`[CREATE SHELTER] Shelter not found after update: ${createShelterDto.id}`);
-            throw new NotFoundException(`Shelter with ID ${createShelterDto.id} not found after update`);
+          if (!updatedFacility) {
+            this.logger.error(`[CREATE SHELTER] Facility not found after update: ${createFacilityDto.id}`);
+            throw new NotFoundException(`Facility with ID ${createFacilityDto.id} not found after update`);
           }
 
           this.logger.log(
-            `[CREATE SHELTER] Shelter updated successfully: ${updatedShelter.name} (${updatedShelter.code}) - status: ${updatedShelter.isActive ? 'active' : 'inactive'}`,
+            `[CREATE SHELTER] Facility updated successfully: ${updatedFacility.name} (${updatedFacility.code}) - status: ${updatedFacility.isActive ? 'active' : 'inactive'}`,
           );
 
           return {
-            message: 'Shelter updated successfully',
-            shelter: updatedShelter,
+            message: 'Facility updated successfully',
+            facility: updatedFacility,
           };
         } catch (error) {
           this.logger.error(`[CREATE SHELTER] Error in update mode: ${error.message}`, error.stack);
@@ -147,101 +147,101 @@ export class SheltersService {
         }
       }
 
-      // No id -> CREATE new shelter
-      this.logger.log(`[CREATE SHELTER] Create mode - Name: ${createShelterDto.name}, Code: ${createShelterDto.code}`);
+      // No id -> CREATE new facility
+      this.logger.log(`[CREATE SHELTER] Create mode - Name: ${createFacilityDto.name}, Code: ${createFacilityDto.code}`);
 
       // Validate required fields for creation
-      if (!createShelterDto.name || !createShelterDto.code) {
-        this.logger.error(`[CREATE SHELTER] Missing required fields - name: ${createShelterDto.name}, code: ${createShelterDto.code}`);
-        throw new BadRequestException('Name and code are required when creating a new shelter');
+      if (!createFacilityDto.name || !createFacilityDto.code) {
+        this.logger.error(`[CREATE SHELTER] Missing required fields - name: ${createFacilityDto.name}, code: ${createFacilityDto.code}`);
+        throw new BadRequestException('Name and code are required when creating a new facility');
       }
 
-      // Check if shelter code already exists
-      this.logger.log(`[CREATE SHELTER] Checking if code exists: ${createShelterDto.code}`);
-      const existingShelter = await this.shelterModel.findOne({ code: createShelterDto.code });
-      if (existingShelter) {
-        this.logger.error(`[CREATE SHELTER] Code already exists: ${createShelterDto.code}`);
-        throw new ConflictException(`Shelter with code ${createShelterDto.code} already exists`);
+      // Check if facility code already exists
+      this.logger.log(`[CREATE SHELTER] Checking if code exists: ${createFacilityDto.code}`);
+      const existingFacility = await this.facilityModel.findOne({ code: createFacilityDto.code });
+      if (existingFacility) {
+        this.logger.error(`[CREATE SHELTER] Code already exists: ${createFacilityDto.code}`);
+        throw new ConflictException(`Facility with code ${createFacilityDto.code} already exists`);
       }
 
       // Check if phone number already exists (if provided)
-      if (createShelterDto.phone) {
-        this.logger.log(`[CREATE SHELTER] Checking if phone exists: ${createShelterDto.phone}`);
-        const existingShelterWithPhone = await this.shelterModel.findOne({ phone: createShelterDto.phone });
-        if (existingShelterWithPhone) {
-          this.logger.error(`[CREATE SHELTER] Phone already exists: ${createShelterDto.phone}`);
-          throw new ConflictException(`Shelter with phone number ${createShelterDto.phone} already exists`);
+      if (createFacilityDto.phone) {
+        this.logger.log(`[CREATE SHELTER] Checking if phone exists: ${createFacilityDto.phone}`);
+        const existingFacilityWithPhone = await this.facilityModel.findOne({ phone: createFacilityDto.phone });
+        if (existingFacilityWithPhone) {
+          this.logger.error(`[CREATE SHELTER] Phone already exists: ${createFacilityDto.phone}`);
+          throw new ConflictException(`Facility with phone number ${createFacilityDto.phone} already exists`);
         }
       }
 
       // Check if dhsid already exists (if provided)
-      if (createShelterDto.dhsid) {
-        this.logger.log(`[CREATE SHELTER] Checking if dhsid exists: ${createShelterDto.dhsid}`);
-        const existingShelterWithDhsid = await this.shelterModel.findOne({ dhsid: createShelterDto.dhsid });
-        if (existingShelterWithDhsid) {
-          this.logger.error(`[CREATE SHELTER] DHSID already exists: ${createShelterDto.dhsid}`);
-          throw new ConflictException(`Shelter with DHSID ${createShelterDto.dhsid} already exists`);
+      if (createFacilityDto.dhsid) {
+        this.logger.log(`[CREATE SHELTER] Checking if dhsid exists: ${createFacilityDto.dhsid}`);
+        const existingFacilityWithDhsid = await this.facilityModel.findOne({ dhsid: createFacilityDto.dhsid });
+        if (existingFacilityWithDhsid) {
+          this.logger.error(`[CREATE SHELTER] DHSID already exists: ${createFacilityDto.dhsid}`);
+          throw new ConflictException(`Facility with DHSID ${createFacilityDto.dhsid} already exists`);
         }
       }
 
-      // Create shelter without email and password
-      this.logger.log(`[CREATE SHELTER] Creating shelter in database...`);
-      const shelterData: any = {
-        name: createShelterDto.name,
-        code: createShelterDto.code,
-        role: 'shelter',
-        isActive: createShelterDto.isActive ?? true,
+      // Create facility without email and password
+      this.logger.log(`[CREATE SHELTER] Creating facility in database...`);
+      const facilityData: any = {
+        name: createFacilityDto.name,
+        code: createFacilityDto.code,
+        role: 'facility',
+        isActive: createFacilityDto.isActive ?? true,
       };
 
       // Only include optional fields if they are provided (not null/undefined)
-      if (createShelterDto.address !== undefined && createShelterDto.address !== null) {
-        shelterData.address = createShelterDto.address;
+      if (createFacilityDto.address !== undefined && createFacilityDto.address !== null) {
+        facilityData.address = createFacilityDto.address;
       }
-      if (createShelterDto.city !== undefined && createShelterDto.city !== null) {
-        shelterData.city = createShelterDto.city;
+      if (createFacilityDto.city !== undefined && createFacilityDto.city !== null) {
+        facilityData.city = createFacilityDto.city;
       }
-      if (createShelterDto.phone !== undefined && createShelterDto.phone !== null) {
-        shelterData.phone = createShelterDto.phone;
+      if (createFacilityDto.phone !== undefined && createFacilityDto.phone !== null) {
+        facilityData.phone = createFacilityDto.phone;
       }
-      if (createShelterDto.state !== undefined && createShelterDto.state !== null) {
-        shelterData.state = createShelterDto.state;
+      if (createFacilityDto.state !== undefined && createFacilityDto.state !== null) {
+        facilityData.state = createFacilityDto.state;
       }
-      if (createShelterDto.token !== undefined && createShelterDto.token !== null) {
-        shelterData.token = createShelterDto.token;
+      if (createFacilityDto.token !== undefined && createFacilityDto.token !== null) {
+        facilityData.token = createFacilityDto.token;
       }
-      if (createShelterDto.customerId !== undefined && createShelterDto.customerId !== null) {
-        shelterData.customerId = createShelterDto.customerId;
+      if (createFacilityDto.customerId !== undefined && createFacilityDto.customerId !== null) {
+        facilityData.customerId = createFacilityDto.customerId;
       }
-      if (createShelterDto.dhsid !== undefined && createShelterDto.dhsid !== null) {
-        shelterData.dhsid = createShelterDto.dhsid;
+      if (createFacilityDto.dhsid !== undefined && createFacilityDto.dhsid !== null) {
+        facilityData.dhsid = createFacilityDto.dhsid;
       }
-      if (createShelterDto.zipCode !== undefined && createShelterDto.zipCode !== null) {
-        shelterData.zipCode = createShelterDto.zipCode;
+      if (createFacilityDto.zipCode !== undefined && createFacilityDto.zipCode !== null) {
+        facilityData.zipCode = createFacilityDto.zipCode;
       }
-      if (createShelterDto.billingEmail !== undefined && createShelterDto.billingEmail !== null) {
-        shelterData.billingEmail = createShelterDto.billingEmail;
+      if (createFacilityDto.billingEmail !== undefined && createFacilityDto.billingEmail !== null) {
+        facilityData.billingEmail = createFacilityDto.billingEmail;
       }
-      if (createShelterDto.organisationId !== undefined && createShelterDto.organisationId !== null) {
-        shelterData.organisationId = createShelterDto.organisationId;
+      if (createFacilityDto.organisationId !== undefined && createFacilityDto.organisationId !== null) {
+        facilityData.organisationId = createFacilityDto.organisationId;
       }
 
       // Don't include email field at all when creating (not null, not undefined)
       // This allows the sparse unique index to work correctly - multiple documents without email are allowed
       // Only include email if it's explicitly provided (which shouldn't happen during creation)
 
-      this.logger.log(`[CREATE SHELTER] Shelter data to create: ${JSON.stringify(shelterData)}`);
+      this.logger.log(`[CREATE SHELTER] Facility data to create: ${JSON.stringify(facilityData)}`);
 
-      const shelter = await this.shelterModel.create(shelterData);
+      const facility = await this.facilityModel.create(facilityData);
 
       // Model.create returns an array when passed an array, or a single document when passed an object
       // Since we're passing a single object, we need to ensure we get the first element if it's an array
-      const shelterDoc = Array.isArray(shelter) ? shelter[0] : shelter;
+      const facilityDoc = Array.isArray(facility) ? facility[0] : facility;
 
-      this.logger.log(`[CREATE SHELTER] Shelter created successfully: ${shelterDoc.name} (${shelterDoc.code}) - ID: ${shelterDoc._id}`);
+      this.logger.log(`[CREATE SHELTER] Facility created successfully: ${facilityDoc.name} (${facilityDoc.code}) - ID: ${facilityDoc._id}`);
 
       return {
-        message: 'Shelter created successfully. Use update credentials API to set email and password.',
-        shelter: shelterDoc.toObject(),
+        message: 'Facility created successfully. Use update credentials API to set email and password.',
+        facility: facilityDoc.toObject(),
       };
     } catch (error) {
       // Log the full error details
@@ -262,15 +262,15 @@ export class SheltersService {
     }
   }
 
-  async updateCredentials(id: string, updateCredentialsDto: UpdateShelterCredentialsDto) {
-    // Find shelter
-    const shelter = await this.shelterModel.findById(id);
-    if (!shelter) {
-      throw new NotFoundException(`Shelter with ID ${id} not found`);
+  async updateCredentials(id: string, updateCredentialsDto: UpdateFacilityCredentialsDto) {
+    // Find facility
+    const facility = await this.facilityModel.findById(id);
+    if (!facility) {
+      throw new NotFoundException(`Facility with ID ${id} not found`);
     }
 
     // Check if email already exists in auth users (if different from current)
-    if (shelter.email !== updateCredentialsDto.email) {
+    if (facility.email !== updateCredentialsDto.email) {
       const existingUser = await this.authUserModel.findOne({ email: updateCredentialsDto.email });
       if (existingUser) {
         throw new ConflictException(`User with email ${updateCredentialsDto.email} already exists`);
@@ -280,36 +280,36 @@ export class SheltersService {
     // Hash password
     const hashedPassword = await bcrypt.hash(updateCredentialsDto.password, 10);
 
-    // Check if auth user already exists for this shelter
+    // Check if auth user already exists for this facility
     let authUser;
-    if (shelter.email) {
+    if (facility.email) {
       // Update existing auth user
       authUser = await this.authUserModel.findOneAndUpdate(
-        { email: shelter.email },
+        { email: facility.email },
         {
           email: updateCredentialsDto.email,
           password: hashedPassword,
-          role: 'shelter',
+          role: 'facility',
           isActive: true,
-          shelterId: id, // Set shelterId in auth user
+          facilityId: id, // Set facilityId in auth user
         },
         { new: true, upsert: true }
       );
-      this.logger.log(`Auth user updated for shelter: ${updateCredentialsDto.email}`);
+      this.logger.log(`Auth user updated for facility: ${updateCredentialsDto.email}`);
     } else {
       // Create new auth user
       authUser = await this.authUserModel.create({
         email: updateCredentialsDto.email,
         password: hashedPassword,
-        role: 'shelter',
+        role: 'facility',
         isActive: true,
-        shelterId: id, // Set shelterId in auth user
+        facilityId: id, // Set facilityId in auth user
       });
-      this.logger.log(`Auth user created for shelter: ${updateCredentialsDto.email}`);
+      this.logger.log(`Auth user created for facility: ${updateCredentialsDto.email}`);
     }
 
-    // Update shelter with email and password
-    const updatedShelter = await this.shelterModel.findByIdAndUpdate(
+    // Update facility with email and password
+    const updatedFacility = await this.facilityModel.findByIdAndUpdate(
       id,
       {
         email: updateCredentialsDto.email,
@@ -318,41 +318,41 @@ export class SheltersService {
       { new: true }
     );
 
-    if (!updatedShelter) {
-      throw new NotFoundException(`Shelter with ID ${id} not found after update`);
+    if (!updatedFacility) {
+      throw new NotFoundException(`Facility with ID ${id} not found after update`);
     }
 
-    this.logger.log(`Shelter credentials updated: ${updateCredentialsDto.email}`);
+    this.logger.log(`Facility credentials updated: ${updateCredentialsDto.email}`);
 
-    // Return shelter without password
-    const { password, ...shelterWithoutPassword } = updatedShelter.toObject();
+    // Return facility without password
+    const { password, ...facilityWithoutPassword } = updatedFacility.toObject();
 
     // Send email notifications (non-blocking)
-    const isNewAccount = !shelter.email; // If shelter had no email before, it's a new account
-    const shelterName = updatedShelter.name || 'Shelter';
+    const isNewAccount = !facility.email; // If facility had no email before, it's a new account
+    const facilityName = updatedFacility.name || 'Facility';
 
     // If it's a new account (no previous email), send account created notification
     if (isNewAccount) {
       this.emailService.sendAccountCredentialsEmail(
         updateCredentialsDto.email,
-        shelterName,
+        facilityName,
         updateCredentialsDto.email,
         updateCredentialsDto.password,
         'created',
-        'shelter',
+        'facility',
       ).catch(error => {
         this.logger.error(`Failed to send account creation email: ${error.message}`);
       });
     } else {
       // If email was changed, send account updated notification
-      if (updateCredentialsDto.email !== shelter.email) {
+      if (updateCredentialsDto.email !== facility.email) {
         this.emailService.sendAccountCredentialsEmail(
           updateCredentialsDto.email,
-          shelterName,
+          facilityName,
           updateCredentialsDto.email,
           updateCredentialsDto.password,
           'updated',
-          'shelter',
+          'facility',
         ).catch(error => {
           this.logger.error(`Failed to send account update email: ${error.message}`);
         });
@@ -360,10 +360,10 @@ export class SheltersService {
         // Only password was updated, send password update notification
         this.emailService.sendPasswordUpdateEmail(
           updateCredentialsDto.email,
-          shelterName,
+          facilityName,
           updateCredentialsDto.email,
           updateCredentialsDto.password,
-          'shelter',
+          'facility',
         ).catch(error => {
           this.logger.error(`Failed to send password update email: ${error.message}`);
         });
@@ -371,8 +371,8 @@ export class SheltersService {
     }
 
     return {
-      message: 'Shelter credentials updated successfully',
-      shelter: shelterWithoutPassword,
+      message: 'Facility credentials updated successfully',
+      facility: facilityWithoutPassword,
       authUser: {
         email: authUser.email,
         role: authUser.role,
@@ -382,82 +382,82 @@ export class SheltersService {
   }
 
   async findAll() {
-    // Show ALL shelters including deleted ones (status will show "deleted" for deleted shelters)
+    // Show ALL facilities including deleted ones (status will show "deleted" for deleted facilities)
     // Sort by createdAt descending to show latest first
-    const shelters = await this.shelterModel
+    const facilities = await this.facilityModel
       .find({})
       .select('-password')
       .sort({ createdAt: -1 }) // Latest first (descending order)
       .lean()
       .exec();
-    // Update status to "deleted" for deleted shelters
-    return shelters.map(shelter => ({
-      ...shelter,
-      status: shelter.isDeleted ? 'deleted' : (shelter.isActive ? 'active' : 'inactive'),
+    // Update status to "deleted" for deleted facilities
+    return facilities.map(facility => ({
+      ...facility,
+      status: facility.isDeleted ? 'deleted' : (facility.isActive ? 'active' : 'inactive'),
     }));
   }
 
   async findOne(id: string) {
-    const shelter = await this.shelterModel.findById(id).select('-password').lean().exec();
-    if (!shelter) {
+    const facility = await this.facilityModel.findById(id).select('-password').lean().exec();
+    if (!facility) {
       return null;
     }
     // Return with status field to match findAll format
     return {
-      ...shelter,
-      status: shelter.isDeleted ? 'deleted' : (shelter.isActive ? 'active' : 'inactive'),
+      ...facility,
+      status: facility.isDeleted ? 'deleted' : (facility.isActive ? 'active' : 'inactive'),
     };
   }
 
   async findByCode(code: string) {
-    const shelter = await this.shelterModel.findOne({ code }).select('-password').exec();
-    return shelter;
+    const facility = await this.facilityModel.findOne({ code }).select('-password').exec();
+    return facility;
   }
 
   async findByEmail(email: string) {
-    const shelter = await this.shelterModel.findOne({ email }).select('-password').exec();
-    return shelter;
+    const facility = await this.facilityModel.findOne({ email }).select('-password').exec();
+    return facility;
   }
 
-  // Get shelter data by email (for "me" endpoint)
-  async getShelterData(email: string) {
-    const shelter = await this.shelterModel
-      .findOne({ email, role: 'shelter' })
+  // Get facility data by email (for "me" endpoint)
+  async getFacilityData(email: string) {
+    const facility = await this.facilityModel
+      .findOne({ email, role: 'facility' })
       .select('-password')
       .populate('organisationId', 'name isActive')
       .lean()
       .exec();
-    if (!shelter) {
-      throw new NotFoundException('Shelter not found');
+    if (!facility) {
+      throw new NotFoundException('Facility not found');
     }
-    if (!shelter.isActive || (shelter as any).isDeleted) {
-      throw new BadRequestException('Shelter account is inactive or deleted');
+    if (!facility.isActive || (facility as any).isDeleted) {
+      throw new BadRequestException('Facility account is inactive or deleted');
     }
-    const organisation = shelter.organisationId as any;
+    const organisation = facility.organisationId as any;
     return {
-      ...shelter,
+      ...facility,
       organisationName: organisation?.name ?? null,
     };
   }
 
-  // Update shelter profile (including password)
-  async updateShelterProfile(email: string, updateProfileDto: UpdateShelterProfileDto) {
-    const shelter = await this.shelterModel.findOne({ email, role: 'shelter' }).exec();
-    if (!shelter) {
-      throw new NotFoundException('Shelter not found');
+  // Update facility profile (including password)
+  async updateFacilityProfile(email: string, updateProfileDto: UpdateFacilityProfileDto) {
+    const facility = await this.facilityModel.findOne({ email, role: 'facility' }).exec();
+    if (!facility) {
+      throw new NotFoundException('Facility not found');
     }
-    if (!shelter.isActive || shelter.isDeleted) {
-      throw new BadRequestException('Shelter account is inactive or deleted');
+    if (!facility.isActive || facility.isDeleted) {
+      throw new BadRequestException('Facility account is inactive or deleted');
     }
 
     // Check if email is being updated and if it already exists
-    if (updateProfileDto.email && updateProfileDto.email !== shelter.email) {
-      const existingShelter = await this.shelterModel.findOne({
+    if (updateProfileDto.email && updateProfileDto.email !== facility.email) {
+      const existingFacility = await this.facilityModel.findOne({
         email: updateProfileDto.email,
-        _id: { $ne: shelter._id }
+        _id: { $ne: facility._id }
       });
-      if (existingShelter) {
-        throw new ConflictException(`Shelter with email ${updateProfileDto.email} already exists`);
+      if (existingFacility) {
+        throw new ConflictException(`Facility with email ${updateProfileDto.email} already exists`);
       }
 
       // Check auth users
@@ -468,13 +468,13 @@ export class SheltersService {
     }
 
     // Check if dhsid is being updated and if it already exists
-    if (updateProfileDto.dhsid && updateProfileDto.dhsid !== shelter.dhsid) {
-      const existingShelter = await this.shelterModel.findOne({
+    if (updateProfileDto.dhsid && updateProfileDto.dhsid !== facility.dhsid) {
+      const existingFacility = await this.facilityModel.findOne({
         dhsid: updateProfileDto.dhsid,
-        _id: { $ne: shelter._id }
+        _id: { $ne: facility._id }
       });
-      if (existingShelter) {
-        throw new ConflictException(`Shelter with dhsid ${updateProfileDto.dhsid} already exists`);
+      if (existingFacility) {
+        throw new ConflictException(`Facility with dhsid ${updateProfileDto.dhsid} already exists`);
       }
     }
 
@@ -503,11 +503,11 @@ export class SheltersService {
         throw new BadRequestException('Current password is required when updating password');
       }
 
-      // Verify current password against shelter password
-      const isCurrentPasswordValid = await bcrypt.compare(updateProfileDto.currentPassword, shelter.password || '');
+      // Verify current password against facility password
+      const isCurrentPasswordValid = await bcrypt.compare(updateProfileDto.currentPassword, facility.password || '');
       if (!isCurrentPasswordValid) {
         // Also check auth user password
-        const authUser = await this.authUserModel.findOne({ email: shelter.email }).exec();
+        const authUser = await this.authUserModel.findOne({ email: facility.email }).exec();
         if (authUser) {
           const isAuthPasswordValid = await bcrypt.compare(updateProfileDto.currentPassword, authUser.password);
           if (!isAuthPasswordValid) {
@@ -522,52 +522,52 @@ export class SheltersService {
       updateData.password = hashedPassword;
 
       // Update auth user password
-      const authUser = await this.authUserModel.findOne({ email: shelter.email }).exec();
+      const authUser = await this.authUserModel.findOne({ email: facility.email }).exec();
       if (authUser) {
         authUser.password = hashedPassword;
         await authUser.save();
-        this.logger.log(`Auth user password updated for shelter: ${shelter.email}`);
+        this.logger.log(`Auth user password updated for facility: ${facility.email}`);
       }
     }
 
-    // Update shelter
-    const updated = await this.shelterModel.findByIdAndUpdate(
-      shelter._id,
+    // Update facility
+    const updated = await this.facilityModel.findByIdAndUpdate(
+      facility._id,
       updateData,
       { new: true, runValidators: true }
     ).select('-password').exec();
 
     if (!updated) {
-      throw new NotFoundException('Failed to update shelter');
+      throw new NotFoundException('Failed to update facility');
     }
 
     // Update auth user email if it was changed
-    if (updateProfileDto.email && updateProfileDto.email !== shelter.email) {
-      const authUser = await this.authUserModel.findOne({ email: shelter.email }).exec();
+    if (updateProfileDto.email && updateProfileDto.email !== facility.email) {
+      const authUser = await this.authUserModel.findOne({ email: facility.email }).exec();
       if (authUser) {
         authUser.email = updateProfileDto.email;
         await authUser.save();
-        this.logger.log(`Auth user email updated from ${shelter.email} to ${updateProfileDto.email}`);
+        this.logger.log(`Auth user email updated from ${facility.email} to ${updateProfileDto.email}`);
       }
     }
 
-    this.logger.log(`Shelter profile updated: ${updated.name} (${updated.email || shelter.email})`);
+    this.logger.log(`Facility profile updated: ${updated.name} (${updated.email || facility.email})`);
 
     return {
-      message: 'Shelter profile updated successfully',
-      shelter: updated,
+      message: 'Facility profile updated successfully',
+      facility: updated,
     };
   }
 
-  // Soft delete shelter (sets isActive to false)
+  // Soft delete facility (sets isActive to false)
   async softDelete(id: string) {
-    const shelter = await this.shelterModel.findById(id);
-    if (!shelter) {
-      throw new NotFoundException(`Shelter with ID ${id} not found`);
+    const facility = await this.facilityModel.findById(id);
+    if (!facility) {
+      throw new NotFoundException(`Facility with ID ${id} not found`);
     }
 
     // Soft delete: mark as deleted (and also set isActive to false so it cannot log in)
-    const updatedShelter = await this.shelterModel
+    const updatedFacility = await this.facilityModel
       .findByIdAndUpdate(
         id,
         { isDeleted: true, isActive: false },
@@ -576,21 +576,21 @@ export class SheltersService {
       .select('-password')
       .exec();
 
-    if (!updatedShelter) {
-      throw new NotFoundException(`Shelter with ID ${id} not found after update`);
+    if (!updatedFacility) {
+      throw new NotFoundException(`Facility with ID ${id} not found after update`);
     }
 
-    // Also deactivate auth users associated with this shelter
+    // Also deactivate auth users associated with this facility
     await this.authUserModel.updateMany(
-      { shelterId: id },
+      { facilityId: id },
       { isActive: false }
     ).exec();
 
-    this.logger.log(`Shelter soft deleted: ${updatedShelter.name} (${updatedShelter.code})`);
+    this.logger.log(`Facility soft deleted: ${updatedFacility.name} (${updatedFacility.code})`);
 
     return {
-      message: 'Shelter deleted successfully (soft delete)',
-      shelter: updatedShelter,
+      message: 'Facility deleted successfully (soft delete)',
+      facility: updatedFacility,
     };
   }
 }

@@ -6,7 +6,7 @@ import { CreateAttendanceDto } from './dto/create-attendance.dto';
 import { BulkCreateAttendanceDto } from './dto/bulk-create-attendance.dto';
 import { Device, DeviceDocument } from '../devices/entities/device.entity';
 import { Room, RoomDocument } from '../rooms/entities/room.entity';
-import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
+import { Facility, FacilityDocument } from '../facilities/entities/facility.entity';
 import { Employee, EmployeeDocument } from '../employees/entities/employee.entity';
 import { ClientPass, ClientPassDocument } from '../passes/entities/client-pass.entity';
 
@@ -18,17 +18,17 @@ export class AttendanceService {
     @InjectModel(Attendance.name) private attendanceModel: Model<AttendanceDocument>,
     @InjectModel(Device.name) private deviceModel: Model<DeviceDocument>,
     @InjectModel(Room.name) private roomModel: Model<RoomDocument>,
-    @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
+    @InjectModel(Facility.name) private facilityModel: Model<FacilityDocument>,
     @InjectModel(Employee.name) private employeeModel: Model<EmployeeDocument>,
     @InjectModel(ClientPass.name) private clientPassModel: Model<ClientPassDocument>,
   ) { }
 
-  // Helper method to convert shelterId string to ObjectId for attendance queries
-  private convertShelterIdToObjectId(shelterId: string): Types.ObjectId | string {
-    if (Types.ObjectId.isValid(shelterId)) {
-      return new Types.ObjectId(shelterId);
+  // Helper method to convert facilityId string to ObjectId for attendance queries
+  private convertFacilityIdToObjectId(facilityId: string): Types.ObjectId | string {
+    if (Types.ObjectId.isValid(facilityId)) {
+      return new Types.ObjectId(facilityId);
     }
-    return shelterId;
+    return facilityId;
   }
 
   // Helper method to convert numeric bed suffix to letter (e.g., "201-1" -> "201-A")
@@ -59,7 +59,7 @@ export class AttendanceService {
     recordObj: any,
     record: any,
     passes: any[],
-    shelterIdStr: string,
+    facilityIdStr: string,
   ): 'onTime' | 'early' | 'late' | null {
     let attDate: Date;
     if (recordObj.arriveTime && typeof recordObj.arriveTime === 'number') {
@@ -75,8 +75,8 @@ export class AttendanceService {
     const attTimeMinutes = attDate.getHours() * 60 + attDate.getMinutes();
 
     for (const pass of passes) {
-      const passShelterStr = pass.shelterId?.toString?.() || pass.shelterId;
-      if (passShelterStr !== shelterIdStr) continue;
+      const passFacilityStr = pass.facilityId?.toString?.() || pass.facilityId;
+      if (passFacilityStr !== facilityIdStr) continue;
 
       const passStart = new Date(pass.startDate);
       const passEnd = new Date(pass.endDate);
@@ -152,17 +152,17 @@ export class AttendanceService {
 
 
   // Create single attendance record
-  // NOTE: If series is provided, shelterId will be automatically set from the device
+  // NOTE: If series is provided, facilityId will be automatically set from the device
   async create(createAttendanceDto: CreateAttendanceDto): Promise<Attendance> {
-    // If series is provided but shelterId is not, look up shelterId from device
-    if (createAttendanceDto.series && !createAttendanceDto.shelterId) {
+    // If series is provided but facilityId is not, look up facilityId from device
+    if (createAttendanceDto.series && !createAttendanceDto.facilityId) {
       const series = createAttendanceDto.series.trim();
       const device = await this.deviceModel.findOne({ series }).exec();
-      if (device && device.shelterId) {
-        createAttendanceDto.shelterId = device.shelterId.toString();
-        this.logger.log(`Auto-set shelterId ${createAttendanceDto.shelterId} from device series ${series}`);
+      if (device && device.facilityId) {
+        createAttendanceDto.facilityId = device.facilityId.toString();
+        this.logger.log(`Auto-set facilityId ${createAttendanceDto.facilityId} from device series ${series}`);
       } else {
-        this.logger.warn(`Device with series ${series} not found or has no shelterId`);
+        this.logger.warn(`Device with series ${series} not found or has no facilityId`);
       }
     }
 
@@ -181,15 +181,15 @@ export class AttendanceService {
   }
 
   // Bulk create attendance records
-  // NOTE: If series is provided, shelterId will be automatically set from the device
+  // NOTE: If series is provided, facilityId will be automatically set from the device
   async bulkCreate(bulkCreateDto: BulkCreateAttendanceDto) {
-    // Get all devices and create a map of series -> shelterId and series -> machineType for efficient lookup
+    // Get all devices and create a map of series -> facilityId and series -> machineType for efficient lookup
     const devices = await this.deviceModel.find({}).exec();
-    const seriesToShelterMap = new Map<string, string>();
+    const seriesToFacilityMap = new Map<string, string>();
     const seriesToMachineTypeMap = new Map<string, string>();
     devices.forEach(device => {
-      if (device.series && device.shelterId) {
-        seriesToShelterMap.set(device.series, device.shelterId.toString());
+      if (device.series && device.facilityId) {
+        seriesToFacilityMap.set(device.series, device.facilityId.toString());
       }
       if (device.series && device.machineType) {
         seriesToMachineTypeMap.set(device.series, device.machineType);
@@ -204,14 +204,14 @@ export class AttendanceService {
 
     for (const attendanceData of bulkCreateDto.rows) {
       try {
-        // If series is provided but shelterId is not, look up shelterId from device map
-        if (attendanceData.series && !attendanceData.shelterId) {
+        // If series is provided but facilityId is not, look up facilityId from device map
+        if (attendanceData.series && !attendanceData.facilityId) {
           const series = attendanceData.series.trim();
-          const shelterId = seriesToShelterMap.get(series);
-          if (shelterId) {
-            attendanceData.shelterId = shelterId;
+          const facilityId = seriesToFacilityMap.get(series);
+          if (facilityId) {
+            attendanceData.facilityId = facilityId;
           } else {
-            this.logger.warn(`Device with series ${series} not found or has no shelterId for attendance ID ${attendanceData.id}`);
+            this.logger.warn(`Device with series ${series} not found or has no facilityId for attendance ID ${attendanceData.id}`);
           }
         }
 
@@ -239,18 +239,18 @@ export class AttendanceService {
     };
   }
 
-  // Get all attendance records with pagination (filtered by shelterId and various filters)
-  // NOTE: shelterId comes from the authenticated user's token
+  // Get all attendance records with pagination (filtered by facilityId and various filters)
+  // NOTE: facilityId comes from the authenticated user's token
   // Filtering logic:
-  // 1. If attendance has shelterId set -> filter by shelterId
-  // 2. If attendance has series -> check if series belongs to a device owned by this shelter
+  // 1. If attendance has facilityId set -> filter by facilityId
+  // 2. If attendance has series -> check if series belongs to a device owned by this facility
   // 3. If machineType provided -> filter by devices with that machineType
   // 4. If machineFor provided -> filter by devices with that machineFor
-  // This ensures attendance is shown even if shelterId wasn't set during creation
+  // This ensures attendance is shown even if facilityId wasn't set during creation
   async findAll(filters: {
     page?: number;
     limit?: number;
-    shelterId?: string;
+    facilityId?: string;
     startDate?: string;
     endDate?: string;
     machineType?: string;
@@ -271,38 +271,38 @@ export class AttendanceService {
     const skip = (page - 1) * limit;
     const query: any = {};
 
-    if (filters.shelterId) {
-      // Convert shelterId string to ObjectId for proper query matching
-      const shelterObjectId = Types.ObjectId.isValid(filters.shelterId)
-        ? new Types.ObjectId(filters.shelterId)
-        : filters.shelterId;
+    if (filters.facilityId) {
+      // Convert facilityId string to ObjectId for proper query matching
+      const facilityObjectId = Types.ObjectId.isValid(filters.facilityId)
+        ? new Types.ObjectId(filters.facilityId)
+        : filters.facilityId;
 
-      // If source='manual', manual records don't have series, so filter ONLY by shelterId (from room)
-      // IMPORTANT: We filter by shelterId (room's shelter), NOT by createdById (creator's shelter)
-      // This ensures records are filtered by the room's shelter, not by who created them
-      // Example: If "Lantern Community Services" creates a record for a room in "Downtown Shelter2",
-      // we should only show it when filtering for "Downtown Shelter2", not for "Lantern Community Services"
+      // If source='manual', manual records don't have series, so filter ONLY by facilityId (from room)
+      // IMPORTANT: We filter by facilityId (room's facility), NOT by createdById (creator's facility)
+      // This ensures records are filtered by the room's facility, not by who created them
+      // Example: If "Lantern Community Services" creates a record for a room in "Downtown Facility2",
+      // we should only show it when filtering for "Downtown Facility2", not for "Lantern Community Services"
       if (filters.source === 'manual') {
-        // Manual records: filter ONLY by shelterId (from room) - this is the correct shelter
-        // Use $in to match both ObjectId and string formats, ensuring we only get records for this exact shelter
-        query.shelterId = {
+        // Manual records: filter ONLY by facilityId (from room) - this is the correct facility
+        // Use $in to match both ObjectId and string formats, ensuring we only get records for this exact facility
+        query.facilityId = {
           $in: [
-            shelterObjectId,
-            filters.shelterId,
-            shelterObjectId.toString(),
-            String(shelterObjectId),
+            facilityObjectId,
+            filters.facilityId,
+            facilityObjectId.toString(),
+            String(facilityObjectId),
           ].filter(Boolean) // Remove any null/undefined values
         };
-        this.logger.log(`Filtering MANUAL attendance by shelterId ${filters.shelterId} (ObjectId: ${shelterObjectId}) - filtering by room's shelter only (strict match)`);
+        this.logger.log(`Filtering MANUAL attendance by facilityId ${filters.facilityId} (ObjectId: ${facilityObjectId}) - filtering by room's facility only (strict match)`);
       } else {
-        // Automatic records or all records: filter by shelterId OR series from devices
-        // Build device query - filter by shelterId and optionally by machineType and machineFor
-        // Handle both ObjectId and string formats for shelterId
+        // Automatic records or all records: filter by facilityId OR series from devices
+        // Build device query - filter by facilityId and optionally by machineType and machineFor
+        // Handle both ObjectId and string formats for facilityId
         const deviceQuery: any = {
           $or: [
-            { shelterId: shelterObjectId },
-            { shelterId: filters.shelterId },
-            { shelterId: shelterObjectId.toString() },
+            { facilityId: facilityObjectId },
+            { facilityId: filters.facilityId },
+            { facilityId: facilityObjectId.toString() },
           ]
         };
 
@@ -315,7 +315,7 @@ export class AttendanceService {
           deviceQuery.machineFor = { $regex: new RegExp(`^${filters.machineFor}$`, 'i') };
         }
 
-        // Get all devices belonging to this shelter (and matching machineType/machineFor if provided)
+        // Get all devices belonging to this facility (and matching machineType/machineFor if provided)
         const devices = await this.deviceModel.find(deviceQuery).exec();
         // Get all series numbers - include both original and trimmed versions for matching
         const deviceSeries = devices
@@ -329,66 +329,66 @@ export class AttendanceService {
 
         const machineTypeInfo = filters.machineType ? ` with machineType "${filters.machineType}"` : '';
         const machineForInfo = filters.machineFor ? ` with machineFor "${filters.machineFor}"` : '';
-        this.logger.log(`Shelter ${filters.shelterId} has ${devices.length} devices${machineTypeInfo}${machineForInfo} with series: ${deviceSeries.join(', ')}`);
+        this.logger.log(`Facility ${filters.facilityId} has ${devices.length} devices${machineTypeInfo}${machineForInfo} with series: ${deviceSeries.join(', ')}`);
 
         if (allSeries.length > 0) {
-          // If machineFor or machineType filter is provided, filter by series OR shelterId
-          // This ensures we get all attendance records for the shelter, even if series doesn't match
+          // If machineFor or machineType filter is provided, filter by series OR facilityId
+          // This ensures we get all attendance records for the facility, even if series doesn't match
           if (filters.machineFor || filters.machineType) {
-            // Filter by series from matching devices OR by shelterId directly (handle both ObjectId and string formats)
-            // This handles cases where attendance records have shelterId set but series might not match
-            // Manual records don't have series, so they need to match by shelterId
+            // Filter by series from matching devices OR by facilityId directly (handle both ObjectId and string formats)
+            // This handles cases where attendance records have facilityId set but series might not match
+            // Manual records don't have series, so they need to match by facilityId
             query.$or = [
               { series: { $in: allSeries } },
-              { shelterId: shelterObjectId },
-              { shelterId: filters.shelterId },
-              { shelterId: shelterObjectId.toString() },
+              { facilityId: facilityObjectId },
+              { facilityId: filters.facilityId },
+              { facilityId: facilityObjectId.toString() },
             ];
-            this.logger.log(`Filtering attendance by series in [${allSeries.join(', ')}] OR shelterId ${filters.shelterId} (multiple formats)${machineTypeInfo}${machineForInfo}`);
+            this.logger.log(`Filtering attendance by series in [${allSeries.join(', ')}] OR facilityId ${filters.facilityId} (multiple formats)${machineTypeInfo}${machineForInfo}`);
           } else {
-            // Normal filtering: show attendance by shelterId OR series OR createdById (for manual records)
-            // Handle both ObjectId and string formats for shelterId to include manual records
-            // Manual records don't have series, so they need to match by createdById (shelter that created it) or shelterId
-            // Use $or to match shelterId (both formats) OR createdById (for manual records) OR series (for machine records)
+            // Normal filtering: show attendance by facilityId OR series OR createdById (for manual records)
+            // Handle both ObjectId and string formats for facilityId to include manual records
+            // Manual records don't have series, so they need to match by createdById (facility that created it) or facilityId
+            // Use $or to match facilityId (both formats) OR createdById (for manual records) OR series (for machine records)
             query.$or = [
-              { createdById: shelterObjectId }, // createdById ObjectId format (for manual records created by this shelter)
-              { createdById: filters.shelterId }, // createdById string format (for manual records created by this shelter)
-              { shelterId: shelterObjectId }, // shelterId ObjectId format (for backward compatibility)
-              { shelterId: filters.shelterId }, // shelterId string format (for backward compatibility)
+              { createdById: facilityObjectId }, // createdById ObjectId format (for manual records created by this facility)
+              { createdById: filters.facilityId }, // createdById string format (for manual records created by this facility)
+              { facilityId: facilityObjectId }, // facilityId ObjectId format (for backward compatibility)
+              { facilityId: filters.facilityId }, // facilityId string format (for backward compatibility)
               { series: { $in: allSeries } }, // Machine records via series
             ];
-            this.logger.log(`Filtering attendance by createdById/shelterId ${filters.shelterId} (ObjectId: ${shelterObjectId}, string: ${filters.shelterId}) OR series in [${allSeries.join(', ')}]`);
+            this.logger.log(`Filtering attendance by createdById/facilityId ${filters.facilityId} (ObjectId: ${facilityObjectId}, string: ${filters.facilityId}) OR series in [${allSeries.join(', ')}]`);
           }
         } else {
-          this.logger.warn(`No devices found for shelter ${filters.shelterId}${machineTypeInfo}${machineForInfo}`);
-          // If no devices found, still allow matching by createdById (for manual records) or shelterId directly
-          // This handles cases where attendance records have shelterId set but no devices exist
-          // Manual records will match here since they have createdById (shelter that created them) or shelterId
+          this.logger.warn(`No devices found for facility ${filters.facilityId}${machineTypeInfo}${machineForInfo}`);
+          // If no devices found, still allow matching by createdById (for manual records) or facilityId directly
+          // This handles cases where attendance records have facilityId set but no devices exist
+          // Manual records will match here since they have createdById (facility that created them) or facilityId
           query.$or = [
-            { createdById: shelterObjectId }, // createdById ObjectId format (for manual records)
-            { createdById: filters.shelterId }, // createdById string format (for manual records)
-            { shelterId: shelterObjectId }, // shelterId ObjectId format (for backward compatibility)
-            { shelterId: filters.shelterId }, // shelterId string format (for backward compatibility)
+            { createdById: facilityObjectId }, // createdById ObjectId format (for manual records)
+            { createdById: filters.facilityId }, // createdById string format (for manual records)
+            { facilityId: facilityObjectId }, // facilityId ObjectId format (for backward compatibility)
+            { facilityId: filters.facilityId }, // facilityId string format (for backward compatibility)
           ];
-          this.logger.log(`No devices found, filtering by createdById/shelterId ${filters.shelterId} directly (ObjectId: ${shelterObjectId}, string: ${filters.shelterId})`);
+          this.logger.log(`No devices found, filtering by createdById/facilityId ${filters.facilityId} directly (ObjectId: ${facilityObjectId}, string: ${filters.facilityId})`);
         }
       }
 
       // For manual records, also log a test query to see what's in the database
       if (filters.source === 'manual') {
-        const testQuery = { source: 'manual', shelterId: shelterObjectId };
+        const testQuery = { source: 'manual', facilityId: facilityObjectId };
         const testCount = await this.attendanceModel.countDocuments(testQuery);
-        this.logger.log(`DEBUG: Manual records with shelterId=${shelterObjectId} (ObjectId): ${testCount} found`);
+        this.logger.log(`DEBUG: Manual records with facilityId=${facilityObjectId} (ObjectId): ${testCount} found`);
 
-        const testQuery2 = { source: 'manual', shelterId: filters.shelterId };
+        const testQuery2 = { source: 'manual', facilityId: filters.facilityId };
         const testCount2 = await this.attendanceModel.countDocuments(testQuery2);
-        this.logger.log(`DEBUG: Manual records with shelterId=${filters.shelterId} (string): ${testCount2} found`);
+        this.logger.log(`DEBUG: Manual records with facilityId=${filters.facilityId} (string): ${testCount2} found`);
 
         // Also check without date filter
         if (filters.startDate && filters.endDate) {
-          const testQuery3 = { source: 'manual', shelterId: shelterObjectId };
+          const testQuery3 = { source: 'manual', facilityId: facilityObjectId };
           const testCount3 = await this.attendanceModel.countDocuments(testQuery3);
-          this.logger.log(`DEBUG: Manual records with shelterId=${shelterObjectId} (no date filter): ${testCount3} found`);
+          this.logger.log(`DEBUG: Manual records with facilityId=${facilityObjectId} (no date filter): ${testCount3} found`);
         }
       }
     }
@@ -456,7 +456,7 @@ export class AttendanceService {
         ],
       };
 
-      // If we already have $or from shelterId filtering, combine with $and
+      // If we already have $or from facilityId filtering, combine with $and
       if (query.$or && query.$or.length > 0) {
         if (!query.$and) {
           query.$and = [];
@@ -478,10 +478,10 @@ export class AttendanceService {
 
     if (normalizedBedNumber) {
       const roomQuery: any = {};
-      if (filters.shelterId) {
-        roomQuery.shelterId = Types.ObjectId.isValid(filters.shelterId)
-          ? new Types.ObjectId(filters.shelterId)
-          : filters.shelterId;
+      if (filters.facilityId) {
+        roomQuery.facilityId = Types.ObjectId.isValid(filters.facilityId)
+          ? new Types.ObjectId(filters.facilityId)
+          : filters.facilityId;
       }
       // Also filter by roomId if provided
       if (filters.roomId) {
@@ -674,13 +674,13 @@ export class AttendanceService {
           andConditions.push({ source: query.source });
           delete query.source;
         }
-        if (query.shelterId) {
-          // If shelterId is already an ObjectId, keep it as is; otherwise convert
-          const shelterIdValue = query.shelterId instanceof Types.ObjectId
-            ? query.shelterId
-            : this.convertShelterIdToObjectId(query.shelterId);
-          andConditions.push({ shelterId: shelterIdValue });
-          delete query.shelterId;
+        if (query.facilityId) {
+          // If facilityId is already an ObjectId, keep it as is; otherwise convert
+          const facilityIdValue = query.facilityId instanceof Types.ObjectId
+            ? query.facilityId
+            : this.convertFacilityIdToObjectId(query.facilityId);
+          andConditions.push({ facilityId: facilityIdValue });
+          delete query.facilityId;
         }
         if (query.remark) {
           andConditions.push({ remark: query.remark });
@@ -696,7 +696,7 @@ export class AttendanceService {
       } else {
         // No $or or $and, check if we have other conditions that need $and
         const hasOtherConditions = query.enrollId || query.staffName || query.series ||
-          query.inout !== undefined || query.source || query.shelterId || query.remark || query.$and;
+          query.inout !== undefined || query.source || query.facilityId || query.remark || query.$and;
         if (hasOtherConditions) {
           const andConditions: any[] = [dateFilter];
           if (query.enrollId) {
@@ -723,13 +723,13 @@ export class AttendanceService {
             delete query.source;
           }
 
-          if (query.shelterId) {
-            // If shelterId is already an ObjectId, keep it as is; otherwise convert
-            const shelterIdValue = query.shelterId instanceof Types.ObjectId
-              ? query.shelterId
-              : this.convertShelterIdToObjectId(query.shelterId);
-            andConditions.push({ shelterId: shelterIdValue });
-            delete query.shelterId;
+          if (query.facilityId) {
+            // If facilityId is already an ObjectId, keep it as is; otherwise convert
+            const facilityIdValue = query.facilityId instanceof Types.ObjectId
+              ? query.facilityId
+              : this.convertFacilityIdToObjectId(query.facilityId);
+            andConditions.push({ facilityId: facilityIdValue });
+            delete query.facilityId;
           }
 
           if (query.remark) {
@@ -747,7 +747,7 @@ export class AttendanceService {
       this.logger.log(`Date filter (string fallback): ${startDateStr} to ${endDateStr}`);
     }
 
-    // If we have $or for shelterId and source filter, ensure source is in $and (not just at root level)
+    // If we have $or for facilityId and source filter, ensure source is in $and (not just at root level)
     // This ensures source filter applies to all records in the $or
     // Also, if source='manual', we need to make sure manual records (which don't have series) are included
     // Check both: if $or exists at root, or if $and contains an $or (after date filter combination)
@@ -830,13 +830,13 @@ export class AttendanceService {
     const enrollIds = [...new Set(rows.map(r => r.enrollId).filter((id): id is number => !!id && id !== 0))];
 
     // Fetch all rooms and find beds assigned to these enrollIds
-    // Filter by shelterId if provided to only check beds in the same shelter
+    // Filter by facilityId if provided to only check beds in the same facility
     // Also filter by roomId if provided
     const roomQuery: any = {};
-    if (filters.shelterId) {
-      roomQuery.shelterId = Types.ObjectId.isValid(filters.shelterId)
-        ? new Types.ObjectId(filters.shelterId)
-        : filters.shelterId;
+    if (filters.facilityId) {
+      roomQuery.facilityId = Types.ObjectId.isValid(filters.facilityId)
+        ? new Types.ObjectId(filters.facilityId)
+        : filters.facilityId;
     }
     if (filters.roomId) {
       roomQuery._id = filters.roomId;
@@ -865,25 +865,25 @@ export class AttendanceService {
       });
     });
 
-    // Get all unique shelterIds from attendance records
-    const shelterIds = [...new Set(rows.map(r => r.shelterId).filter((id): id is any => !!id))];
+    // Get all unique facilityIds from attendance records
+    const facilityIds = [...new Set(rows.map(r => r.facilityId).filter((id): id is any => !!id))];
 
-    // Fetch shelters and create a map of shelterId -> shelterName
-    const shelterMap = new Map<string, string>();
-    if (shelterIds.length > 0) {
-      const shelters = await this.shelterModel
-        .find({ _id: { $in: shelterIds } })
+    // Fetch facilities and create a map of facilityId -> facilityName
+    const facilityMap = new Map<string, string>();
+    if (facilityIds.length > 0) {
+      const facilities = await this.facilityModel
+        .find({ _id: { $in: facilityIds } })
         .select('_id name')
         .lean()
         .exec();
-      shelters.forEach(shelter => {
-        shelterMap.set(shelter._id.toString(), shelter.name);
+      facilities.forEach(facility => {
+        facilityMap.set(facility._id.toString(), facility.name);
       });
     }
 
     // Fetch passes for pass-based flag (onTime/early/late): date range from rows
     let passesForFlag: any[] = [];
-    if (shelterIds.length > 0 && rows.length > 0) {
+    if (facilityIds.length > 0 && rows.length > 0) {
       const timestamps = rows
         .map(r => {
           if (r.arriveTime && typeof r.arriveTime === 'number') return r.arriveTime;
@@ -901,10 +901,10 @@ export class AttendanceService {
         minDate.setHours(0, 0, 0, 0);
         const maxDate = new Date(maxTs);
         maxDate.setHours(23, 59, 59, 999);
-        const shelterIdObjs = shelterIds.map(id => (Types.ObjectId.isValid(id) ? new Types.ObjectId(id) : id));
+        const facilityIdObjs = facilityIds.map(id => (Types.ObjectId.isValid(id) ? new Types.ObjectId(id) : id));
         passesForFlag = await this.clientPassModel
           .find({
-            shelterId: { $in: shelterIdObjs },
+            facilityId: { $in: facilityIdObjs },
             endDate: { $gte: minDate },
             startDate: { $lte: maxDate },
           })
@@ -1033,14 +1033,14 @@ export class AttendanceService {
         recordObj.isManual = record.source === 'manual';
         recordObj.entryType = record.source === 'manual' ? 'Manual' : 'Automatic';
 
-        // Add shelter name if shelterId exists
-        let shelterName: string | null = null;
-        if (record.shelterId) {
-          const shelterIdStr = record.shelterId.toString();
-          shelterName = shelterMap.get(shelterIdStr) || null;
-          recordObj.shelterName = shelterName;
+        // Add facility name if facilityId exists
+        let facilityName: string | null = null;
+        if (record.facilityId) {
+          const facilityIdStr = record.facilityId.toString();
+          facilityName = facilityMap.get(facilityIdStr) || null;
+          recordObj.facilityName = facilityName;
         } else {
-          recordObj.shelterName = null;
+          recordObj.facilityName = null;
         }
 
         // Add creator information for manual records
@@ -1049,14 +1049,14 @@ export class AttendanceService {
           recordObj.createdById = record.createdById || null;
           recordObj.createdByName = record.createdByName || null;
 
-          // For "Created By" display, show the shelter that owns the room (from shelterId)
-          // This ensures consistency - records for a shelter show that shelter's name, not the creator's shelter
-          if (shelterName) {
-            recordObj.createdBy = `${shelterName} (shelter)`;
+          // For "Created By" display, show the facility that owns the room (from facilityId)
+          // This ensures consistency - records for a facility show that facility's name, not the creator's facility
+          if (facilityName) {
+            recordObj.createdBy = `${facilityName} (facility)`;
           } else if (record.createdByType === 'employee') {
             recordObj.createdBy = `Employee: ${record.createdByName || 'Unknown'}`;
-          } else if (record.createdByType === 'shelter') {
-            recordObj.createdBy = `${record.createdByName || 'Unknown'} (shelter)`;
+          } else if (record.createdByType === 'facility') {
+            recordObj.createdBy = `${record.createdByName || 'Unknown'} (facility)`;
           } else {
             recordObj.createdBy = record.createdByName || 'Unknown';
           }
@@ -1068,8 +1068,8 @@ export class AttendanceService {
         }
 
         // Pass-based flag: onTime (within pass window), early (before), late (after), or null (no pass)
-        const recShelterStr = record.shelterId?.toString?.() || '';
-        recordObj.passFlag = this.getPassFlagForAttendance(recordObj, record, passesForFlag, recShelterStr);
+        const recFacilityStr = record.facilityId?.toString?.() || '';
+        recordObj.passFlag = this.getPassFlagForAttendance(recordObj, record, passesForFlag, recFacilityStr);
 
         return recordObj;
       })
@@ -1135,72 +1135,72 @@ export class AttendanceService {
     };
   }
 
-  // Get attendance by staff ID (filtered by shelterId if provided)
-  // Only shows attendance from machines belonging to the shelter (by series match)
-  async findByStaffId(staffId: number, shelterId?: string) {
+  // Get attendance by staff ID (filtered by facilityId if provided)
+  // Only shows attendance from machines belonging to the facility (by series match)
+  async findByStaffId(staffId: number, facilityId?: string) {
     const query: any = { staffId };
-    if (shelterId) {
-      // Get all devices belonging to this shelter
-      const devices = await this.deviceModel.find({ shelterId }).exec();
+    if (facilityId) {
+      // Get all devices belonging to this facility
+      const devices = await this.deviceModel.find({ facilityId }).exec();
       const deviceSeries = devices.map(d => d.series).filter(s => s);
-      const shelterObjectId = this.convertShelterIdToObjectId(shelterId);
+      const facilityObjectId = this.convertFacilityIdToObjectId(facilityId);
 
       if (deviceSeries.length > 0) {
         query.$or = [
-          { shelterId: shelterObjectId },
+          { facilityId: facilityObjectId },
           { series: { $in: deviceSeries } },
         ];
       } else {
-        query.shelterId = shelterObjectId;
+        query.facilityId = facilityObjectId;
       }
     }
     return this.attendanceModel.find(query).sort({ arriveTimeStr: -1 }).exec();
   }
 
-  // Get attendance by staff number (filtered by shelterId if provided)
-  // Only shows attendance from machines belonging to the shelter (by series match)
-  async findByStaffNumber(staffNumber: string, shelterId?: string) {
+  // Get attendance by staff number (filtered by facilityId if provided)
+  // Only shows attendance from machines belonging to the facility (by series match)
+  async findByStaffNumber(staffNumber: string, facilityId?: string) {
     const query: any = { staffNumber };
-    if (shelterId) {
-      // Get all devices belonging to this shelter
-      const devices = await this.deviceModel.find({ shelterId }).exec();
+    if (facilityId) {
+      // Get all devices belonging to this facility
+      const devices = await this.deviceModel.find({ facilityId }).exec();
       const deviceSeries = devices.map(d => d.series).filter(s => s);
-      const shelterObjectId = this.convertShelterIdToObjectId(shelterId);
+      const facilityObjectId = this.convertFacilityIdToObjectId(facilityId);
 
       if (deviceSeries.length > 0) {
         query.$or = [
-          { shelterId: shelterObjectId },
+          { facilityId: facilityObjectId },
           { series: { $in: deviceSeries } },
         ];
       } else {
-        query.shelterId = shelterObjectId;
+        query.facilityId = facilityObjectId;
       }
     }
     return this.attendanceModel.find(query).sort({ arriveTimeStr: -1 }).exec();
   }
 
-  // Get attendance by date range (filtered by shelterId if provided)
-  // Only shows attendance from machines belonging to the shelter (by series match)
-  async findByDateRange(startDate: string, endDate: string, shelterId?: string) {
+  // Get attendance by date range (filtered by facilityId if provided)
+  // Only shows attendance from machines belonging to the facility (by series match)
+  async findByDateRange(startDate: string, endDate: string, facilityId?: string) {
     const query: any = {
       arriveTimeStr: {
         $gte: startDate,
         $lte: endDate,
       },
     };
-    if (shelterId) {
-      // Get all devices belonging to this shelter
-      const devices = await this.deviceModel.find({ shelterId }).exec();
+    if (facilityId) {
+      // Get all devices belonging to this facility
+      const devices = await this.deviceModel.find({ facilityId }).exec();
       const deviceSeries = devices.map(d => d.series).filter(s => s);
-      const shelterObjectId = this.convertShelterIdToObjectId(shelterId);
+      const facilityObjectId = this.convertFacilityIdToObjectId(facilityId);
 
       if (deviceSeries.length > 0) {
         query.$or = [
-          { shelterId: shelterObjectId },
+          { facilityId: facilityObjectId },
           { series: { $in: deviceSeries } },
         ];
       } else {
-        query.shelterId = shelterObjectId;
+        query.facilityId = facilityObjectId;
       }
     }
     return this.attendanceModel
@@ -1209,59 +1209,59 @@ export class AttendanceService {
       .exec();
   }
 
-  // Get attendance by customer ID (filtered by shelterId if provided)
-  // Only shows attendance from machines belonging to the shelter (by series match)
-  async findByCustomerId(customerId: number, shelterId?: string) {
+  // Get attendance by customer ID (filtered by facilityId if provided)
+  // Only shows attendance from machines belonging to the facility (by series match)
+  async findByCustomerId(customerId: number, facilityId?: string) {
     const query: any = { customerId };
-    if (shelterId) {
-      // Get all devices belonging to this shelter
-      const devices = await this.deviceModel.find({ shelterId }).exec();
+    if (facilityId) {
+      // Get all devices belonging to this facility
+      const devices = await this.deviceModel.find({ facilityId }).exec();
       const deviceSeries = devices.map(d => d.series).filter(s => s);
-      const shelterObjectId = this.convertShelterIdToObjectId(shelterId);
+      const facilityObjectId = this.convertFacilityIdToObjectId(facilityId);
 
       if (deviceSeries.length > 0) {
         query.$or = [
-          { shelterId: shelterObjectId },
+          { facilityId: facilityObjectId },
           { series: { $in: deviceSeries } },
         ];
       } else {
-        query.shelterId = shelterObjectId;
+        query.facilityId = facilityObjectId;
       }
     }
     return this.attendanceModel.find(query).sort({ arriveTimeStr: -1 }).exec();
   }
 
-  // Backfill shelterId for existing attendance records that have series but no shelterId
-  async backfillShelterIds() {
-    this.logger.log('Starting backfill of shelterId for attendance records...');
+  // Backfill facilityId for existing attendance records that have series but no facilityId
+  async backfillFacilityIds() {
+    this.logger.log('Starting backfill of facilityId for attendance records...');
 
-    // Get all devices and create a map of series -> shelterId
+    // Get all devices and create a map of series -> facilityId
     // Handle both exact match and trimmed match for series
     const devices = await this.deviceModel.find({}).exec();
-    const seriesToShelterMap = new Map<string, string>();
+    const seriesToFacilityMap = new Map<string, string>();
     devices.forEach(device => {
-      if (device.series && device.shelterId) {
+      if (device.series && device.facilityId) {
         const series = device.series.trim();
-        seriesToShelterMap.set(series, device.shelterId.toString());
+        seriesToFacilityMap.set(series, device.facilityId.toString());
         // Also store original if different (for debugging)
         if (series !== device.series) {
-          seriesToShelterMap.set(device.series, device.shelterId.toString());
+          seriesToFacilityMap.set(device.series, device.facilityId.toString());
         }
       }
     });
 
-    this.logger.log(`Found ${seriesToShelterMap.size} devices with series mapped to shelters`);
+    this.logger.log(`Found ${seriesToFacilityMap.size} devices with series mapped to facilities`);
 
-    // Find all attendance records with series but no shelterId
+    // Find all attendance records with series but no facilityId
     const recordsToUpdate = await this.attendanceModel.find({
       series: { $exists: true, $nin: [null, ''] },
       $or: [
-        { shelterId: { $exists: false } },
-        { shelterId: null },
+        { facilityId: { $exists: false } },
+        { facilityId: null },
       ],
     }).exec();
 
-    this.logger.log(`Found ${recordsToUpdate.length} attendance records with series but no shelterId`);
+    this.logger.log(`Found ${recordsToUpdate.length} attendance records with series but no facilityId`);
 
     let updated = 0;
     let skipped = 0;
@@ -1270,13 +1270,13 @@ export class AttendanceService {
     for (const record of recordsToUpdate) {
       if (record.series) {
         const series = record.series.trim();
-        const shelterId = seriesToShelterMap.get(series);
-        if (shelterId) {
+        const facilityId = seriesToFacilityMap.get(series);
+        if (facilityId) {
           await this.attendanceModel.findByIdAndUpdate(record._id, {
-            shelterId: shelterId,
+            facilityId: facilityId,
           });
           updated++;
-          this.logger.log(`Updated attendance record ${record.id}: series "${series}" -> shelterId "${shelterId}"`);
+          this.logger.log(`Updated attendance record ${record.id}: series "${series}" -> facilityId "${facilityId}"`);
         } else {
           skippedSeries.add(series);
           this.logger.warn(`No device found for series "${series}" in attendance record ${record.id}`);
@@ -1291,7 +1291,7 @@ export class AttendanceService {
       updated,
       skipped,
       skippedSeries: Array.from(skippedSeries),
-      availableDevices: Array.from(seriesToShelterMap.keys()),
+      availableDevices: Array.from(seriesToFacilityMap.keys()),
     };
 
     this.logger.log(`Backfill completed: ${updated} updated, ${skipped} skipped`);
@@ -1306,7 +1306,7 @@ export class AttendanceService {
   async getAttendanceReport(filters: {
     page?: number;
     limit?: number;
-    shelterId?: string;
+    facilityId?: string;
     enrollId?: number;
     clientName?: string;
     machineType?: string;
@@ -1321,12 +1321,12 @@ export class AttendanceService {
     const skip = (page - 1) * limit;
     const query: any = {};
 
-    // Filter by shelter and/or machineType
-    if (filters.shelterId || filters.machineType) {
+    // Filter by facility and/or machineType
+    if (filters.facilityId || filters.machineType) {
       // Get all devices matching the filters
       const deviceQuery: any = {};
-      if (filters.shelterId) {
-        deviceQuery.shelterId = filters.shelterId;
+      if (filters.facilityId) {
+        deviceQuery.facilityId = filters.facilityId;
       }
       if (filters.machineType) {
         deviceQuery.machineType = filters.machineType;
@@ -1343,9 +1343,9 @@ export class AttendanceService {
       const deviceSeriesTrimmed = deviceSeries.map(s => s.trim());
       const allSeries = [...new Set([...deviceSeries, ...deviceSeriesTrimmed])];
 
-      if (filters.shelterId) {
+      if (filters.facilityId) {
         // If machineFor or machineType filter is provided, only filter by series (strict filtering)
-        // Otherwise, allow both shelterId and series matches
+        // Otherwise, allow both facilityId and series matches
         if (filters.machineFor || filters.machineType) {
           // Strict filtering: only show attendance from devices matching the filters
           if (allSeries.length > 0) {
@@ -1354,15 +1354,15 @@ export class AttendanceService {
             query.series = { $in: [] }; // Empty array = no results
           }
         } else {
-          // Normal filtering: show attendance by shelterId OR series
-          const shelterObjectId = this.convertShelterIdToObjectId(filters.shelterId);
+          // Normal filtering: show attendance by facilityId OR series
+          const facilityObjectId = this.convertFacilityIdToObjectId(filters.facilityId);
           if (allSeries.length > 0) {
             query.$or = [
-              { shelterId: shelterObjectId },
+              { facilityId: facilityObjectId },
               { series: { $in: allSeries } },
             ];
           } else {
-            query.shelterId = shelterObjectId;
+            query.facilityId = facilityObjectId;
           }
         }
       } else if ((filters.machineType || filters.machineFor) && allSeries.length > 0) {
@@ -1411,7 +1411,7 @@ export class AttendanceService {
         },
       };
 
-      // If we have $or query (from shelter filter), combine with date and series filters using $and
+      // If we have $or query (from facility filter), combine with date and series filters using $and
       if (query.$or && query.$or.length > 0) {
         const orFilter = { $or: query.$or };
         const seriesFilter = query.series ? { series: query.series } : null;
@@ -1476,12 +1476,12 @@ export class AttendanceService {
     const enrollIds = [...new Set(rows.map(r => r.enrollId).filter((id): id is number => !!id && id !== 0))];
 
     // Fetch all rooms and find beds assigned to these enrollIds
-    // Filter by shelterId if provided to only check beds in the same shelter
+    // Filter by facilityId if provided to only check beds in the same facility
     const roomQuery: any = {};
-    if (filters.shelterId) {
-      roomQuery.shelterId = Types.ObjectId.isValid(filters.shelterId)
-        ? new Types.ObjectId(filters.shelterId)
-        : filters.shelterId;
+    if (filters.facilityId) {
+      roomQuery.facilityId = Types.ObjectId.isValid(filters.facilityId)
+        ? new Types.ObjectId(filters.facilityId)
+        : filters.facilityId;
     }
     const allRooms = await this.roomModel.find(roomQuery).exec();
 
@@ -1575,22 +1575,22 @@ export class AttendanceService {
   }
 
   // Helper method to check device-series mapping for debugging
-  async checkDeviceSeriesMapping(series: string, shelterId?: string) {
+  async checkDeviceSeriesMapping(series: string, facilityId?: string) {
     const device = await this.deviceModel.findOne({ series }).exec();
     const attendanceWithSeries = await this.attendanceModel.find({ series }).limit(5).exec();
 
     return {
       series,
       deviceFound: !!device,
-      deviceShelterId: device?.shelterId?.toString(),
-      requestedShelterId: shelterId,
-      matches: device?.shelterId?.toString() === shelterId,
+      deviceFacilityId: device?.facilityId?.toString(),
+      requestedFacilityId: facilityId,
+      matches: device?.facilityId?.toString() === facilityId,
       attendanceCount: await this.attendanceModel.countDocuments({ series }),
       sampleAttendance: attendanceWithSeries.map(a => ({
         id: a.id,
         staffName: a.staffName,
         series: a.series,
-        shelterId: a.shelterId?.toString(),
+        facilityId: a.facilityId?.toString(),
       })),
     };
   }

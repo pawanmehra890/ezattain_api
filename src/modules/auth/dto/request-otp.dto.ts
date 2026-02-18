@@ -5,7 +5,7 @@ export class RequestOtpDto {
   @IsNotEmpty({ message: 'Email is required' })
   email: string;
 
-  @IsIn(['admin', 'shelter', 'employee'], { message: 'Role must be admin, shelter, or employee' })
+  @IsIn(['admin', 'facility', 'employee'], { message: 'Role must be admin, facility, or employee' })
   @IsOptional()
-  role?: 'admin' | 'shelter' | 'employee';
+  role?: 'admin' | 'facility' | 'employee';
 }

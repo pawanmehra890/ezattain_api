@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { DashboardController } from './dashboard.controller';
 import { DashboardService } from './dashboard.service';
-import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
+import { Facility, FacilitySchema } from '../facilities/entities/facility.entity';
 import { Employee, EmployeeSchema } from '../employees/entities/employee.entity';
 import { Client, ClientSchema } from '../clients/entities/client.entity';
 import { Device, DeviceSchema } from '../devices/entities/device.entity';
@@ -19,7 +19,7 @@ import { WorkOrder, WorkOrderSchema } from '../work-orders/entities/work-order.e
 @Module({
   imports: [
     MongooseModule.forFeature([
-      { name: Shelter.name, schema: ShelterSchema },
+      { name: Facility.name, schema: FacilitySchema },
       { name: Employee.name, schema: EmployeeSchema },
       { name: Client.name, schema: ClientSchema },
       { name: Device.name, schema: DeviceSchema },

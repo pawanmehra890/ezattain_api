@@ -64,13 +64,13 @@ async function bootstrap() {
         const devicesService = app.get(DevicesService);
         logger.log('Triggering Device Add/Status (Generic Log Check)...');
         try {
-            // We need a shelterId. We can try to fetch one or make a dummy one (will fail validation)
+            // We need a facilityId. We can try to fetch one or make a dummy one (will fail validation)
             // But validation fails BEFORE API call -> NO LOG?
             // Wait, failure log is inside the try/catch of API call usually?
-            // If shelterId validation fails, it might throw BadRequest before API call.
-            // I need a valid shelterId format at least.
+            // If facilityId validation fails, it might throw BadRequest before API call.
+            // I need a valid facilityId format at least.
             // Let's use a fake ObjectId.
-            const fakeShelterId = '5f9f1b9b9b9b9b9b9b9b9b9b';
+            const fakeFacilityId = '5f9f1b9b9b9b9b9b9b9b9b9b';
 
             // Add Device
             await devicesService.addDevice({
@@ -78,7 +78,7 @@ async function bootstrap() {
                 type: 1,
                 name: 'Test Device',
                 departmentIds: [1, 2]
-            }, fakeShelterId);
+            }, fakeFacilityId);
         } catch (e) {
             logger.error('Device add failed (expected). error: ' + e.message);
         }

@@ -9,7 +9,7 @@ export class VerifyOtpDto {
   @IsNotEmpty({ message: 'OTP is required' })
   otp: string;
 
-  @IsIn(['admin', 'shelter', 'employee', 'staff'], { message: 'Role must be admin, shelter, employee, or staff' })
+  @IsIn(['admin', 'facility', 'employee', 'staff'], { message: 'Role must be admin, facility, employee, or staff' })
   @IsOptional()
-  role?: 'admin' | 'shelter' | 'employee' | 'staff';
+  role?: 'admin' | 'facility' | 'employee' | 'staff';
 }

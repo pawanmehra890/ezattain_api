@@ -51,6 +51,6 @@ export class CreateClientDto {
 
   @IsString()
   @IsOptional()
-  shelterId?: string; // Can be updated when updating a client
+  facilityId?: string; // Can be updated when updating a client
 }
 

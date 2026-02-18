@@ -3,14 +3,14 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AnnouncementsController } from './announcements.controller';
 import { AnnouncementsService } from './announcements.service';
 import { Announcement, AnnouncementSchema } from './entities/announcement.entity';
-import { Facility, FacilitySchema } from '../facilities/entities/facility.entity';
+import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
 import { EmailModule } from '../email/email.module';
 
 @Module({
     imports: [
         MongooseModule.forFeature([
             { name: Announcement.name, schema: AnnouncementSchema },
-            { name: Facility.name, schema: FacilitySchema },
+            { name: Shelter.name, schema: ShelterSchema },
         ]),
         EmailModule,
     ],

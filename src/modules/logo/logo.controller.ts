@@ -19,114 +19,114 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 export class LogoController {
   constructor(private readonly logoService: LogoService) { }
 
-  // Admin: Upload/Update Admin Logo (Accessible by both Admin and Facility users)
+  // Admin: Upload/Update Admin Logo (Accessible by both Admin and Shelter users)
   @Post('admin')
   @HttpCode(HttpStatus.OK)
   async uploadAdminLogo(@Body() uploadLogoDto: UploadLogoDto, @Request() req: any) {
     const userRole = req.user?.role;
     
-    // Allow both admin and facility users to upload admin logo
-    if (userRole !== 'admin' && userRole !== 'facility') {
-      throw new BadRequestException('Only admin and facility users can upload admin logo');
+    // Allow both admin and shelter users to upload admin logo
+    if (userRole !== 'admin' && userRole !== 'shelter') {
+      throw new BadRequestException('Only admin and shelter users can upload admin logo');
     }
     
     return this.logoService.uploadAdminLogo(uploadLogoDto.file);
   }
 
-  // Get Admin Logo (Accessible by both Admin and Facility users)
+  // Get Admin Logo (Accessible by both Admin and Shelter users)
   @Get('admin')
   @HttpCode(HttpStatus.OK)
   async getAdminLogo() {
-    // Both admin and facility users can access admin logo
+    // Both admin and shelter users can access admin logo
     return this.logoService.getAdminLogo();
   }
 
-  // Facility: Upload/Update Own Logo (Token-based - uses facilityId from token)
-  @Post('facility')
+  // Shelter: Upload/Update Own Logo (Token-based - uses shelterId from token)
+  @Post('shelter')
   @HttpCode(HttpStatus.OK)
-  async uploadFacilityLogoByToken(@Body() uploadLogoDto: UploadLogoDto, @Request() req: any) {
+  async uploadShelterLogoByToken(@Body() uploadLogoDto: UploadLogoDto, @Request() req: any) {
     const userRole = req.user?.role;
-    const facilityId = req.user?.facilityId;
+    const shelterId = req.user?.shelterId;
 
-    if (userRole !== 'facility') {
-      throw new BadRequestException('Only facility users can upload their own logo');
+    if (userRole !== 'shelter') {
+      throw new BadRequestException('Only shelter users can upload their own logo');
     }
 
-    if (!facilityId) {
-      throw new BadRequestException('Facility ID not found in token');
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID not found in token');
     }
 
-    return this.logoService.uploadFacilityLogo(facilityId, uploadLogoDto.file);
+    return this.logoService.uploadShelterLogo(shelterId, uploadLogoDto.file);
   }
 
-  // Upload/Update Facility Logo by ID (Admin can update any, Facility can update their own)
-  @Post('facility/:facilityId')
+  // Upload/Update Shelter Logo by ID (Admin can update any, Shelter can update their own)
+  @Post('shelter/:shelterId')
   @HttpCode(HttpStatus.OK)
-  async uploadFacilityLogo(
-    @Param('facilityId') facilityId: string,
+  async uploadShelterLogo(
+    @Param('shelterId') shelterId: string,
     @Body() uploadLogoDto: UploadLogoDto,
     @Request() req: any,
   ) {
     const userRole = req.user?.role;
-    const tokenFacilityId = req.user?.facilityId;
+    const tokenShelterId = req.user?.shelterId;
 
-    // Admin can update any facility's logo
+    // Admin can update any shelter's logo
     if (userRole === 'admin') {
-      return this.logoService.uploadFacilityLogo(facilityId, uploadLogoDto.file);
+      return this.logoService.uploadShelterLogo(shelterId, uploadLogoDto.file);
     }
 
-    // Facility users can only update their own logo
-    if (userRole === 'facility') {
-      if (!tokenFacilityId) {
-        throw new BadRequestException('Facility ID not found in token');
+    // Shelter users can only update their own logo
+    if (userRole === 'shelter') {
+      if (!tokenShelterId) {
+        throw new BadRequestException('Shelter ID not found in token');
       }
-      if (tokenFacilityId !== facilityId) {
-        throw new BadRequestException('You can only update your own facility logo');
+      if (tokenShelterId !== shelterId) {
+        throw new BadRequestException('You can only update your own shelter logo');
       }
-      return this.logoService.uploadFacilityLogo(facilityId, uploadLogoDto.file);
+      return this.logoService.uploadShelterLogo(shelterId, uploadLogoDto.file);
     }
 
-    throw new BadRequestException('Unauthorized to upload facility logo');
+    throw new BadRequestException('Unauthorized to upload shelter logo');
   }
 
-  // Get Facility Logo by ID (Admin can get any, Facility can get their own)
-  @Get('facility/:facilityId')
+  // Get Shelter Logo by ID (Admin can get any, Shelter can get their own)
+  @Get('shelter/:shelterId')
   @HttpCode(HttpStatus.OK)
-  async getFacilityLogo(@Param('facilityId') facilityId: string, @Request() req: any) {
+  async getShelterLogo(@Param('shelterId') shelterId: string, @Request() req: any) {
     const userRole = req.user?.role;
-    const tokenFacilityId = req.user?.facilityId;
+    const tokenShelterId = req.user?.shelterId;
 
-    // Admin can get any facility's logo
+    // Admin can get any shelter's logo
     if (userRole === 'admin') {
-      return this.logoService.getFacilityLogo(facilityId);
+      return this.logoService.getShelterLogo(shelterId);
     }
 
-    // Facility users can get their own logo or any (if you want to allow viewing others)
-    // For now, allowing facility users to get any facility's logo
+    // Shelter users can get their own logo or any (if you want to allow viewing others)
+    // For now, allowing shelter users to get any shelter's logo
     // If you want to restrict, uncomment the check below:
-    // if (userRole === 'facility' && tokenFacilityId !== facilityId) {
-    //   throw new BadRequestException('You can only view your own facility logo');
+    // if (userRole === 'shelter' && tokenShelterId !== shelterId) {
+    //   throw new BadRequestException('You can only view your own shelter logo');
     // }
 
-    return this.logoService.getFacilityLogo(facilityId);
+    return this.logoService.getShelterLogo(shelterId);
   }
 
-  // Get Facility Logo (Token-based - uses facilityId from token) - Optional convenience endpoint
-  @Get('facility')
+  // Get Shelter Logo (Token-based - uses shelterId from token) - Optional convenience endpoint
+  @Get('shelter')
   @HttpCode(HttpStatus.OK)
-  async getFacilityLogoByToken(@Request() req: any) {
-    const facilityId = req.user?.facilityId;
-    if (!facilityId) {
-      throw new BadRequestException('Facility ID not found in token');
+  async getShelterLogoByToken(@Request() req: any) {
+    const shelterId = req.user?.shelterId;
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID not found in token');
     }
-    return this.logoService.getFacilityLogo(facilityId);
+    return this.logoService.getShelterLogo(shelterId);
   }
 
-  // Get All Logos (Admin + Facility)
+  // Get All Logos (Admin + Shelter)
   @Get('all')
   @HttpCode(HttpStatus.OK)
   async getAllLogos(@Request() req: any) {
-    const facilityId = req.user?.facilityId;
-    return this.logoService.getAllLogos(facilityId);
+    const shelterId = req.user?.shelterId;
+    return this.logoService.getAllLogos(shelterId);
   }
 }

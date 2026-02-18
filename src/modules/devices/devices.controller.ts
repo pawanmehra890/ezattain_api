@@ -29,13 +29,13 @@ export class DevicesController {
     @HttpCode(HttpStatus.CREATED)
     async addDevice(@Body() addDeviceDto: AddDeviceDto, @Request() req: any) {
         try {
-            // Get facilityId from authenticated user token (from Authorization header)
-            const facilityId = req.user?.facilityId;
-            if (!facilityId) {
-                throw new BadRequestException('Facility ID not found in token. Only facility users can create devices.');
+            // Get shelterId from authenticated user token (from Authorization header)
+            const shelterId = req.user?.shelterId;
+            if (!shelterId) {
+                throw new BadRequestException('Shelter ID not found in token. Only shelter users can create devices.');
             }
-            // Pass facilityId separately to service (not in DTO to avoid validation issues)
-            return await this.devicesService.addDevice(addDeviceDto, facilityId);
+            // Pass shelterId separately to service (not in DTO to avoid validation issues)
+            return await this.devicesService.addDevice(addDeviceDto, shelterId);
         } catch (error) {
             throw ApiErrorHandler.handleSyncError(error);
         }
@@ -44,43 +44,43 @@ export class DevicesController {
     @Get()
     async findAll(
         @Request() req: any,
-        @Query('facilityId') facilityIdParam?: string,
+        @Query('shelterId') shelterIdParam?: string,
     ) {
-        // Get facilityId from authenticated user token
-        const tokenFacilityId = req.user?.facilityId;
+        // Get shelterId from authenticated user token
+        const tokenShelterId = req.user?.shelterId;
         const userRole = req.user?.role;
         const isAdmin = userRole === 'admin';
 
-        // Determine which facilityId to use
-        let targetFacilityId: string | undefined;
+        // Determine which shelterId to use
+        let targetShelterId: string | undefined;
 
-        if (facilityIdParam) {
+        if (shelterIdParam) {
             // Query param provided - use it
-            // But for facility users, validate it matches their token
-            if (tokenFacilityId && !isAdmin) {
-                if (facilityIdParam !== tokenFacilityId) {
-                    throw new BadRequestException('You can only view devices for your own facility');
+            // But for shelter users, validate it matches their token
+            if (tokenShelterId && !isAdmin) {
+                if (shelterIdParam !== tokenShelterId) {
+                    throw new BadRequestException('You can only view devices for your own shelter');
                 }
             }
-            targetFacilityId = facilityIdParam;
-        } else if (tokenFacilityId) {
-            // No query param but token has facilityId - use token's facilityId
-            targetFacilityId = tokenFacilityId;
+            targetShelterId = shelterIdParam;
+        } else if (tokenShelterId) {
+            // No query param but token has shelterId - use token's shelterId
+            targetShelterId = tokenShelterId;
         }
 
-        // If we have a target facilityId, filter by it
-        if (targetFacilityId) {
-            return this.devicesService.findByFacility(targetFacilityId);
+        // If we have a target shelterId, filter by it
+        if (targetShelterId) {
+            return this.devicesService.findByShelter(targetShelterId);
         }
 
-        // Admin / non-facility without query param: get all devices
+        // Admin / non-shelter without query param: get all devices
         return this.devicesService.findAll();
     }
 
     @Get('series/:series')
     async findBySeries(@Param('series') series: string, @Request() req: any) {
-        const facilityId = req.user?.facilityId;
-        return this.devicesService.findBySeries(series, facilityId);
+        const shelterId = req.user?.shelterId;
+        return this.devicesService.findBySeries(series, shelterId);
     }
 
     @Get('status')
@@ -90,9 +90,9 @@ export class DevicesController {
             if (!series) {
                 throw new Error('Series parameter is required');
             }
-            // Get facilityId from token if available
-            const facilityId = req.user?.facilityId;
-            return await this.devicesService.checkDeviceStatus(series, facilityId);
+            // Get shelterId from token if available
+            const shelterId = req.user?.shelterId;
+            return await this.devicesService.checkDeviceStatus(series, shelterId);
         } catch (error) {
             throw ApiErrorHandler.handleSyncError(error);
         }
@@ -145,7 +145,7 @@ export class DevicesController {
         }
     }
 
-    // Facility users: Request to delete a device (sends email to support)
+    // Shelter users: Request to delete a device (sends email to support)
     @Post(':series/delete-request')
     @HttpCode(HttpStatus.OK)
     async requestDeleteDevice(
@@ -153,18 +153,18 @@ export class DevicesController {
         @Request() req: any,
     ) {
         try {
-            const facilityId = req.user?.facilityId;
+            const shelterId = req.user?.shelterId;
             const userRole = req.user?.role;
 
-            if (!facilityId) {
-                throw new BadRequestException('Facility ID not found in token. Only facility users can request device deletion.');
+            if (!shelterId) {
+                throw new BadRequestException('Shelter ID not found in token. Only shelter users can request device deletion.');
             }
 
             if (!series) {
                 throw new BadRequestException('Series parameter is required');
             }
 
-            return await this.devicesService.requestDeleteDevice(series, facilityId);
+            return await this.devicesService.requestDeleteDevice(series, shelterId);
         } catch (error) {
             throw ApiErrorHandler.handleSyncError(error);
         }

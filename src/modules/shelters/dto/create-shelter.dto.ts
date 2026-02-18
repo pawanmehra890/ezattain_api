@@ -1,7 +1,7 @@
 import { IsString, IsNotEmpty, IsOptional, IsBoolean, IsEmail } from 'class-validator';
 
-export class CreateFacilityDto {
-    // Optional: if provided, API will UPDATE this facility instead of creating new
+export class CreateShelterDto {
+    // Optional: if provided, API will UPDATE this shelter instead of creating new
     @IsString()
     @IsOptional()
     id?: string;

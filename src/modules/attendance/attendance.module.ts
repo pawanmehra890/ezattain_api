@@ -7,7 +7,7 @@ import { AttendanceCronService } from './attendance-cron.service';
 import { Attendance, AttendanceSchema } from './entities/attendance.entity';
 import { Device, DeviceSchema } from '../devices/entities/device.entity';
 import { Room, RoomSchema } from '../rooms/entities/room.entity';
-import { Facility, FacilitySchema } from '../facilities/entities/facility.entity';
+import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
 import { Employee, EmployeeSchema } from '../employees/entities/employee.entity';
 
 import { ApiSyncLog, ApiSyncLogSchema } from '../../common/entities/api-sync-log.entity';
@@ -21,7 +21,7 @@ import { Client, ClientSchema } from '../clients/entities/client.entity';
       { name: ApiSyncLog.name, schema: ApiSyncLogSchema },
       { name: Device.name, schema: DeviceSchema },
       { name: Room.name, schema: RoomSchema },
-      { name: Facility.name, schema: FacilitySchema },
+      { name: Shelter.name, schema: ShelterSchema },
       { name: Employee.name, schema: EmployeeSchema },
       { name: ClientPass.name, schema: ClientPassSchema },
       { name: Client.name, schema: ClientSchema },

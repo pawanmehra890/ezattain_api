@@ -5,7 +5,7 @@ import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
 import { Device, DeviceDocument } from './entities/device.entity';
-import { Facility, FacilityDocument } from '../facilities/entities/facility.entity';
+import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 import { ApiSyncLog, ApiSyncLogDocument } from '../../common/entities/api-sync-log.entity';
 import { AddDeviceDto } from './dto/add-device.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
@@ -18,7 +18,7 @@ export class DevicesService {
 
   constructor(
     @InjectModel(Device.name) private deviceModel: Model<DeviceDocument>,
-    @InjectModel(Facility.name) private facilityModel: Model<FacilityDocument>,
+    @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     @InjectModel(ApiSyncLog.name) private apiSyncLogModel: Model<ApiSyncLogDocument>,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
@@ -26,10 +26,10 @@ export class DevicesService {
   ) { }
 
   // Check rate limit before calling live server API
-  private async checkRateLimit(module: string, facilityId?: string): Promise<void> {
+  private async checkRateLimit(module: string, shelterId?: string): Promise<void> {
     const query: any = { module };
-    if (facilityId) {
-      query.facilityId = new Types.ObjectId(facilityId);
+    if (shelterId) {
+      query.shelterId = new Types.ObjectId(shelterId);
     }
 
     const lastLog = await this.apiSyncLogModel
@@ -58,24 +58,24 @@ export class DevicesService {
   }
 
   // Add device to external API and local database
-  async addDevice(addDeviceDto: AddDeviceDto, facilityId: string) {
-    if (!facilityId) {
-      throw new BadRequestException('Facility ID is required to create a device');
+  async addDevice(addDeviceDto: AddDeviceDto, shelterId: string) {
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID is required to create a device');
     }
 
     // Check rate limit before calling live server API
-    await this.checkRateLimit('DEVICES', facilityId);
+    await this.checkRateLimit('DEVICES', shelterId);
 
-    // Get facility to retrieve token and customerId
-    const facility = await this.facilityModel.findById(facilityId).exec();
-    if (!facility) {
-      throw new BadRequestException(`Facility with ID ${facilityId} not found`);
+    // Get shelter to retrieve token and customerId
+    const shelter = await this.shelterModel.findById(shelterId).exec();
+    if (!shelter) {
+      throw new BadRequestException(`Shelter with ID ${shelterId} not found`);
     }
 
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
-    // Use facility's token/customerId or fallback to config
-    const apiToken = facility.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
-    const customerId = facility.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+    // Use shelter's token/customerId or fallback to config
+    const apiToken = shelter.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+    const customerId = shelter.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
 
     // Prepare request body for external API
     const requestBody = {
@@ -106,7 +106,7 @@ export class DevicesService {
         // Log failure details before throwing
         try {
           await this.apiSyncLogModel.create({
-            facilityId: new Types.ObjectId(facilityId),
+            shelterId: new Types.ObjectId(shelterId),
             url: `${baseUrl}/addDevice`,
             startTime: new Date(startTime),
             endTime: new Date(endTime),
@@ -126,7 +126,7 @@ export class DevicesService {
       // Log success
       try {
         await this.apiSyncLogModel.create({
-          facilityId: new Types.ObjectId(facilityId),
+          shelterId: new Types.ObjectId(shelterId),
           url: `${baseUrl}/addDevice`,
           startTime: new Date(startTime),
           endTime: new Date(endTime),
@@ -143,8 +143,8 @@ export class DevicesService {
       this.logger.log(`Device successfully added to external API: ${response.data.msg || 'Success'}`);
 
       // Save to local database (location, machineType, and machineFor are only for local DB, not sent to external API)
-      // Convert facilityId to ObjectId for proper storage and querying
-      const facilityObjectId = new Types.ObjectId(facilityId);
+      // Convert shelterId to ObjectId for proper storage and querying
+      const shelterObjectId = new Types.ObjectId(shelterId);
 
       const deviceData = {
         series: addDeviceDto.series,
@@ -156,13 +156,13 @@ export class DevicesService {
         machineType: addDeviceDto.machineType, // Only stored in local database
         machineFor: addDeviceDto.machineFor, // Only stored in local database
         customerId: parseInt(customerId, 10),
-        facilityId: facilityObjectId, // Set facilityId as ObjectId from token
+        shelterId: shelterObjectId, // Set shelterId as ObjectId from token
       };
 
-      // Check if device already exists within the same facility
+      // Check if device already exists within the same shelter
       const existing = await this.deviceModel.findOne({
         series: deviceData.series,
-        facilityId: facilityObjectId,
+        shelterId: shelterObjectId,
       });
       if (existing) {
         // Update existing device
@@ -173,8 +173,8 @@ export class DevicesService {
           throw new Error('Failed to update device in local database');
         }
         this.logger.log(`Device updated in local database: ${deviceData.name}`);
-        // Enrich with facility name
-        const [enrichedDevice] = await this.enrichWithFacilityName([updated.toObject()]);
+        // Enrich with shelter name
+        const [enrichedDevice] = await this.enrichWithShelterName([updated.toObject()]);
         return {
           message: 'Device added to external API and updated in local database',
           externalApiResponse: response.data,
@@ -184,8 +184,8 @@ export class DevicesService {
         // Create new device
         const created = await this.deviceModel.create(deviceData);
         this.logger.log(`Device created in local database: ${deviceData.name}`);
-        // Enrich with facility name
-        const [enrichedDevice] = await this.enrichWithFacilityName([created.toObject()]);
+        // Enrich with shelter name
+        const [enrichedDevice] = await this.enrichWithShelterName([created.toObject()]);
         return {
           message: 'Device added to external API and saved to local database',
           externalApiResponse: response.data,
@@ -206,7 +206,7 @@ export class DevicesService {
       if (!error.message.startsWith('External API error')) {
         try {
           await this.apiSyncLogModel.create({
-            facilityId: new Types.ObjectId(facilityId),
+            shelterId: new Types.ObjectId(shelterId),
             url: `${baseUrl}/addDevice`,
             startTime: new Date(startTime),
             endTime: new Date(endTime),
@@ -226,163 +226,163 @@ export class DevicesService {
     }
   }
 
-  // Get all devices with facility name - optional facilityId filter for admin
-  async findAll(facilityId?: string) {
+  // Get all devices with shelter name - optional shelterId filter for admin
+  async findAll(shelterId?: string) {
     const query: any = {};
-    if (facilityId) {
+    if (shelterId) {
       // Handle both ObjectId and string formats
-      if (Types.ObjectId.isValid(facilityId)) {
-        query.facilityId = new Types.ObjectId(facilityId);
+      if (Types.ObjectId.isValid(shelterId)) {
+        query.shelterId = new Types.ObjectId(shelterId);
       } else {
-        query.facilityId = facilityId;
+        query.shelterId = shelterId;
       }
     }
     const devices = await this.deviceModel.find(query).sort({ name: 1 }).lean().exec();
-    return this.enrichWithFacilityName(devices);
+    return this.enrichWithShelterName(devices);
   }
 
-  // Get all devices for a facility with facility name
-  async findByFacility(facilityId: string) {
+  // Get all devices for a shelter with shelter name
+  async findByShelter(shelterId: string) {
     // Try both ObjectId and string formats to ensure we find all devices
     // Mongoose should handle both, but we'll be explicit
-    let facilityObjectId: Types.ObjectId;
+    let shelterObjectId: Types.ObjectId;
     try {
-      facilityObjectId = new Types.ObjectId(facilityId);
+      shelterObjectId = new Types.ObjectId(shelterId);
     } catch (error) {
-      this.logger.error(`Invalid facilityId format: ${facilityId}`);
-      throw new BadRequestException(`Invalid facility ID format: ${facilityId}`);
+      this.logger.error(`Invalid shelterId format: ${shelterId}`);
+      throw new BadRequestException(`Invalid shelter ID format: ${shelterId}`);
     }
 
-    this.logger.log(`Querying devices for facility: ${facilityId} (ObjectId: ${facilityObjectId.toString()})`);
+    this.logger.log(`Querying devices for shelter: ${shelterId} (ObjectId: ${shelterObjectId.toString()})`);
 
     // Query with $or to match both ObjectId and string formats (for backward compatibility)
-    // This handles cases where some devices might have string facilityId and others have ObjectId
+    // This handles cases where some devices might have string shelterId and others have ObjectId
     const query = {
       $or: [
-        { facilityId: facilityObjectId },
-        { facilityId: facilityId }, // Also match string format
-        { facilityId: facilityObjectId.toString() } // Match string representation of ObjectId
+        { shelterId: shelterObjectId },
+        { shelterId: shelterId }, // Also match string format
+        { shelterId: shelterObjectId.toString() } // Match string representation of ObjectId
       ]
     };
     this.logger.log(`Query filter: ${JSON.stringify(query)}`);
 
     const devices = await this.deviceModel.find(query).sort({ name: 1 }).lean().exec();
 
-    this.logger.log(`Found ${devices.length} devices for facility ${facilityId}`);
+    this.logger.log(`Found ${devices.length} devices for shelter ${shelterId}`);
 
-    // Log all device series and facilityIds for debugging
+    // Log all device series and shelterIds for debugging
     if (devices.length > 0) {
       devices.forEach((device, index) => {
-        const deviceFacilityId = device.facilityId?.toString ? device.facilityId.toString() : String(device.facilityId);
-        const facilityIdType = device.facilityId instanceof Types.ObjectId ? 'ObjectId' : typeof device.facilityId;
-        this.logger.log(`Device ${index + 1}: series=${device.series}, facilityId=${deviceFacilityId} (${facilityIdType}), name=${device.name}`);
+        const deviceShelterId = device.shelterId?.toString ? device.shelterId.toString() : String(device.shelterId);
+        const shelterIdType = device.shelterId instanceof Types.ObjectId ? 'ObjectId' : typeof device.shelterId;
+        this.logger.log(`Device ${index + 1}: series=${device.series}, shelterId=${deviceShelterId} (${shelterIdType}), name=${device.name}`);
       });
     } else {
-      // Debug: Check what devices exist in the database for this facility
+      // Debug: Check what devices exist in the database for this shelter
       this.logger.warn(`No devices found with $or query. Checking all devices in database...`);
 
       // Try to find devices with raw query to see what's actually stored
-      const allDevices = await this.deviceModel.find({}).select('series facilityId name').lean().exec();
+      const allDevices = await this.deviceModel.find({}).select('series shelterId name').lean().exec();
       this.logger.log(`Total devices in database: ${allDevices.length}`);
 
-      // Check devices that might match this facilityId (in any format)
+      // Check devices that might match this shelterId (in any format)
       const matchingDevices = allDevices.filter(device => {
-        const deviceFacilityId = device.facilityId?.toString ? device.facilityId.toString() : String(device.facilityId);
-        return deviceFacilityId === facilityId ||
-          deviceFacilityId === facilityObjectId.toString() ||
-          (device.facilityId instanceof Types.ObjectId && device.facilityId.equals(facilityObjectId));
+        const deviceShelterId = device.shelterId?.toString ? device.shelterId.toString() : String(device.shelterId);
+        return deviceShelterId === shelterId ||
+          deviceShelterId === shelterObjectId.toString() ||
+          (device.shelterId instanceof Types.ObjectId && device.shelterId.equals(shelterObjectId));
       });
 
-      this.logger.log(`Found ${matchingDevices.length} devices that might match facility ${facilityId} (checking all formats):`);
+      this.logger.log(`Found ${matchingDevices.length} devices that might match shelter ${shelterId} (checking all formats):`);
       matchingDevices.forEach((device, index) => {
-        const deviceFacilityId = device.facilityId?.toString ? device.facilityId.toString() : String(device.facilityId);
-        const facilityIdType = device.facilityId instanceof Types.ObjectId ? 'ObjectId' : typeof device.facilityId;
-        this.logger.log(`  Matching Device ${index + 1}: series=${device.series}, facilityId=${deviceFacilityId} (${facilityIdType}), name=${device.name}`);
+        const deviceShelterId = device.shelterId?.toString ? device.shelterId.toString() : String(device.shelterId);
+        const shelterIdType = device.shelterId instanceof Types.ObjectId ? 'ObjectId' : typeof device.shelterId;
+        this.logger.log(`  Matching Device ${index + 1}: series=${device.series}, shelterId=${deviceShelterId} (${shelterIdType}), name=${device.name}`);
       });
 
-      // Also show first 10 devices regardless of facility
-      this.logger.log(`First 10 devices in database (all facilities):`);
+      // Also show first 10 devices regardless of shelter
+      this.logger.log(`First 10 devices in database (all shelters):`);
       allDevices.slice(0, 10).forEach((device, index) => {
-        const deviceFacilityId = device.facilityId?.toString ? device.facilityId.toString() : String(device.facilityId);
-        const facilityIdType = device.facilityId instanceof Types.ObjectId ? 'ObjectId' : typeof device.facilityId;
-        this.logger.log(`  Device ${index + 1}: series=${device.series}, facilityId=${deviceFacilityId} (${facilityIdType}), name=${device.name}`);
+        const deviceShelterId = device.shelterId?.toString ? device.shelterId.toString() : String(device.shelterId);
+        const shelterIdType = device.shelterId instanceof Types.ObjectId ? 'ObjectId' : typeof device.shelterId;
+        this.logger.log(`  Device ${index + 1}: series=${device.series}, shelterId=${deviceShelterId} (${shelterIdType}), name=${device.name}`);
       });
     }
 
-    return this.enrichWithFacilityName(devices);
+    return this.enrichWithShelterName(devices);
   }
 
   /**
-   * Enrich devices with facility name
+   * Enrich devices with shelter name
    */
-  private async enrichWithFacilityName(devices: any[]) {
+  private async enrichWithShelterName(devices: any[]) {
     if (!devices || devices.length === 0) {
       return devices;
     }
 
-    // Get all unique facilityIds
-    const facilityIds = [...new Set(devices.map(d => d.facilityId).filter((id): id is any => !!id))];
+    // Get all unique shelterIds
+    const shelterIds = [...new Set(devices.map(d => d.shelterId).filter((id): id is any => !!id))];
 
-    // Fetch facilities
-    const facilities = facilityIds.length > 0
-      ? await this.facilityModel.find({ _id: { $in: facilityIds } }).select('_id name').lean().exec()
+    // Fetch shelters
+    const shelters = shelterIds.length > 0
+      ? await this.shelterModel.find({ _id: { $in: shelterIds } }).select('_id name').lean().exec()
       : [];
 
-    // Create map of facilityId -> facilityName
-    const facilityMap = new Map<string, string>();
-    facilities.forEach(s => facilityMap.set(s._id.toString(), s.name));
+    // Create map of shelterId -> shelterName
+    const shelterMap = new Map<string, string>();
+    shelters.forEach(s => shelterMap.set(s._id.toString(), s.name));
 
-    // Add facilityName to each device
+    // Add shelterName to each device
     return devices.map(device => ({
       ...device,
-      facilityName: device.facilityId ? facilityMap.get(device.facilityId.toString()) || null : null,
+      shelterName: device.shelterId ? shelterMap.get(device.shelterId.toString()) || null : null,
     }));
   }
 
-  // Get device by series (within facility) with facility name
-  async findBySeries(series: string, facilityId?: string) {
+  // Get device by series (within shelter) with shelter name
+  async findBySeries(series: string, shelterId?: string) {
     const query: any = { series };
-    if (facilityId) {
-      // Convert string facilityId to ObjectId for proper query matching
-      query.facilityId = new Types.ObjectId(facilityId);
+    if (shelterId) {
+      // Convert string shelterId to ObjectId for proper query matching
+      query.shelterId = new Types.ObjectId(shelterId);
     }
     const device = await this.deviceModel.findOne(query).lean().exec();
     if (!device) {
       return null;
     }
-    const [enriched] = await this.enrichWithFacilityName([device]);
+    const [enriched] = await this.enrichWithShelterName([device]);
     return enriched;
   }
 
   // Check device online status
-  async checkDeviceStatus(series: string, facilityId?: string) {
+  async checkDeviceStatus(series: string, shelterId?: string) {
     // Check rate limit before calling live server API
-    await this.checkRateLimit('DEVICES', facilityId);
+    await this.checkRateLimit('DEVICES', shelterId);
 
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
 
-    // Get token and customerId from facility if facilityId provided
+    // Get token and customerId from shelter if shelterId provided
     let apiToken: string;
     let customerId: string;
 
-    if (facilityId) {
-      const facility = await this.facilityModel.findById(facilityId).exec();
-      if (facility) {
-        apiToken = facility.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
-        customerId = facility.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+    if (shelterId) {
+      const shelter = await this.shelterModel.findById(shelterId).exec();
+      if (shelter) {
+        apiToken = shelter.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+        customerId = shelter.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
       } else {
-        // Fallback to config if facility not found
+        // Fallback to config if shelter not found
         apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
         customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
       }
     } else {
-      // Try to find facility by device series
+      // Try to find shelter by device series
       const device = await this.deviceModel.findOne({ series }).exec();
-      if (device && device.facilityId) {
-        const facility = await this.facilityModel.findById(device.facilityId).exec();
-        if (facility) {
-          apiToken = facility.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
-          customerId = facility.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+      if (device && device.shelterId) {
+        const shelter = await this.shelterModel.findById(device.shelterId).exec();
+        if (shelter) {
+          apiToken = shelter.token || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+          customerId = shelter.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
         } else {
           apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
           customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
@@ -420,7 +420,7 @@ export class DevicesService {
         // Log failure
         try {
           await this.apiSyncLogModel.create({
-            facilityId: facilityId ? new Types.ObjectId(facilityId) : undefined,
+            shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
             url,
             startTime: new Date(startTime),
             endTime: new Date(endTime),
@@ -440,7 +440,7 @@ export class DevicesService {
       // Log success
       try {
         await this.apiSyncLogModel.create({
-          facilityId: facilityId ? new Types.ObjectId(facilityId) : undefined,
+          shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
           url,
           startTime: new Date(startTime),
           endTime: new Date(endTime),
@@ -473,7 +473,7 @@ export class DevicesService {
       if (!error.message.startsWith('External API error')) {
         try {
           await this.apiSyncLogModel.create({
-            facilityId: facilityId ? new Types.ObjectId(facilityId) : undefined,
+            shelterId: shelterId ? new Types.ObjectId(shelterId) : undefined,
             url,
             startTime: new Date(startTime),
             endTime: new Date(endTime),
@@ -502,27 +502,27 @@ export class DevicesService {
       throw new BadRequestException(`Device with series ${series} not found`);
     }
 
-    // Validate new facility exists if facilityId is being updated
-    const newFacilityId = updateDeviceDto.facilityId ? new Types.ObjectId(updateDeviceDto.facilityId) : device.facilityId;
-    if (updateDeviceDto.facilityId) {
-      const facility = await this.facilityModel.findById(updateDeviceDto.facilityId).exec();
-      if (!facility) {
-        throw new BadRequestException(`Facility with ID ${updateDeviceDto.facilityId} not found`);
+    // Validate new shelter exists if shelterId is being updated
+    const newShelterId = updateDeviceDto.shelterId ? new Types.ObjectId(updateDeviceDto.shelterId) : device.shelterId;
+    if (updateDeviceDto.shelterId) {
+      const shelter = await this.shelterModel.findById(updateDeviceDto.shelterId).exec();
+      if (!shelter) {
+        throw new BadRequestException(`Shelter with ID ${updateDeviceDto.shelterId} not found`);
       }
-      this.logger.log(`Updating device ${series} to facility: ${facility.name} (${facility.code})`);
+      this.logger.log(`Updating device ${series} to shelter: ${shelter.name} (${shelter.code})`);
     }
 
-    // If series is being updated, check if new series already exists in the target facility
-    // Use new facilityId if provided, otherwise use current facilityId
+    // If series is being updated, check if new series already exists in the target shelter
+    // Use new shelterId if provided, otherwise use current shelterId
     if (updateDeviceDto.series && updateDeviceDto.series !== series) {
       const newSeries = updateDeviceDto.series.trim();
       const existingDevice = await this.deviceModel.findOne({
         series: newSeries,
-        facilityId: newFacilityId // Check in the target facility (new or current)
+        shelterId: newShelterId // Check in the target shelter (new or current)
       }).exec();
 
       if (existingDevice && existingDevice._id.toString() !== device._id.toString()) {
-        throw new BadRequestException(`Device with series ${newSeries} already exists in the target facility`);
+        throw new BadRequestException(`Device with series ${newSeries} already exists in the target shelter`);
       }
     }
 
@@ -543,17 +543,17 @@ export class DevicesService {
     if (updateDeviceDto.location !== undefined) updateData.location = updateDeviceDto.location;
     if (updateDeviceDto.machineType !== undefined) updateData.machineType = updateDeviceDto.machineType;
     if (updateDeviceDto.machineFor !== undefined) updateData.machineFor = updateDeviceDto.machineFor;
-    if (updateDeviceDto.facilityId !== undefined) {
+    if (updateDeviceDto.shelterId !== undefined) {
       // Convert string to ObjectId if provided
-      const newFacilityObjectId = new Types.ObjectId(updateDeviceDto.facilityId);
-      updateData.facilityId = newFacilityObjectId;
-      this.logger.log(`Updating device ${series} facilityId from ${device.facilityId.toString()} to ${newFacilityObjectId.toString()}`);
+      const newShelterObjectId = new Types.ObjectId(updateDeviceDto.shelterId);
+      updateData.shelterId = newShelterObjectId;
+      this.logger.log(`Updating device ${series} shelterId from ${device.shelterId.toString()} to ${newShelterObjectId.toString()}`);
     }
 
     // Log update data (convert ObjectId to string for logging)
     const updateDataForLog = { ...updateData };
-    if (updateDataForLog.facilityId) {
-      updateDataForLog.facilityId = updateDataForLog.facilityId.toString();
+    if (updateDataForLog.shelterId) {
+      updateDataForLog.shelterId = updateDataForLog.shelterId.toString();
     }
     this.logger.log(`Update data: ${JSON.stringify(updateDataForLog)}`);
 
@@ -575,44 +575,44 @@ export class DevicesService {
     }
 
     // Verify the update was successful
-    this.logger.log(`Device updated - Old facilityId: ${device.facilityId.toString()}, New facilityId: ${verifiedDevice.facilityId.toString()}`);
+    this.logger.log(`Device updated - Old shelterId: ${device.shelterId.toString()}, New shelterId: ${verifiedDevice.shelterId.toString()}`);
 
-    const facilityUpdated = updateDeviceDto.facilityId && updateDeviceDto.facilityId.toString() !== device.facilityId.toString();
+    const shelterUpdated = updateDeviceDto.shelterId && updateDeviceDto.shelterId.toString() !== device.shelterId.toString();
     const seriesUpdated = updateDeviceDto.series && updateDeviceDto.series !== series;
 
-    this.logger.log(`Device updated by admin: ${series} -> ${verifiedDevice.series} (${verifiedDevice.name})${facilityUpdated ? `, moved to facility ${updateDeviceDto.facilityId}` : ''}`);
+    this.logger.log(`Device updated by admin: ${series} -> ${verifiedDevice.series} (${verifiedDevice.name})${shelterUpdated ? `, moved to shelter ${updateDeviceDto.shelterId}` : ''}`);
 
-    // Verify device can be found in new facility using the same query that findByFacility uses
-    if (facilityUpdated && updateDeviceDto.facilityId) {
-      const newFacilityObjectId = new Types.ObjectId(updateDeviceDto.facilityId);
+    // Verify device can be found in new shelter using the same query that findByShelter uses
+    if (shelterUpdated && updateDeviceDto.shelterId) {
+      const newShelterObjectId = new Types.ObjectId(updateDeviceDto.shelterId);
       const verifyDevice = await this.deviceModel.findOne({
         _id: device._id,
-        facilityId: newFacilityObjectId
+        shelterId: newShelterObjectId
       }).lean().exec();
-      this.logger.log(`Verification: Device found in new facility (${updateDeviceDto.facilityId}): ${verifyDevice ? 'YES' : 'NO'}`);
+      this.logger.log(`Verification: Device found in new shelter (${updateDeviceDto.shelterId}): ${verifyDevice ? 'YES' : 'NO'}`);
 
       if (!verifyDevice) {
-        this.logger.error(`CRITICAL: Device ${series} was updated but cannot be found in new facility ${updateDeviceDto.facilityId}`);
-        this.logger.error(`Device facilityId in DB: ${verifiedDevice.facilityId}, Type: ${verifiedDevice.facilityId?.constructor?.name}`);
-        this.logger.error(`Query facilityId: ${newFacilityObjectId.toString()}, Type: ObjectId`);
+        this.logger.error(`CRITICAL: Device ${series} was updated but cannot be found in new shelter ${updateDeviceDto.shelterId}`);
+        this.logger.error(`Device shelterId in DB: ${verifiedDevice.shelterId}, Type: ${verifiedDevice.shelterId?.constructor?.name}`);
+        this.logger.error(`Query shelterId: ${newShelterObjectId.toString()}, Type: ObjectId`);
       }
     }
 
     // Use verifiedDevice instead of updated for response
     const deviceForResponse = verifiedDevice;
 
-    // Enrich with facility name
-    const [enrichedDevice] = await this.enrichWithFacilityName([deviceForResponse]);
+    // Enrich with shelter name
+    const [enrichedDevice] = await this.enrichWithShelterName([deviceForResponse]);
 
     return {
       message: 'Device updated successfully',
       device: enrichedDevice,
       seriesUpdated: seriesUpdated,
-      facilityUpdated: facilityUpdated,
+      shelterUpdated: shelterUpdated,
       oldSeries: series,
       newSeries: deviceForResponse.series,
-      oldFacilityId: device.facilityId.toString(),
-      newFacilityId: deviceForResponse.facilityId.toString(),
+      oldShelterId: device.shelterId.toString(),
+      newShelterId: deviceForResponse.shelterId.toString(),
     };
   }
 
@@ -627,59 +627,59 @@ export class DevicesService {
       throw new NotFoundException(`Device with series ${series} not found`);
     }
 
-    // Get facility name for logging
-    let facilityName = 'Unknown Facility';
-    if (device.facilityId) {
-      const facility = await this.facilityModel.findById(device.facilityId).exec();
-      if (facility) {
-        facilityName = facility.name;
+    // Get shelter name for logging
+    let shelterName = 'Unknown Shelter';
+    if (device.shelterId) {
+      const shelter = await this.shelterModel.findById(device.shelterId).exec();
+      if (shelter) {
+        shelterName = shelter.name;
       }
     }
 
     // Hard delete from database
     await this.deviceModel.deleteOne({ _id: device._id }).exec();
 
-    this.logger.log(`Device hard deleted: ${device.name} (${series}) from facility: ${facilityName}`);
+    this.logger.log(`Device hard deleted: ${device.name} (${series}) from shelter: ${shelterName}`);
 
     return {
       message: 'Device permanently deleted',
       deletedDevice: {
         series: device.series,
         name: device.name,
-        facilityId: device.facilityId?.toString(),
-        facilityName: facilityName,
+        shelterId: device.shelterId?.toString(),
+        shelterName: shelterName,
         customerId: device.customerId,
       },
     };
   }
 
-  // Facility users: Request to delete a device (sends email to support)
-  async requestDeleteDevice(series: string, facilityId: string) {
-    this.logger.log(`Delete request for device: ${series} from facility: ${facilityId}`);
+  // Shelter users: Request to delete a device (sends email to support)
+  async requestDeleteDevice(series: string, shelterId: string) {
+    this.logger.log(`Delete request for device: ${series} from shelter: ${shelterId}`);
 
-    // Find device by series and facilityId
-    const facilityObjectId = new Types.ObjectId(facilityId);
+    // Find device by series and shelterId
+    const shelterObjectId = new Types.ObjectId(shelterId);
     const device = await this.deviceModel.findOne({
       series,
       $or: [
-        { facilityId: facilityObjectId },
-        { facilityId: facilityId },
+        { shelterId: shelterObjectId },
+        { shelterId: shelterId },
       ]
     }).exec();
 
     if (!device) {
-      throw new NotFoundException(`Device with series ${series} not found in your facility`);
+      throw new NotFoundException(`Device with series ${series} not found in your shelter`);
     }
 
-    // Get facility details
-    const facility = await this.facilityModel.findById(facilityId).exec();
-    if (!facility) {
-      throw new BadRequestException(`Facility with ID ${facilityId} not found`);
+    // Get shelter details
+    const shelter = await this.shelterModel.findById(shelterId).exec();
+    if (!shelter) {
+      throw new BadRequestException(`Shelter with ID ${shelterId} not found`);
     }
 
     // Send email to support
     const supportEmail = 'support@ezattain.com';
-    const emailSubject = `Device Deletion Request - ${facility.name}`;
+    const emailSubject = `Device Deletion Request - ${shelter.name}`;
     const emailHtml = `
       <!DOCTYPE html>
       <html>
@@ -695,27 +695,27 @@ export class DevicesService {
         <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
           <h2 style="color: #e74c3c; margin-top: 0; font-size: 24px;">Request Details</h2>
           <p style="font-size: 16px; color: #555;">
-            A facility has requested to delete a device from the system. Please review the details below:
+            A shelter has requested to delete a device from the system. Please review the details below:
           </p>
           
           <div style="background-color: #fdf2f2; padding: 25px; border-radius: 8px; margin: 30px 0; border-left: 4px solid #e74c3c;">
-            <h3 style="color: #c0392b; margin-top: 0;">Facility Information</h3>
+            <h3 style="color: #c0392b; margin-top: 0;">Shelter Information</h3>
             <table style="width: 100%; border-collapse: collapse;">
               <tr>
-                <td style="padding: 10px 0; font-weight: bold; color: #333; width: 140px;">Facility Name:</td>
-                <td style="padding: 10px 0; color: #555;">${facility.name}</td>
+                <td style="padding: 10px 0; font-weight: bold; color: #333; width: 140px;">Shelter Name:</td>
+                <td style="padding: 10px 0; color: #555;">${shelter.name}</td>
               </tr>
               <tr>
-                <td style="padding: 10px 0; font-weight: bold; color: #333;">Facility Code:</td>
-                <td style="padding: 10px 0; color: #555;">${facility.code || 'N/A'}</td>
+                <td style="padding: 10px 0; font-weight: bold; color: #333;">Shelter Code:</td>
+                <td style="padding: 10px 0; color: #555;">${shelter.code || 'N/A'}</td>
               </tr>
               <tr>
                 <td style="padding: 10px 0; font-weight: bold; color: #333;">Customer ID:</td>
-                <td style="padding: 10px 0; color: #555; font-family: monospace; font-size: 16px;">${facility.customerId || 'N/A'}</td>
+                <td style="padding: 10px 0; color: #555; font-family: monospace; font-size: 16px;">${shelter.customerId || 'N/A'}</td>
               </tr>
               <tr>
-                <td style="padding: 10px 0; font-weight: bold; color: #333;">Facility ID:</td>
-                <td style="padding: 10px 0; color: #555; font-family: monospace; font-size: 12px;">${facilityId}</td>
+                <td style="padding: 10px 0; font-weight: bold; color: #333;">Shelter ID:</td>
+                <td style="padding: 10px 0; color: #555; font-family: monospace; font-size: 12px;">${shelterId}</td>
               </tr>
             </table>
           </div>
@@ -786,8 +786,8 @@ export class DevicesService {
       requestDetails: {
         deviceSeries: device.series,
         deviceName: device.name,
-        facilityName: facility.name,
-        customerId: facility.customerId,
+        shelterName: shelter.name,
+        customerId: shelter.customerId,
         requestedAt: new Date().toISOString(),
       },
     };

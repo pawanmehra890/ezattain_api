@@ -68,7 +68,7 @@ async function bootstrap() {
       // Set up connection event listeners
       connection.on('connected', () => {
         console.log('✅ MongoDB connected successfully!');
-        console.log(`📊 Database: FacilityApp`);
+        console.log(`📊 Database: ShelterApp`);
         console.log(`🔗 Connection state: connected`);
         console.log(`🌐 Host: ${connection.host}`);
         console.log(`📦 Database name: ${connection.name}`);
@@ -94,7 +94,7 @@ async function bootstrap() {
 
         if (state === 1) {
           console.log('✅ MongoDB connected successfully!');
-          console.log(`📊 Database: FacilityApp`);
+          console.log(`📊 Database: ShelterApp`);
           console.log(`🔗 Connection state: ${states[state]}`);
           console.log(`🌐 Host: ${connection.host}`);
           console.log(`📦 Database name: ${connection.name}`);
@@ -107,8 +107,8 @@ async function bootstrap() {
     }
 
     const config = new DocumentBuilder()
-      .setTitle('Facilityly API')
-      .setDescription('Facilityly Backend API')
+      .setTitle('Shelterly API')
+      .setDescription('Shelterly Backend API')
       .setVersion('1.0')
       .addBearerAuth()
       .build();

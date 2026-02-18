@@ -60,13 +60,13 @@ export class LeaveRecordsService {
     };
   }
 
-  // Get all leave records with pagination and facility filtering
-  async findAll(page: number = 1, limit: number = 15, facilityId?: string) {
+  // Get all leave records with pagination and shelter filtering
+  async findAll(page: number = 1, limit: number = 15, shelterId?: string) {
     const skip = (page - 1) * limit;
     const query: any = {};
     
-    if (facilityId) {
-      query.facilityId = facilityId;
+    if (shelterId) {
+      query.shelterId = shelterId;
     }
 
     const [rows, total] = await Promise.all([
@@ -97,8 +97,8 @@ export class LeaveRecordsService {
     return this.leaveRecordModel.find({ staffId }).sort({ startTimeStr: -1 }).exec();
   }
 
-  // Get leave records by date range with pagination and facility filtering
-  async findByDateRange(startDate: string, endDate: string, page: number = 1, limit: number = 15, facilityId?: string) {
+  // Get leave records by date range with pagination and shelter filtering
+  async findByDateRange(startDate: string, endDate: string, page: number = 1, limit: number = 15, shelterId?: string) {
     const skip = (page - 1) * limit;
     const query: any = {
       startTimeStr: {
@@ -107,8 +107,8 @@ export class LeaveRecordsService {
       },
     };
 
-    if (facilityId) {
-      query.facilityId = facilityId;
+    if (shelterId) {
+      query.shelterId = shelterId;
     }
 
     const [rows, total] = await Promise.all([

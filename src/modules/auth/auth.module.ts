@@ -8,7 +8,7 @@ import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { AuthUser, AuthUserSchema } from './entities/auth-user.entity';
 import { LoginOtpLog, LoginOtpLogSchema } from './entities/login-otp-log.entity';
-import { Facility, FacilitySchema } from '../facilities/entities/facility.entity';
+import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
 import { Employee, EmployeeSchema } from '../employees/entities/employee.entity';
 import { EmailModule } from '../email/email.module';
 
@@ -27,7 +27,7 @@ import { EmailModule } from '../email/email.module';
         MongooseModule.forFeature([
             { name: AuthUser.name, schema: AuthUserSchema },
             { name: LoginOtpLog.name, schema: LoginOtpLogSchema },
-            { name: Facility.name, schema: FacilitySchema },
+            { name: Shelter.name, schema: ShelterSchema },
             { name: Employee.name, schema: EmployeeSchema },
         ]),
     ],

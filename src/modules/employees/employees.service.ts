@@ -9,7 +9,7 @@ import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { UpdateEmployeeProfileDto } from './dto/update-employee-profile.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
 import { AuthUser, AuthUserDocument } from '../auth/entities/auth-user.entity';
-import { Facility, FacilityDocument } from '../facilities/entities/facility.entity';
+import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 import { Department, DepartmentDocument } from '../departments/entities/department.entity';
 import { EmailService } from '../email/email.service';
 
@@ -20,18 +20,18 @@ export class EmployeesService {
   constructor(
     @InjectModel(Employee.name) private employeeModel: Model<EmployeeDocument>,
     @InjectModel(AuthUser.name) private authUserModel: Model<AuthUserDocument>,
-    @InjectModel(Facility.name) private facilityModel: Model<FacilityDocument>,
+    @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     @InjectModel(Department.name) private departmentModel: Model<DepartmentDocument>,
     private readonly emailService: EmailService,
   ) {
-    // Fix phone index to be compound unique (phone + facilityId) instead of global unique
+    // Fix phone index to be compound unique (phone + shelterId) instead of global unique
     this.fixPhoneIndex().catch(error => {
       this.logger.warn(`Failed to fix phone index: ${error.message}`);
     });
   }
 
   /**
-   * Ensure phone index is compound unique (phone + facilityId) to allow same phone in different facilities
+   * Ensure phone index is compound unique (phone + shelterId) to allow same phone in different shelters
    */
   private async fixPhoneIndex() {
     try {
@@ -46,47 +46,47 @@ export class EmployeesService {
         }
       }
 
-      // Create compound unique index on phone + facilityId
-      // This allows the same phone number in different facilities, but unique within each facility
+      // Create compound unique index on phone + shelterId
+      // This allows the same phone number in different shelters, but unique within each shelter
       await this.employeeModel.collection.createIndex(
-        { phone: 1, facilityId: 1 },
-        { unique: true, name: 'phone_1_facilityId_1' }
+        { phone: 1, shelterId: 1 },
+        { unique: true, name: 'phone_1_shelterId_1' }
       );
-      this.logger.log('Created compound unique index on phone + facilityId');
+      this.logger.log('Created compound unique index on phone + shelterId');
     } catch (error: any) {
       this.logger.error(`Error fixing phone index: ${error.message}`);
       // Don't throw - allow service to continue even if index fix fails
     }
   }
 
-  async create(createEmployeeDto: CreateEmployeeDto, facilityId: string) {
-    // facilityId is required (comes from token)
-    if (!facilityId) {
-      throw new BadRequestException('Facility ID is required. Please ensure you are authenticated as a facility user.');
+  async create(createEmployeeDto: CreateEmployeeDto, shelterId: string) {
+    // shelterId is required (comes from token)
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID is required. Please ensure you are authenticated as a shelter user.');
     }
 
-    // Check if facility exists
-    const facility = await this.facilityModel.findById(facilityId);
-    if (!facility) {
-      throw new NotFoundException(`Facility with ID ${facilityId} not found`);
+    // Check if shelter exists
+    const shelter = await this.shelterModel.findById(shelterId);
+    if (!shelter) {
+      throw new NotFoundException(`Shelter with ID ${shelterId} not found`);
     }
 
-    // Check if email already exists within the same facility
+    // Check if email already exists within the same shelter
     const existingEmployeeByEmail = await this.employeeModel.findOne({
       email: createEmployeeDto.email,
-      facilityId: facilityId
+      shelterId: shelterId
     });
     if (existingEmployeeByEmail) {
-      throw new ConflictException(`Employee with email ${createEmployeeDto.email} already exists in this facility`);
+      throw new ConflictException(`Employee with email ${createEmployeeDto.email} already exists in this shelter`);
     }
 
-    // Check if phone already exists within the same facility
+    // Check if phone already exists within the same shelter
     const existingEmployeeByPhone = await this.employeeModel.findOne({
       phone: createEmployeeDto.phone,
-      facilityId: facilityId
+      shelterId: shelterId
     });
     if (existingEmployeeByPhone) {
-      throw new ConflictException(`Employee with phone ${createEmployeeDto.phone} already exists in this facility`);
+      throw new ConflictException(`Employee with phone ${createEmployeeDto.phone} already exists in this shelter`);
     }
 
     // Check if email already exists in auth users (globally unique)
@@ -98,13 +98,13 @@ export class EmployeesService {
     // Hash password
     const hashedPassword = await bcrypt.hash(createEmployeeDto.password, 10);
 
-    // Create auth user with facilityId
+    // Create auth user with shelterId
     const authUser = await this.authUserModel.create({
       email: createEmployeeDto.email,
       password: hashedPassword,
       role: 'staff',
       isActive: true,
-      facilityId: facilityId, // Set facilityId in auth user
+      shelterId: shelterId, // Set shelterId in auth user
     });
 
     this.logger.log(`Auth user created for employee: ${createEmployeeDto.email}`);
@@ -116,7 +116,7 @@ export class EmployeesService {
       phone: createEmployeeDto.phone,
       department: createEmployeeDto.department,
       sex: createEmployeeDto.sex, // 0 for male, 1 for female
-      facilityId: facilityId,
+      shelterId: shelterId,
       status: createEmployeeDto.status || 'active',
       password: hashedPassword,
       role: 'staff',
@@ -125,8 +125,8 @@ export class EmployeesService {
 
     this.logger.log(`Employee created: ${createEmployeeDto.fullName} (${createEmployeeDto.email})`);
 
-    // Populate facility info
-    await employee.populate('facilityId', 'name code');
+    // Populate shelter info
+    await employee.populate('shelterId', 'name code');
 
     // Return employee without password
     const { password, ...employeeWithoutPassword } = employee.toObject();
@@ -146,14 +146,14 @@ export class EmployeesService {
       }
     }
 
-    // Get facility's custom email settings if available
+    // Get shelter's custom email settings if available
     let customFromEmail: string | undefined;
     let customFromName: string | undefined;
-    if (facilityId) {
-      const facility = await this.facilityModel.findById(facilityId).select('fromEmail fromName').exec();
-      if (facility) {
-        customFromEmail = facility.fromEmail || undefined;
-        customFromName = facility.fromName || undefined;
+    if (shelterId) {
+      const shelter = await this.shelterModel.findById(shelterId).select('fromEmail fromName').exec();
+      if (shelter) {
+        customFromEmail = shelter.fromEmail || undefined;
+        customFromName = shelter.fromName || undefined;
       }
     }
 
@@ -197,19 +197,19 @@ export class EmployeesService {
   }
 
   // Get employees with optional filters:
-  // - facilityId: filter by facility
+  // - shelterId: filter by shelter
   // - departmentId: filter by department (Yunatt dept id)
-  // - showDeleted: if true, show all employees including deleted (admin only); if false, exclude deleted (facility users)
+  // - showDeleted: if true, show all employees including deleted (admin only); if false, exclude deleted (shelter users)
   // - search: search in both phone and email fields (partial match, case-insensitive)
-  async findAll(facilityId?: string, departmentId?: string, showDeleted: boolean = false, search?: string) {
+  async findAll(shelterId?: string, departmentId?: string, showDeleted: boolean = false, search?: string) {
     const baseConditions: any = {};
 
     // Only show deleted employees if showDeleted is true (admin)
     if (!showDeleted) {
-      baseConditions.isDeleted = { $ne: true }; // Exclude deleted employees for facility users
+      baseConditions.isDeleted = { $ne: true }; // Exclude deleted employees for shelter users
     }
-    if (facilityId) {
-      baseConditions.facilityId = facilityId;
+    if (shelterId) {
+      baseConditions.shelterId = shelterId;
     }
     if (departmentId) {
       // department field stores the department id from Yunatt as string/number
@@ -246,7 +246,7 @@ export class EmployeesService {
     const employees = await this.employeeModel
       .find(finalQuery)
       .select('-password')
-      .populate('facilityId', 'name code')
+      .populate('shelterId', 'name code')
       .sort({ createdAt: -1 }) // Latest first (descending order)
       .lean()
       .exec();
@@ -260,24 +260,24 @@ export class EmployeesService {
     }));
   }
 
-  async findOne(id: string, facilityId?: string, showDeleted: boolean = false) {
+  async findOne(id: string, shelterId?: string, showDeleted: boolean = false) {
     const query: any = { _id: id };
     // Only show deleted employees if showDeleted is true (admin)
     if (!showDeleted) {
-      query.isDeleted = { $ne: true }; // Exclude deleted employees for facility users
+      query.isDeleted = { $ne: true }; // Exclude deleted employees for shelter users
     }
-    if (facilityId) {
-      query.facilityId = facilityId; // Filter by facility if provided
+    if (shelterId) {
+      query.shelterId = shelterId; // Filter by shelter if provided
     }
 
     const employee = await this.employeeModel
       .findOne(query)
       .select('-password')
-      .populate('facilityId', 'name code')
+      .populate('shelterId', 'name code')
       .lean()
       .exec();
     if (!employee) {
-      throw new NotFoundException(`Employee with ID ${id} not found${facilityId ? ' in this facility' : ''}`);
+      throw new NotFoundException(`Employee with ID ${id} not found${shelterId ? ' in this shelter' : ''}`);
     }
     const [enriched] = await this.enrichWithDepartmentName([employee]);
     return {
@@ -286,43 +286,43 @@ export class EmployeesService {
     };
   }
 
-  async findByFacility(facilityId: string, departmentId?: string, showDeleted: boolean = false, search?: string) {
-    return this.findAll(facilityId, departmentId, showDeleted, search);
+  async findByShelter(shelterId: string, departmentId?: string, showDeleted: boolean = false, search?: string) {
+    return this.findAll(shelterId, departmentId, showDeleted, search);
   }
 
   /**
    * Get all active employee emails with name (admin only).
    * Returns only employees that are not deleted and are active.
-   * Optional facilityId: when provided, returns only active employees of that facility.
+   * Optional shelterId: when provided, returns only active employees of that shelter.
    */
-  async getActiveEmployeeEmails(facilityId?: string): Promise<{ employees: Array<{ email: string; fullName: string; facilityId: string }>; count: number }> {
+  async getActiveEmployeeEmails(shelterId?: string): Promise<{ employees: Array<{ email: string; fullName: string; shelterId: string }>; count: number }> {
     try {
       const query: any = {
         isDeleted: { $ne: true },
         isActive: true,
       };
-      if (facilityId) {
-        const trimmed = String(facilityId).trim();
+      if (shelterId) {
+        const trimmed = String(shelterId).trim();
         if (!trimmed || !Types.ObjectId.isValid(trimmed)) {
-          throw new BadRequestException('Invalid facility ID');
+          throw new BadRequestException('Invalid shelter ID');
         }
-        query.facilityId = trimmed;
+        query.shelterId = trimmed;
       }
 
       const employees = await this.employeeModel
         .find(query)
-        .select('email fullName facilityId')
+        .select('email fullName shelterId')
         .exec();
 
       const list = employees
         .filter((doc) => doc && doc.email)
         .map((doc) => {
-          const sid = doc.facilityId;
-          const facilityIdStr = sid ? (typeof sid === 'string' ? sid : (sid as any).toString()) : '';
+          const sid = doc.shelterId;
+          const shelterIdStr = sid ? (typeof sid === 'string' ? sid : (sid as any).toString()) : '';
           return {
             email: doc.email,
             fullName: doc.fullName || '',
-            facilityId: facilityIdStr,
+            shelterId: shelterIdStr,
           };
         });
       return { employees: list, count: list.length };
@@ -335,20 +335,20 @@ export class EmployeesService {
     }
   }
 
-  async findByEmail(email: string, facilityId?: string, showDeleted: boolean = false) {
+  async findByEmail(email: string, shelterId?: string, showDeleted: boolean = false) {
     const query: any = { email };
     // Only show deleted employees if showDeleted is true (admin)
     if (!showDeleted) {
-      query.isDeleted = { $ne: true }; // Exclude deleted employees for facility users
+      query.isDeleted = { $ne: true }; // Exclude deleted employees for shelter users
     }
-    if (facilityId) {
-      query.facilityId = facilityId; // Filter by facility if provided
+    if (shelterId) {
+      query.shelterId = shelterId; // Filter by shelter if provided
     }
 
     const employee = await this.employeeModel
       .findOne(query)
       .select('-password')
-      .populate('facilityId', 'name code')
+      .populate('shelterId', 'name code')
       .lean()
       .exec();
     if (!employee) return null;
@@ -359,20 +359,20 @@ export class EmployeesService {
     };
   }
 
-  async findByPhone(phone: string, facilityId?: string, showDeleted: boolean = false) {
+  async findByPhone(phone: string, shelterId?: string, showDeleted: boolean = false) {
     const query: any = { phone };
     // Only show deleted employees if showDeleted is true (admin)
     if (!showDeleted) {
-      query.isDeleted = { $ne: true }; // Exclude deleted employees for facility users
+      query.isDeleted = { $ne: true }; // Exclude deleted employees for shelter users
     }
-    if (facilityId) {
-      query.facilityId = facilityId; // Filter by facility if provided
+    if (shelterId) {
+      query.shelterId = shelterId; // Filter by shelter if provided
     }
 
     const employee = await this.employeeModel
       .findOne(query)
       .select('-password')
-      .populate('facilityId', 'name code')
+      .populate('shelterId', 'name code')
       .lean()
       .exec();
     if (!employee) return null;
@@ -389,7 +389,7 @@ export class EmployeesService {
       .findOne({ email, role: 'staff', isDeleted: { $ne: true } })
       .select('-password')
       .populate({
-        path: 'facilityId',
+        path: 'shelterId',
         select: 'name code logo profileLogo',
         populate: {
           path: 'organisationId',
@@ -409,19 +409,19 @@ export class EmployeesService {
 
     const [enriched] = await this.enrichWithDepartmentName([employee]);
 
-    // Get facility logo and profile logo (similar to login response)
-    const facility = employee.facilityId as any;
-    const logo = facility?.organisationId?.isActive
-      ? (facility?.organisationId?.logo || facility?.logo)
-      : facility?.logo;
-    const profileLogo = facility?.profileLogo;
+    // Get shelter logo and profile logo (similar to login response)
+    const shelter = employee.shelterId as any;
+    const logo = shelter?.organisationId?.isActive
+      ? (shelter?.organisationId?.logo || shelter?.logo)
+      : shelter?.logo;
+    const profileLogo = shelter?.profileLogo;
 
     return {
       ...enriched,
       status: enriched.isDeleted ? 'deleted' : enriched.status,
-      logo, // Facility logo (organization logo if active, otherwise facility logo)
-      profileLogo, // Facility profile logo
-      organisationName: facility?.organisationId?.name ?? null, // Organisation the facility is connected to
+      logo, // Shelter logo (organization logo if active, otherwise shelter logo)
+      profileLogo, // Shelter profile logo
+      organisationName: shelter?.organisationId?.name ?? null, // Organisation the shelter is connected to
     };
   }
 
@@ -443,10 +443,10 @@ export class EmployeesService {
       const existingEmployeeByEmail = await this.employeeModel.findOne({
         email: updateProfileDto.email,
         _id: { $ne: employee._id },
-        facilityId: employee.facilityId,
+        shelterId: employee.shelterId,
       });
       if (existingEmployeeByEmail) {
-        throw new ConflictException(`Employee with email ${updateProfileDto.email} already exists in this facility`);
+        throw new ConflictException(`Employee with email ${updateProfileDto.email} already exists in this shelter`);
       }
 
       // Also check auth users (email must be globally unique)
@@ -463,10 +463,10 @@ export class EmployeesService {
       const existingEmployeeByPhone = await this.employeeModel.findOne({
         phone: updateProfileDto.phone,
         _id: { $ne: employee._id },
-        facilityId: employee.facilityId,
+        shelterId: employee.shelterId,
       });
       if (existingEmployeeByPhone) {
-        throw new ConflictException(`Employee with phone ${updateProfileDto.phone} already exists in this facility`);
+        throw new ConflictException(`Employee with phone ${updateProfileDto.phone} already exists in this shelter`);
       }
     }
 
@@ -512,7 +512,7 @@ export class EmployeesService {
       employee._id,
       updateData,
       { new: true, runValidators: true }
-    ).select('-password').populate('facilityId', 'name code').lean().exec();
+    ).select('-password').populate('shelterId', 'name code').lean().exec();
 
     if (!updated) {
       throw new NotFoundException('Failed to update employee');
@@ -539,15 +539,15 @@ export class EmployeesService {
     };
   }
 
-  async bulkUpload(uploadExcelDto: UploadExcelDto, facilityId: string) {
-    if (!facilityId) {
-      throw new BadRequestException('Facility ID is required for bulk upload');
+  async bulkUpload(uploadExcelDto: UploadExcelDto, shelterId: string) {
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID is required for bulk upload');
     }
 
-    // Verify facility exists
-    const facility = await this.facilityModel.findById(facilityId);
-    if (!facility) {
-      throw new NotFoundException(`Facility with ID ${facilityId} not found`);
+    // Verify shelter exists
+    const shelter = await this.shelterModel.findById(shelterId);
+    if (!shelter) {
+      throw new NotFoundException(`Shelter with ID ${shelterId} not found`);
     }
     try {
       // Convert Base64 to buffer - handle different Base64 formats
@@ -597,14 +597,14 @@ export class EmployeesService {
         try {
           // Map Excel columns to DTO fields
           // Expected columns: Full Name, Email, Phone, Department, Sex, Status, Password
-          // Note: facilityId comes from token parameter, not Excel or DTO
+          // Note: shelterId comes from token parameter, not Excel or DTO
           const employeeData: CreateEmployeeDto = {
             fullName: row['Full Name'] || row['fullName'] || row['FullName'] || '',
             email: row['Email'] || row['email'] || '',
             phone: row['Phone'] || row['phone'] || row['Phone Number'] || '',
             department: row['Department'] || row['department'] || undefined,
             sex: row['Sex'] !== undefined ? parseInt(row['Sex']) : row['sex'] !== undefined ? parseInt(row['sex']) : undefined,
-            // facilityId is NOT in DTO - it comes from token parameter
+            // shelterId is NOT in DTO - it comes from token parameter
             status: row['Status'] || row['status'] || 'active',
             password: row['Password'] || row['password'] || 'defaultPassword123', // Default password if not provided
           };
@@ -623,9 +623,9 @@ export class EmployeesService {
             continue;
           }
 
-          // Check if employee already exists within the same facility
+          // Check if employee already exists within the same shelter
           const existingEmployee = await this.employeeModel.findOne({
-            facilityId: facilityId,
+            shelterId: shelterId,
             $or: [
               { email: employeeData.email },
               { phone: employeeData.phone }
@@ -641,13 +641,13 @@ export class EmployeesService {
           // Create employee using existing create method logic
           const hashedPassword = await bcrypt.hash(employeeData.password, 10);
 
-          // Create auth user with facilityId
+          // Create auth user with shelterId
           const authUser = await this.authUserModel.create({
             email: employeeData.email,
             password: hashedPassword,
             role: 'staff',
             isActive: true,
-            facilityId: facilityId, // Set facilityId in auth user
+            shelterId: shelterId, // Set shelterId in auth user
           });
 
           // Create employee
@@ -657,7 +657,7 @@ export class EmployeesService {
             phone: employeeData.phone,
             department: employeeData.department,
             sex: employeeData.sex,
-            facilityId: facilityId, // Use facilityId from token parameter (not from employeeData)
+            shelterId: shelterId, // Use shelterId from token parameter (not from employeeData)
             status: employeeData.status || 'active',
             password: hashedPassword,
             role: 'staff',
@@ -686,16 +686,16 @@ export class EmployeesService {
     }
   }
 
-  async update(id: string, updateEmployeeDto: UpdateEmployeeDto, facilityId?: string) {
+  async update(id: string, updateEmployeeDto: UpdateEmployeeDto, shelterId?: string) {
     // Find employee (include deleted - but we'll check if it's deleted and prevent updates)
     const query: any = { _id: id };
-    if (facilityId) {
-      query.facilityId = facilityId; // Filter by facility if provided
+    if (shelterId) {
+      query.shelterId = shelterId; // Filter by shelter if provided
     }
 
     const employee = await this.employeeModel.findOne(query).exec();
     if (!employee) {
-      throw new NotFoundException(`Employee with ID ${id} not found${facilityId ? ' in this facility' : ''}`);
+      throw new NotFoundException(`Employee with ID ${id} not found${shelterId ? ' in this shelter' : ''}`);
     }
 
     // Prevent updating deleted employees
@@ -708,10 +708,10 @@ export class EmployeesService {
       const existingEmployeeByEmail = await this.employeeModel.findOne({
         email: updateEmployeeDto.email,
         _id: { $ne: id },
-        ...(facilityId ? { facilityId } : {}),
+        ...(shelterId ? { shelterId } : {}),
       });
       if (existingEmployeeByEmail) {
-        throw new ConflictException(`Employee with email ${updateEmployeeDto.email} already exists${facilityId ? ' in this facility' : ''}`);
+        throw new ConflictException(`Employee with email ${updateEmployeeDto.email} already exists${shelterId ? ' in this shelter' : ''}`);
       }
 
       // Also check auth users (email must be globally unique)
@@ -729,10 +729,10 @@ export class EmployeesService {
       const existingEmployeeByPhone = await this.employeeModel.findOne({
         phone: updateEmployeeDto.phone,
         _id: { $ne: id },
-        ...(facilityId ? { facilityId } : {}),
+        ...(shelterId ? { shelterId } : {}),
       });
       if (existingEmployeeByPhone) {
-        throw new ConflictException(`Employee with phone ${updateEmployeeDto.phone} already exists${facilityId ? ' in this facility' : ''}`);
+        throw new ConflictException(`Employee with phone ${updateEmployeeDto.phone} already exists${shelterId ? ' in this shelter' : ''}`);
       }
     }
 
@@ -791,12 +791,12 @@ export class EmployeesService {
       }
     }
 
-    // Enrich with facility and department info
+    // Enrich with shelter and department info
     const enrichedList = await this.enrichWithDepartmentName([
       await this.employeeModel
         .findById(updated._id)
         .select('-password')
-        .populate('facilityId', 'name code')
+        .populate('shelterId', 'name code')
         .lean()
         .exec(),
     ]);
@@ -867,22 +867,22 @@ export class EmployeesService {
     };
   }
 
-  async softDelete(id: string, facilityId?: string) {
+  async softDelete(id: string, shelterId?: string) {
     const query: any = { _id: id, isDeleted: { $ne: true } }; // Don't allow deleting already deleted employees
-    if (facilityId) {
-      query.facilityId = facilityId; // Facility users can only delete their own employees
+    if (shelterId) {
+      query.shelterId = shelterId; // Shelter users can only delete their own employees
     }
 
     const employee = await this.employeeModel.findOne(query).exec();
     if (!employee) {
-      throw new NotFoundException(`Employee with ID ${id} not found${facilityId ? ' in this facility' : ''} or already deleted`);
+      throw new NotFoundException(`Employee with ID ${id} not found${shelterId ? ' in this shelter' : ''} or already deleted`);
     }
 
     // Soft delete: set isDeleted to true and isActive to false
     const updatedEmployee = await this.employeeModel
       .findByIdAndUpdate(id, { isDeleted: true, isActive: false }, { new: true })
       .select('-password')
-      .populate('facilityId', 'name code')
+      .populate('shelterId', 'name code')
       .lean()
       .exec();
 

@@ -117,7 +117,7 @@ export class EmailService {
    * @param email - Account email
    * @param password - Account password (plain text)
    * @param type - 'created' or 'updated'
-   * @param role - 'employee' or 'facility'
+   * @param role - 'employee' or 'shelter'
    * @param employeeData - Optional additional employee data (phone, department, etc.)
    * @param fromEmail - Optional custom "from" email address
    * @param fromName - Optional custom "from" name
@@ -128,7 +128,7 @@ export class EmailService {
     email: string,
     password: string,
     type: 'created' | 'updated',
-    role: 'employee' | 'facility' = 'employee',
+    role: 'employee' | 'shelter' = 'employee',
     employeeData?: {
       phone?: string;
       department?: string;
@@ -160,7 +160,7 @@ export class EmailService {
 
       const actionText = type === 'created' ? 'created' : 'updated';
       const actionTitle = type === 'created' ? 'Account Created' : 'Account Updated';
-      const roleText = role === 'employee' ? 'Employee' : 'Facility';
+      const roleText = role === 'employee' ? 'Employee' : 'Shelter';
 
       // Use custom fromEmail/fromName if provided, otherwise use default
       const customFromEmail = fromEmail || this.configService.get<string>('EMAIL_USER') || 'noreply@ezattain.com';
@@ -293,14 +293,14 @@ export class EmailService {
    * @param name - Recipient name
    * @param email - Account email
    * @param password - New password (plain text)
-   * @param role - 'employee' or 'facility'
+   * @param role - 'employee' or 'shelter'
    */
   async sendPasswordUpdateEmail(
     to: string,
     name: string,
     email: string,
     password: string,
-    role: 'employee' | 'facility' = 'employee',
+    role: 'employee' | 'shelter' = 'employee',
   ) {
     try {
       // If no credentials, run in demo mode (log to console)
@@ -322,7 +322,7 @@ export class EmailService {
         };
       }
 
-      const roleText = role === 'employee' ? 'Employee' : 'Facility';
+      const roleText = role === 'employee' ? 'Employee' : 'Shelter';
 
       const mailOptions = {
         from: `"Ezattain Admin" <${this.configService.get<string>('EMAIL_USER') || 'noreply@ezattain.com'}>`,

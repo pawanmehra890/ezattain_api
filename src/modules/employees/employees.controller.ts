@@ -26,42 +26,42 @@ export class EmployeesController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() createEmployeeDto: CreateEmployeeDto, @Request() req: any) {
-    // Get facilityId from authenticated user token (from Authorization header)
-    const facilityId = req.user?.facilityId;
-    if (!facilityId) {
-      throw new BadRequestException('Facility ID not found in token. Only facility users can create employees. Please ensure you are authenticated with a facility token.');
+    // Get shelterId from authenticated user token (from Authorization header)
+    const shelterId = req.user?.shelterId;
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID not found in token. Only shelter users can create employees. Please ensure you are authenticated with a shelter token.');
     }
-    // Pass facilityId separately to service (not in DTO to avoid validation issues)
-    return this.employeesService.create(createEmployeeDto, facilityId);
+    // Pass shelterId separately to service (not in DTO to avoid validation issues)
+    return this.employeesService.create(createEmployeeDto, shelterId);
   }
 
   @Get()
   async findAll(
     @Request() req: any,
-    @Query('facilityId') facilityIdParam?: string,
+    @Query('shelterId') shelterIdParam?: string,
     @Query('departmentId') departmentIdParam?: string,
     @Query('search') search?: string,
   ) {
-    // Get facilityId and role from authenticated user token
-    const tokenFacilityId = req.user?.facilityId;
+    // Get shelterId and role from authenticated user token
+    const tokenShelterId = req.user?.shelterId;
     const userRole = req.user?.role;
     const isAdmin = userRole === 'admin';
 
-    // If user is a facility (has facilityId in token), always restrict to that facility
-    if (tokenFacilityId) {
+    // If user is a shelter (has shelterId in token), always restrict to that shelter
+    if (tokenShelterId) {
       // Optional department and search filters (search in phone and email)
-      // Facility users should NOT see deleted employees
-      return this.employeesService.findByFacility(
-        tokenFacilityId,
+      // Shelter users should NOT see deleted employees
+      return this.employeesService.findByShelter(
+        tokenShelterId,
         departmentIdParam,
-        false, // showDeleted = false for facility users
+        false, // showDeleted = false for shelter users
         search,
       );
     }
 
-    // Admin / non-facility: can filter by facilityId, departmentId, and/or search from query
+    // Admin / non-shelter: can filter by shelterId, departmentId, and/or search from query
     // Admin can see ALL employees including deleted
-    return this.employeesService.findAll(facilityIdParam, departmentIdParam, isAdmin, search);
+    return this.employeesService.findAll(shelterIdParam, departmentIdParam, isAdmin, search);
   }
 
   // Get employee data (employee only - using token)
@@ -89,46 +89,46 @@ export class EmployeesController {
    */
   @Get('active-emails')
   @HttpCode(HttpStatus.OK)
-  async getActiveEmployeeEmails(@Request() req: any, @Query('facilityId') facilityId?: string) {
+  async getActiveEmployeeEmails(@Request() req: any, @Query('shelterId') shelterId?: string) {
     const userRole = req.user?.role;
     if (userRole !== 'admin') {
       throw new BadRequestException('Only admin can access active employee emails');
     }
-    return this.employeesService.getActiveEmployeeEmails(facilityId);
+    return this.employeesService.getActiveEmployeeEmails(shelterId);
   }
 
   @Get('email/:email')
   async findByEmail(@Param('email') email: string, @Request() req: any) {
-    const facilityId = req.user?.facilityId;
+    const shelterId = req.user?.shelterId;
     const userRole = req.user?.role;
     const isAdmin = userRole === 'admin';
-    return this.employeesService.findByEmail(email, facilityId, isAdmin);
+    return this.employeesService.findByEmail(email, shelterId, isAdmin);
   }
 
   @Get('phone/:phone')
   async findByPhone(@Param('phone') phone: string, @Request() req: any) {
-    const facilityId = req.user?.facilityId;
+    const shelterId = req.user?.shelterId;
     const userRole = req.user?.role;
     const isAdmin = userRole === 'admin';
-    return this.employeesService.findByPhone(phone, facilityId, isAdmin);
+    return this.employeesService.findByPhone(phone, shelterId, isAdmin);
   }
 
   @Get(':id')
   async findOne(@Param('id') id: string, @Request() req: any) {
-    const facilityId = req.user?.facilityId;
+    const shelterId = req.user?.shelterId;
     const userRole = req.user?.role;
     const isAdmin = userRole === 'admin';
-    return this.employeesService.findOne(id, facilityId, isAdmin);
+    return this.employeesService.findOne(id, shelterId, isAdmin);
   }
 
   @Post('bulk-upload')
   @HttpCode(HttpStatus.OK)
   async bulkUpload(@Body() uploadExcelDto: UploadExcelDto, @Request() req: any) {
-    const facilityId = req.user?.facilityId;
-    if (!facilityId) {
-      throw new Error('Facility ID not found in token. Only facility users can upload employees.');
+    const shelterId = req.user?.shelterId;
+    if (!shelterId) {
+      throw new Error('Shelter ID not found in token. Only shelter users can upload employees.');
     }
-    return this.employeesService.bulkUpload(uploadExcelDto, facilityId);
+    return this.employeesService.bulkUpload(uploadExcelDto, shelterId);
   }
 
   // Update employee profile (employee only - using token)
@@ -157,19 +157,19 @@ export class EmployeesController {
     @Body() updateEmployeeDto: UpdateEmployeeDto,
     @Request() req: any,
   ) {
-    const facilityId = req.user?.facilityId;
-    // Facility users can only update their own employees
+    const shelterId = req.user?.shelterId;
+    // Shelter users can only update their own employees
     // Admin can update any employee
-    return this.employeesService.update(id, updateEmployeeDto, facilityId);
+    return this.employeesService.update(id, updateEmployeeDto, shelterId);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
   async softDelete(@Param('id') id: string, @Request() req: any) {
-    const facilityId = req.user?.facilityId;
-    // Facility users can only delete their own employees
+    const shelterId = req.user?.shelterId;
+    // Shelter users can only delete their own employees
     // Admin can delete any employee
-    return this.employeesService.softDelete(id, facilityId);
+    return this.employeesService.softDelete(id, shelterId);
   }
 }
 

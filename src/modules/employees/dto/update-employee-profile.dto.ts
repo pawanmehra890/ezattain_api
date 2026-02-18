@@ -41,5 +41,5 @@ export class UpdateEmployeeProfileDto {
   @IsOptional()
   currentPassword?: string; // Required when password is being updated
 
-  // Note: facilityId, role, isActive, isDeleted cannot be updated via this endpoint
+  // Note: shelterId, role, isActive, isDeleted cannot be updated via this endpoint
 }

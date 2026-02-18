@@ -4,7 +4,7 @@ import { HttpModule } from '@nestjs/axios';
 import { DevicesController } from './devices.controller';
 import { DevicesService } from './devices.service';
 import { Device, DeviceSchema } from './entities/device.entity';
-import { Facility, FacilitySchema } from '../facilities/entities/facility.entity';
+import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
 import { ApiSyncLog, ApiSyncLogSchema } from '../../common/entities/api-sync-log.entity';
 import { EmailModule } from '../email/email.module';
 
@@ -12,7 +12,7 @@ import { EmailModule } from '../email/email.module';
   imports: [
     MongooseModule.forFeature([
       { name: Device.name, schema: DeviceSchema },
-      { name: Facility.name, schema: FacilitySchema },
+      { name: Shelter.name, schema: ShelterSchema },
       { name: ApiSyncLog.name, schema: ApiSyncLogSchema },
     ]),
     HttpModule.register({

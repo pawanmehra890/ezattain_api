@@ -42,8 +42,8 @@ export class LeaveRecordsController {
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 15;
-    const facilityId = req?.user?.facilityId;
-    return this.leaveRecordsService.findAll(pageNum, limitNum, facilityId);
+    const shelterId = req?.user?.shelterId;
+    return this.leaveRecordsService.findAll(pageNum, limitNum, shelterId);
   }
 
   @Get(':id')
@@ -76,8 +76,8 @@ export class LeaveRecordsController {
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 15;
-    const facilityId = req?.user?.facilityId;
-    return this.leaveRecordsService.findByDateRange(startDate, endDate, pageNum, limitNum, facilityId);
+    const shelterId = req?.user?.shelterId;
+    return this.leaveRecordsService.findByDateRange(startDate, endDate, pageNum, limitNum, shelterId);
   }
 
   @Post('sync-now')

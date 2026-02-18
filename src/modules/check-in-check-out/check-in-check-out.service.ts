@@ -8,7 +8,7 @@ import { CheckOutDto } from './dto/check-out.dto';
 import { Room, RoomDocument } from '../rooms/entities/room.entity';
 import { StaffUser, StaffUserDocument } from '../users/entities/user.entity';
 import { Employee, EmployeeDocument } from '../employees/entities/employee.entity';
-import { Facility, FacilityDocument } from '../facilities/entities/facility.entity';
+import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 
 @Injectable()
 export class CheckInCheckOutService {
@@ -20,7 +20,7 @@ export class CheckInCheckOutService {
     @InjectModel(Room.name) private roomModel: Model<RoomDocument>,
     @InjectModel(StaffUser.name) private userModel: Model<StaffUserDocument>,
     @InjectModel(Employee.name) private employeeModel: Model<EmployeeDocument>,
-    @InjectModel(Facility.name) private facilityModel: Model<FacilityDocument>,
+    @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
   ) { }
 
   // Helper method to convert numeric bed suffix to letter (e.g., "201-1" -> "201-A", "201-2" -> "201-B")
@@ -91,40 +91,40 @@ export class CheckInCheckOutService {
         createdById: user.employeeId,
         createdByName: userEmail || 'Employee',
       };
-    } else if (userRole === 'facility' && user.facilityId) {
-      // Facility created the record
+    } else if (userRole === 'shelter' && user.shelterId) {
+      // Shelter created the record
       try {
-        const facility = await this.facilityModel.findById(user.facilityId).lean().exec();
-        if (facility) {
+        const shelter = await this.shelterModel.findById(user.shelterId).lean().exec();
+        if (shelter) {
           return {
-            createdByType: 'facility',
-            createdById: user.facilityId,
-            createdByName: facility.name || userEmail || 'Facility',
+            createdByType: 'shelter',
+            createdById: user.shelterId,
+            createdByName: shelter.name || userEmail || 'Shelter',
           };
         }
       } catch (error) {
-        this.logger.warn(`Failed to fetch facility ${user.facilityId}: ${error.message}`);
+        this.logger.warn(`Failed to fetch shelter ${user.shelterId}: ${error.message}`);
       }
       return {
-        createdByType: 'facility',
-        createdById: user.facilityId,
-        createdByName: userEmail || 'Facility',
+        createdByType: 'shelter',
+        createdById: user.shelterId,
+        createdByName: userEmail || 'Shelter',
       };
     }
 
     // Fallback
     return {
       createdByType: userRole || 'unknown',
-      createdById: user.employeeId || user.facilityId || '',
+      createdById: user.employeeId || user.shelterId || '',
       createdByName: userEmail || 'Unknown',
     };
   }
 
   // Get all beds by room number - ALL BEDS (vacant, occupied, and out of order)
-  // facilityId is required to differentiate rooms with the same number across different facilities
-  async getBedsByRoomNumber(roomNumber: string, facilityId?: string) {
-    if (!facilityId) {
-      throw new BadRequestException('Facility ID is required. Room lookup requires facilityId to differentiate rooms with the same number across different facilities.');
+  // shelterId is required to differentiate rooms with the same number across different shelters
+  async getBedsByRoomNumber(roomNumber: string, shelterId?: string) {
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID is required. Room lookup requires shelterId to differentiate rooms with the same number across different shelters.');
     }
 
     const query: any = {
@@ -132,16 +132,16 @@ export class CheckInCheckOutService {
       deletedAt: { $exists: false } // Exclude deleted rooms
     };
 
-    // Filter by facilityId - required to get the correct room
-    if (Types.ObjectId.isValid(facilityId)) {
-      query.facilityId = new Types.ObjectId(facilityId);
+    // Filter by shelterId - required to get the correct room
+    if (Types.ObjectId.isValid(shelterId)) {
+      query.shelterId = new Types.ObjectId(shelterId);
     } else {
-      query.facilityId = facilityId;
+      query.shelterId = shelterId;
     }
 
     const room = await this.roomModel.findOne(query).exec();
     if (!room) {
-      throw new NotFoundException(`Room with number ${roomNumber} not found for this facility`);
+      throw new NotFoundException(`Room with number ${roomNumber} not found for this shelter`);
     }
 
     // Return all beds with their status
@@ -176,10 +176,10 @@ export class CheckInCheckOutService {
   }
 
   // Get user details by bed (when bed is selected)
-  // facilityId is required to differentiate rooms with the same number across different facilities
-  async getUserDetailsByBed(roomNumber: string, bedNumber: string, facilityId?: string) {
-    if (!facilityId) {
-      throw new BadRequestException('Facility ID is required. Room lookup requires facilityId to differentiate rooms with the same number across different facilities.');
+  // shelterId is required to differentiate rooms with the same number across different shelters
+  async getUserDetailsByBed(roomNumber: string, bedNumber: string, shelterId?: string) {
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID is required. Room lookup requires shelterId to differentiate rooms with the same number across different shelters.');
     }
 
     const query: any = {
@@ -187,16 +187,16 @@ export class CheckInCheckOutService {
       deletedAt: { $exists: false } // Exclude deleted rooms
     };
 
-    // Filter by facilityId - required to get the correct room
-    if (Types.ObjectId.isValid(facilityId)) {
-      query.facilityId = new Types.ObjectId(facilityId);
+    // Filter by shelterId - required to get the correct room
+    if (Types.ObjectId.isValid(shelterId)) {
+      query.shelterId = new Types.ObjectId(shelterId);
     } else {
-      query.facilityId = facilityId;
+      query.shelterId = shelterId;
     }
 
     const room = await this.roomModel.findOne(query).exec();
     if (!room) {
-      throw new NotFoundException(`Room with number ${roomNumber} not found for this facility`);
+      throw new NotFoundException(`Room with number ${roomNumber} not found for this shelter`);
     }
 
     // Convert letter format to numeric format for database lookup (e.g., "201-A" -> "201-1")
@@ -219,20 +219,20 @@ export class CheckInCheckOutService {
       };
     }
 
-    // Get user details - filter by facilityId if provided
+    // Get user details - filter by shelterId if provided
     const userQuery: any = { enrollId: bed.assignedUserId.toString() };
-    if (facilityId) {
-      // Handle both ObjectId and string formats for facilityId
-      if (Types.ObjectId.isValid(facilityId)) {
-        userQuery.facilityId = new Types.ObjectId(facilityId);
+    if (shelterId) {
+      // Handle both ObjectId and string formats for shelterId
+      if (Types.ObjectId.isValid(shelterId)) {
+        userQuery.shelterId = new Types.ObjectId(shelterId);
       } else {
-        userQuery.facilityId = facilityId;
+        userQuery.shelterId = shelterId;
       }
     }
 
     const user = await this.userModel.findOne(userQuery).exec();
     if (!user) {
-      throw new NotFoundException(`User with enrollId ${bed.assignedUserId} not found${facilityId ? ' for this facility' : ''}`);
+      throw new NotFoundException(`User with enrollId ${bed.assignedUserId} not found${shelterId ? ' for this shelter' : ''}`);
     }
 
     // Convert to letter format for display
@@ -253,25 +253,25 @@ export class CheckInCheckOutService {
 
   // Check-in: Assign user to bed and record check-in
   async checkIn(checkInDto: CheckInDto, requestUser?: any) {
-    // Get facilityId from user token - required to differentiate rooms with same number across facilities
-    const facilityId = requestUser?.facilityId;
-    if (!facilityId) {
-      throw new BadRequestException('Facility ID is required. Room lookup requires facilityId to differentiate rooms with the same number across different facilities.');
+    // Get shelterId from user token - required to differentiate rooms with same number across shelters
+    const shelterId = requestUser?.shelterId;
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID is required. Room lookup requires shelterId to differentiate rooms with the same number across different shelters.');
     }
 
-    // Convert facilityId to ObjectId for query
-    const facilityObjectId = Types.ObjectId.isValid(facilityId)
-      ? new Types.ObjectId(facilityId)
-      : facilityId;
+    // Convert shelterId to ObjectId for query
+    const shelterObjectId = Types.ObjectId.isValid(shelterId)
+      ? new Types.ObjectId(shelterId)
+      : shelterId;
 
-    // Find room by roomNumber AND facilityId - this ensures we get the correct room even if multiple facilities have the same room number
+    // Find room by roomNumber AND shelterId - this ensures we get the correct room even if multiple shelters have the same room number
     const room = await this.roomModel.findOne({
       roomNumber: checkInDto.roomNumber,
-      facilityId: facilityObjectId,
+      shelterId: shelterObjectId,
       deletedAt: { $exists: false } // Exclude deleted rooms
     }).exec();
     if (!room) {
-      throw new NotFoundException(`Room with number ${checkInDto.roomNumber} not found for this facility`);
+      throw new NotFoundException(`Room with number ${checkInDto.roomNumber} not found for this shelter`);
     }
 
     // Convert letter format to numeric format for database lookup (e.g., "201-A" -> "201-1")
@@ -308,10 +308,10 @@ export class CheckInCheckOutService {
       await room.save();
     }
 
-    // Get facilityId from room (required field)
-    if (!room.facilityId) {
+    // Get shelterId from room (required field)
+    if (!room.shelterId) {
       throw new BadRequestException({
-        message: `Room ${checkInDto.roomNumber} is not associated with a facility. Cannot proceed with check-in.`,
+        message: `Room ${checkInDto.roomNumber} is not associated with a shelter. Cannot proceed with check-in.`,
       });
     }
 
@@ -363,7 +363,7 @@ export class CheckInCheckOutService {
       deptId: user.departmentId,
       deptName: user.departmentId ? `Department ${user.departmentId}` : undefined,
       customerId: user.customerId,
-      facilityId: room.facilityId ? (room.facilityId instanceof Types.ObjectId ? room.facilityId : new Types.ObjectId(String(room.facilityId))) : undefined,
+      shelterId: room.shelterId ? (room.shelterId instanceof Types.ObjectId ? room.shelterId : new Types.ObjectId(String(room.shelterId))) : undefined,
       createdByType: creatorInfo.createdByType,
       createdById: creatorInfo.createdById,
       createdByName: creatorInfo.createdByName,
@@ -400,25 +400,25 @@ export class CheckInCheckOutService {
 
   // Check-out: Unassign user from bed and record check-out
   async checkOut(checkOutDto: CheckOutDto, requestUser?: any) {
-    // Get facilityId from user token - required to differentiate rooms with same number across facilities
-    const facilityId = requestUser?.facilityId;
-    if (!facilityId) {
-      throw new BadRequestException('Facility ID is required. Room lookup requires facilityId to differentiate rooms with the same number across different facilities.');
+    // Get shelterId from user token - required to differentiate rooms with same number across shelters
+    const shelterId = requestUser?.shelterId;
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID is required. Room lookup requires shelterId to differentiate rooms with the same number across different shelters.');
     }
 
-    // Convert facilityId to ObjectId for query
-    const facilityObjectId = Types.ObjectId.isValid(facilityId)
-      ? new Types.ObjectId(facilityId)
-      : facilityId;
+    // Convert shelterId to ObjectId for query
+    const shelterObjectId = Types.ObjectId.isValid(shelterId)
+      ? new Types.ObjectId(shelterId)
+      : shelterId;
 
-    // Find room by roomNumber AND facilityId - this ensures we get the correct room even if multiple facilities have the same room number
+    // Find room by roomNumber AND shelterId - this ensures we get the correct room even if multiple shelters have the same room number
     const room = await this.roomModel.findOne({
       roomNumber: checkOutDto.roomNumber,
-      facilityId: facilityObjectId,
+      shelterId: shelterObjectId,
       deletedAt: { $exists: false } // Exclude deleted rooms
     }).exec();
     if (!room) {
-      throw new NotFoundException(`Room with number ${checkOutDto.roomNumber} not found for this facility`);
+      throw new NotFoundException(`Room with number ${checkOutDto.roomNumber} not found for this shelter`);
     }
 
     // Convert letter format to numeric format for database lookup (e.g., "201-A" -> "201-1")
@@ -451,10 +451,10 @@ export class CheckInCheckOutService {
     // Don't touch the bed data at all - keep assignedUserId and status as-is
     // await room.save(); // No need to save since we're not changing anything
 
-    // Get facilityId from room (required field)
-    if (!room.facilityId) {
+    // Get shelterId from room (required field)
+    if (!room.shelterId) {
       throw new BadRequestException({
-        message: `Room ${checkOutDto.roomNumber} is not associated with a facility. Cannot proceed with check-out.`,
+        message: `Room ${checkOutDto.roomNumber} is not associated with a shelter. Cannot proceed with check-out.`,
       });
     }
 
@@ -506,7 +506,7 @@ export class CheckInCheckOutService {
       deptId: user.departmentId,
       deptName: user.departmentId ? `Department ${user.departmentId}` : undefined,
       customerId: user.customerId,
-      facilityId: room.facilityId ? (room.facilityId instanceof Types.ObjectId ? room.facilityId : new Types.ObjectId(String(room.facilityId))) : undefined,
+      shelterId: room.shelterId ? (room.shelterId instanceof Types.ObjectId ? room.shelterId : new Types.ObjectId(String(room.shelterId))) : undefined,
       createdByType: creatorInfo.createdByType,
       createdById: creatorInfo.createdById,
       createdByName: creatorInfo.createdByName,

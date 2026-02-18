@@ -21,7 +21,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
             email: payload.email,
             role: payload.role,
             userId: payload.userId,
-            facilityId: payload.facilityId, // Include facilityId from token
+            shelterId: payload.shelterId, // Include shelterId from token
             employeeId: payload.employeeId, // Include employeeId for staff users
         };
     }

@@ -6,7 +6,7 @@ import { WorkOrder, WorkOrderSchema } from './entities/work-order.entity';
 import { WorkOrderEmail, WorkOrderEmailSchema } from './entities/work-order-email-template.entity';
 import { WorkOrderCategory, WorkOrderCategorySchema } from './entities/work-order-category.entity';
 import { WorkOrderHistory, WorkOrderHistorySchema } from './entities/work-order-history.entity';
-import { Facility, FacilitySchema } from '../facilities/entities/facility.entity';
+import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
 import { EmailModule } from '../email/email.module';
 import { WorkOrderEmailController } from './work-order-email-template.controller';
 import { WorkOrderEmailService } from './work-order-email-template.service';
@@ -20,7 +20,7 @@ import { WorkOrderCategoryService } from './work-order-category.service';
       { name: WorkOrderEmail.name, schema: WorkOrderEmailSchema },
       { name: WorkOrderCategory.name, schema: WorkOrderCategorySchema },
       { name: WorkOrderHistory.name, schema: WorkOrderHistorySchema },
-      { name: Facility.name, schema: FacilitySchema },
+      { name: Shelter.name, schema: ShelterSchema },
     ]),
     EmailModule,
   ],

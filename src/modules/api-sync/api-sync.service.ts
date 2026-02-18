@@ -13,7 +13,7 @@ export class ApiSyncService {
   ) {}
 
   // Check if API can be called (not rate limited)
-  async checkRateLimit(module: string, facilityId?: string): Promise<{
+  async checkRateLimit(module: string, shelterId?: string): Promise<{
     canCall: boolean;
     lastCallAt: Date | null;
     nextAllowedAt: Date | null;
@@ -21,11 +21,11 @@ export class ApiSyncService {
     message: string;
   }> {
     const query: any = { module: module.toUpperCase() };
-    if (facilityId) {
-      if (Types.ObjectId.isValid(facilityId)) {
-        query.facilityId = new Types.ObjectId(facilityId);
+    if (shelterId) {
+      if (Types.ObjectId.isValid(shelterId)) {
+        query.shelterId = new Types.ObjectId(shelterId);
       } else {
-        query.facilityId = facilityId;
+        query.shelterId = shelterId;
       }
     }
 
@@ -72,7 +72,7 @@ export class ApiSyncService {
   }
 
   // Get sync status for all modules
-  async getSyncStatus(facilityId?: string): Promise<{
+  async getSyncStatus(shelterId?: string): Promise<{
     modules: {
       module: string;
       lastCallAt: Date | null;
@@ -84,15 +84,15 @@ export class ApiSyncService {
     const modules = ['ATTENDANCE', 'DEPARTMENTS', 'CLIENTS', 'DEVICES'];
     const results = await Promise.all(
       modules.map(async (module) => {
-        const rateLimit = await this.checkRateLimit(module, facilityId);
+        const rateLimit = await this.checkRateLimit(module, shelterId);
         
         // Get last log for status
         const query: any = { module };
-        if (facilityId) {
-          if (Types.ObjectId.isValid(facilityId)) {
-            query.facilityId = new Types.ObjectId(facilityId);
+        if (shelterId) {
+          if (Types.ObjectId.isValid(shelterId)) {
+            query.shelterId = new Types.ObjectId(shelterId);
           } else {
-            query.facilityId = facilityId;
+            query.shelterId = shelterId;
           }
         }
         
@@ -120,7 +120,7 @@ export class ApiSyncService {
     page?: number;
     limit?: number;
     module?: string;
-    facilityId?: string;
+    shelterId?: string;
     status?: string;
   }) {
     const page = filters.page || 1;
@@ -133,11 +133,11 @@ export class ApiSyncService {
       query.module = filters.module.toUpperCase();
     }
     
-    if (filters.facilityId) {
-      if (Types.ObjectId.isValid(filters.facilityId)) {
-        query.facilityId = new Types.ObjectId(filters.facilityId);
+    if (filters.shelterId) {
+      if (Types.ObjectId.isValid(filters.shelterId)) {
+        query.shelterId = new Types.ObjectId(filters.shelterId);
       } else {
-        query.facilityId = filters.facilityId;
+        query.shelterId = filters.shelterId;
       }
     }
     

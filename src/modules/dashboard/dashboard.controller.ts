@@ -17,7 +17,7 @@ export class DashboardController {
   @HttpCode(HttpStatus.OK)
   async getDashboard(@Request() req: any) {
     const userRole = req.user?.role;
-    const facilityId = req.user?.facilityId;
+    const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
 
     if (!userRole) {
@@ -29,20 +29,20 @@ export class DashboardController {
       return this.dashboardService.getAdminDashboard();
     }
 
-    // Facility dashboard
-    if (userRole === 'facility') {
-      if (!facilityId) {
-        throw new BadRequestException('Facility ID not found in token');
+    // Shelter dashboard
+    if (userRole === 'shelter') {
+      if (!shelterId) {
+        throw new BadRequestException('Shelter ID not found in token');
       }
-      return this.dashboardService.getFacilityDashboard(facilityId);
+      return this.dashboardService.getShelterDashboard(shelterId);
     }
 
     // Employee dashboard
     if (userRole === 'staff') {
-      if (!employeeId || !facilityId) {
-        throw new BadRequestException('Employee ID or Facility ID not found in token');
+      if (!employeeId || !shelterId) {
+        throw new BadRequestException('Employee ID or Shelter ID not found in token');
       }
-      return this.dashboardService.getEmployeeDashboard(employeeId, facilityId);
+      return this.dashboardService.getEmployeeDashboard(employeeId, shelterId);
     }
 
     throw new BadRequestException('Invalid user role');
@@ -51,7 +51,7 @@ export class DashboardController {
   @Get('occupancy')
   @HttpCode(HttpStatus.OK)
   async getOccupancyReport(@Request() req: any, @Query() query: any) {
-    // Pass entire query object to support filtering by facilityId
+    // Pass entire query object to support filtering by shelterId
     return this.dashboardService.getOccupancyReport(req.user, query);
   }
 
@@ -60,22 +60,22 @@ export class DashboardController {
   async getClientsReport(
     @Request() req: any,
     @Query('period') period?: string, // week, month, quarter, year
-    @Query('facilityId') facilityId?: string,
+    @Query('shelterId') shelterId?: string,
   ) {
     const userRole = req.user?.role;
-    const userFacilityId = req.user?.facilityId;
+    const userShelterId = req.user?.shelterId;
 
-    let filterFacilityId: string | undefined;
+    let filterShelterId: string | undefined;
 
     if (userRole === 'admin') {
-      // Admin can filter by any facility or see all
-      filterFacilityId = facilityId;
+      // Admin can filter by any shelter or see all
+      filterShelterId = shelterId;
     } else {
-      // Facility/Staff - always use their own facilityId from token
-      filterFacilityId = userFacilityId;
+      // Shelter/Staff - always use their own shelterId from token
+      filterShelterId = userShelterId;
     }
 
-    return this.dashboardService.getClientsReport(period || 'month', filterFacilityId);
+    return this.dashboardService.getClientsReport(period || 'month', filterShelterId);
   }
 }
 

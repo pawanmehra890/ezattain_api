@@ -14,7 +14,7 @@ export class VerifyOtpResetPasswordDto {
   @MinLength(6, { message: 'Password must be at least 6 characters long' })
   password: string;
 
-  @IsIn(['admin', 'facility', 'employee'], { message: 'Role must be admin, facility, or employee' })
+  @IsIn(['admin', 'shelter', 'employee'], { message: 'Role must be admin, shelter, or employee' })
   @IsOptional()
-  role?: 'admin' | 'facility' | 'employee';
+  role?: 'admin' | 'shelter' | 'employee';
 }

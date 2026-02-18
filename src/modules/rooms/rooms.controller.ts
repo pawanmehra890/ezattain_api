@@ -25,7 +25,7 @@ import { AssignUserToBedDto } from './dto/assign-user-to-bed.dto';
 export class RoomsController {
     constructor(private readonly roomsService: RoomsService) { }
 
-    // Admin endpoint: Upload Excel with facilityId parameter
+    // Admin endpoint: Upload Excel with shelterId parameter
     // IMPORTANT: This must be defined BEFORE @Post('upload-excel') to avoid route conflicts
     @Post('admin/upload-excel')
     @HttpCode(HttpStatus.OK)
@@ -37,8 +37,8 @@ export class RoomsController {
             throw new BadRequestException('Only admin users can access this endpoint');
         }
 
-        if (!uploadExcelAdminDto.facilityId) {
-            throw new BadRequestException('Facility ID is required');
+        if (!uploadExcelAdminDto.shelterId) {
+            throw new BadRequestException('Shelter ID is required');
         }
 
         // Create a DTO with just the file for the service method
@@ -46,68 +46,68 @@ export class RoomsController {
             file: uploadExcelAdminDto.file,
         };
 
-        return this.roomsService.uploadExcel(uploadExcelDto, uploadExcelAdminDto.facilityId);
+        return this.roomsService.uploadExcel(uploadExcelDto, uploadExcelAdminDto.shelterId);
     }
 
     @Post('upload-excel')
     @HttpCode(HttpStatus.OK)
     async uploadExcel(@Body() uploadExcelDto: UploadExcelDto, @Request() req: any) {
-        const facilityId = req.user?.facilityId;
-        if (!facilityId) {
-            throw new BadRequestException('Facility ID not found in token. Only facility users can upload rooms.');
+        const shelterId = req.user?.shelterId;
+        if (!shelterId) {
+            throw new BadRequestException('Shelter ID not found in token. Only shelter users can upload rooms.');
         }
-        return this.roomsService.uploadExcel(uploadExcelDto, facilityId);
+        return this.roomsService.uploadExcel(uploadExcelDto, shelterId);
     }
 
     @Post()
     @HttpCode(HttpStatus.CREATED)
     async create(@Body() createRoomDto: CreateRoomDto, @Request() req: any) {
-        const facilityId = req.user?.facilityId;
-        if (!facilityId) {
-            throw new BadRequestException('Facility ID not found in token. Only facility users can create rooms.');
+        const shelterId = req.user?.shelterId;
+        if (!shelterId) {
+            throw new BadRequestException('Shelter ID not found in token. Only shelter users can create rooms.');
         }
-        return this.roomsService.create(createRoomDto, facilityId);
+        return this.roomsService.create(createRoomDto, shelterId);
     }
 
     @Get()
     async findAll(
         @Request() req: any,
-        @Query('facilityId') facilityIdParam?: string,
+        @Query('shelterId') shelterIdParam?: string,
         @Query('room') roomNumber?: string,
         @Query('status') status?: string,
     ) {
-        const tokenFacilityId = req.user?.facilityId;
+        const tokenShelterId = req.user?.shelterId;
         const userRole = req.user?.role;
 
-        // If user is a facility (has facilityId in token), always restrict to that facility
-        if (tokenFacilityId) {
-            // Facility users can only see their own rooms (ignore query param if provided)
-            return this.roomsService.findByFacility(tokenFacilityId, roomNumber, status);
+        // If user is a shelter (has shelterId in token), always restrict to that shelter
+        if (tokenShelterId) {
+            // Shelter users can only see their own rooms (ignore query param if provided)
+            return this.roomsService.findByShelter(tokenShelterId, roomNumber, status);
         }
 
-        // Admin / non-facility: can filter by facilityId from query param, or get all
-        // Include facility name for admin users
-        const includeFacilityName = userRole === 'admin';
-        return this.roomsService.findAll(facilityIdParam, roomNumber, status, includeFacilityName);
+        // Admin / non-shelter: can filter by shelterId from query param, or get all
+        // Include shelter name for admin users
+        const includeShelterName = userRole === 'admin';
+        return this.roomsService.findAll(shelterIdParam, roomNumber, status, includeShelterName);
     }
 
     @Get('room-number/:roomNumber')
     async findByRoomNumber(@Param('roomNumber') roomNumber: string, @Request() req: any) {
-        const facilityId = req.user?.facilityId;
-        return this.roomsService.findByRoomNumber(roomNumber, facilityId);
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.findByRoomNumber(roomNumber, shelterId);
     }
 
     @Patch(':id')
     async update(@Param('id') id: string, @Body() updateData: Partial<CreateRoomDto>, @Request() req: any) {
-        const facilityId = req.user?.facilityId;
-        return this.roomsService.update(id, updateData, facilityId);
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.update(id, updateData, shelterId);
     }
 
     @Delete(':id')
     @HttpCode(HttpStatus.OK)
     async remove(@Param('id') id: string, @Request() req: any) {
-        const facilityId = req.user?.facilityId;
-        return this.roomsService.remove(id, facilityId);
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.remove(id, shelterId);
     }
 
     // Delete individual bed - Check if active first
@@ -118,27 +118,27 @@ export class RoomsController {
         @Param('bedNumber') bedNumber: string,
         @Request() req: any,
     ) {
-        const facilityId = req.user?.facilityId;
-        return this.roomsService.deleteBed(roomId, bedNumber, facilityId);
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.deleteBed(roomId, bedNumber, shelterId);
     }
 
     // Delete room (group delete) - Check if any bed is active first
     @Delete(':roomId/room')
     @HttpCode(HttpStatus.OK)
     async deleteRoom(@Param('roomId') roomId: string, @Request() req: any) {
-        const facilityId = req.user?.facilityId;
-        return this.roomsService.deleteRoom(roomId, facilityId);
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.deleteRoom(roomId, shelterId);
     }
 
     // API 1: Create room with bed(s)
     @Post('with-bed')
     @HttpCode(HttpStatus.CREATED)
     async createRoomWithBed(@Body() createRoomWithBedDto: CreateRoomWithBedDto, @Request() req: any) {
-        const facilityId = req.user?.facilityId;
-        if (!facilityId) {
-            throw new BadRequestException('Facility ID not found in token. Only facility users can create rooms.');
+        const shelterId = req.user?.shelterId;
+        if (!shelterId) {
+            throw new BadRequestException('Shelter ID not found in token. Only shelter users can create rooms.');
         }
-        return this.roomsService.createRoomWithBed(createRoomWithBedDto, facilityId);
+        return this.roomsService.createRoomWithBed(createRoomWithBedDto, shelterId);
     }
 
     // API 2: Add bed to existing room
@@ -149,8 +149,8 @@ export class RoomsController {
         @Body() addBedToRoomDto: AddBedToRoomDto,
         @Request() req: any,
     ) {
-        const facilityId = req.user?.facilityId;
-        return this.roomsService.addBedToRoom(id, addBedToRoomDto, facilityId);
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.addBedToRoom(id, addBedToRoomDto, shelterId);
     }
 
     // API 3: Update bed status (vacant/out of order)
@@ -161,8 +161,8 @@ export class RoomsController {
         @Body() updateBedStatusDto: UpdateBedStatusDto,
         @Request() req: any,
     ) {
-        const facilityId = req.user?.facilityId;
-        return this.roomsService.updateBedStatus(id, updateBedStatusDto, facilityId);
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.updateBedStatus(id, updateBedStatusDto, shelterId);
     }
 
     // API 4: Assign user to bed
@@ -174,8 +174,8 @@ export class RoomsController {
         @Body() assignUserToBedDto: AssignUserToBedDto,
         @Request() req: any,
     ) {
-        const facilityId = req.user?.facilityId;
-        return this.roomsService.assignUserToBed(roomId, bedNumber, assignUserToBedDto, facilityId);
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.assignUserToBed(roomId, bedNumber, assignUserToBedDto, shelterId);
     }
 
     // API 5: Unassign user from bed
@@ -186,24 +186,24 @@ export class RoomsController {
         @Param('bedNumber') bedNumber: string,
         @Request() req: any,
     ) {
-        const facilityId = req.user?.facilityId;
-        return this.roomsService.unassignUserFromBed(roomId, bedNumber, facilityId);
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.unassignUserFromBed(roomId, bedNumber, shelterId);
     }
 
     // API 6: Get all bed assignments with user details
     @Get('assignments')
     @HttpCode(HttpStatus.OK)
     async getAllBedAssignments(@Request() req: any) {
-        const facilityId = req.user?.facilityId;
-        return this.roomsService.getAllBedAssignments(facilityId);
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.getAllBedAssignments(shelterId);
     }
 
     // API 7: Get all rooms with beds and their user assignments
     @Get('rooms-with-assignments')
     @HttpCode(HttpStatus.OK)
     async getAllRoomsWithBedAssignments(@Request() req: any) {
-        const facilityId = req.user?.facilityId;
-        return this.roomsService.getAllRoomsWithBedAssignments(facilityId);
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.getAllRoomsWithBedAssignments(shelterId);
     }
 
     // API 8: Get complete data - all rooms, all beds, and all user connections
@@ -211,11 +211,11 @@ export class RoomsController {
     @HttpCode(HttpStatus.OK)
     async getCompleteRoomBedUserData(
         @Request() req: any,
-        @Query('facilityId') facilityIdParam?: string,
+        @Query('shelterId') shelterIdParam?: string,
     ) {
-        // If facilityId is provided in query, use it; otherwise use from token
-        const facilityId = facilityIdParam || req.user?.facilityId;
-        return this.roomsService.getCompleteRoomBedUserData(facilityId);
+        // If shelterId is provided in query, use it; otherwise use from token
+        const shelterId = shelterIdParam || req.user?.shelterId;
+        return this.roomsService.getCompleteRoomBedUserData(shelterId);
     }
 
     // API 9: Get all bedrooms (beds) with room information
@@ -223,37 +223,37 @@ export class RoomsController {
     @HttpCode(HttpStatus.OK)
     async getAllBedrooms(
         @Request() req: any,
-        @Query('facilityId') facilityIdParam?: string,
+        @Query('shelterId') shelterIdParam?: string,
     ) {
-        // If facilityId is provided in query, use it; otherwise use from token
-        const facilityId = facilityIdParam || req.user?.facilityId;
-        return this.roomsService.getAllBedrooms(facilityId);
+        // If shelterId is provided in query, use it; otherwise use from token
+        const shelterId = shelterIdParam || req.user?.shelterId;
+        return this.roomsService.getAllBedrooms(shelterId);
     }
 
-    // API 10: Get all beds by facility ID (new endpoint)
-    @Get('facility/:facilityId/beds')
+    // API 10: Get all beds by shelter ID (new endpoint)
+    @Get('shelter/:shelterId/beds')
     @HttpCode(HttpStatus.OK)
-    async getAllBedsByFacilityId(@Param('facilityId') facilityId: string) {
-        if (!facilityId) {
-            throw new BadRequestException('Facility ID is required');
+    async getAllBedsByShelterId(@Param('shelterId') shelterId: string) {
+        if (!shelterId) {
+            throw new BadRequestException('Shelter ID is required');
         }
-        return this.roomsService.getAllBedrooms(facilityId);
+        return this.roomsService.getAllBedrooms(shelterId);
     }
 
     // API 11: Get all clients that are NOT assigned to any bed
     @Get('unassigned-clients')
     @HttpCode(HttpStatus.OK)
     async getUnassignedClients(@Request() req: any) {
-        const tokenFacilityId = req.user?.facilityId;
+        const tokenShelterId = req.user?.shelterId;
         const userRole = req.user?.role;
 
-        // Admin can see all unassigned clients, facility/staff see only their facility's
+        // Admin can see all unassigned clients, shelter/staff see only their shelter's
         if (userRole === 'admin') {
             return this.roomsService.getUnassignedClients();
-        } else if (tokenFacilityId) {
-            return this.roomsService.getUnassignedClients(tokenFacilityId);
+        } else if (tokenShelterId) {
+            return this.roomsService.getUnassignedClients(tokenShelterId);
         } else {
-            throw new BadRequestException('Facility ID not found in token');
+            throw new BadRequestException('Shelter ID not found in token');
         }
     }
 }

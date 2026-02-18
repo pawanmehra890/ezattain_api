@@ -2,7 +2,7 @@ import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Announcement, AnnouncementDocument } from './entities/announcement.entity';
-import { Facility, FacilityDocument } from '../facilities/entities/facility.entity';
+import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 import { CreateAnnouncementDto } from './dto/create-announcement.dto';
 import { UpdateAnnouncementDto } from './dto/update-announcement.dto';
 import { EmailService } from '../email/email.service';
@@ -14,8 +14,8 @@ export class AnnouncementsService {
     constructor(
         @InjectModel(Announcement.name)
         private announcementModel: Model<AnnouncementDocument>,
-        @InjectModel(Facility.name)
-        private facilityModel: Model<FacilityDocument>,
+        @InjectModel(Shelter.name)
+        private shelterModel: Model<ShelterDocument>,
         private emailService: EmailService,
     ) { }
 
@@ -24,7 +24,7 @@ export class AnnouncementsService {
      */
     async create(
         createAnnouncementDto: CreateAnnouncementDto,
-        facilityId?: string,
+        shelterId?: string,
         userId?: string,
     ) {
         try {
@@ -33,8 +33,8 @@ export class AnnouncementsService {
                 ...createAnnouncementDto,
             };
 
-            if (facilityId) {
-                announcementData.facilityId = new Types.ObjectId(facilityId);
+            if (shelterId) {
+                announcementData.shelterId = new Types.ObjectId(shelterId);
             }
 
             if (userId) {
@@ -44,14 +44,14 @@ export class AnnouncementsService {
             const announcement = new this.announcementModel(announcementData);
             const savedAnnouncement = await announcement.save();
 
-            // Get facility's custom email settings if available
+            // Get shelter's custom email settings if available
             let customFromEmail: string | undefined;
             let customFromName: string | undefined;
-            if (facilityId) {
-                const facility = await this.facilityModel.findById(facilityId).select('fromEmail fromName').exec();
-                if (facility) {
-                    customFromEmail = facility.fromEmail || undefined;
-                    customFromName = facility.fromName || undefined;
+            if (shelterId) {
+                const shelter = await this.shelterModel.findById(shelterId).select('fromEmail fromName').exec();
+                if (shelter) {
+                    customFromEmail = shelter.fromEmail || undefined;
+                    customFromName = shelter.fromName || undefined;
                 }
             }
 
@@ -83,7 +83,7 @@ export class AnnouncementsService {
      * Get all announcements with pagination and date filters
      */
     async findAll(
-        facilityId?: string,
+        shelterId?: string,
         page: number = 1,
         limit: number = 10,
         startDate?: string,
@@ -92,9 +92,9 @@ export class AnnouncementsService {
         try {
             const filter: any = {};
 
-            // Filter by facility if provided
-            if (facilityId) {
-                filter.facilityId = new Types.ObjectId(facilityId);
+            // Filter by shelter if provided
+            if (shelterId) {
+                filter.shelterId = new Types.ObjectId(shelterId);
             }
 
             // Date range filter
@@ -116,7 +116,7 @@ export class AnnouncementsService {
             const [announcements, total] = await Promise.all([
                 this.announcementModel
                     .find(filter)
-                    .populate('facilityId', 'name _id')
+                    .populate('shelterId', 'name _id')
                     .sort({ createdAt: -1 })
                     .skip(skip)
                     .limit(limit)
@@ -125,35 +125,35 @@ export class AnnouncementsService {
                 this.announcementModel.countDocuments(filter),
             ]);
 
-            // Map announcements to include facility name
-            const announcementsWithFacility = announcements.map((announcement: any) => {
-                // Handle populated facilityId (can be ObjectId or populated object)
-                const facilityIdObj = announcement.facilityId;
-                let facilityName: string | null = null;
-                let facilityIdStr: string | null = null;
+            // Map announcements to include shelter name
+            const announcementsWithShelter = announcements.map((announcement: any) => {
+                // Handle populated shelterId (can be ObjectId or populated object)
+                const shelterIdObj = announcement.shelterId;
+                let shelterName: string | null = null;
+                let shelterIdStr: string | null = null;
 
-                if (facilityIdObj) {
-                    if (typeof facilityIdObj === 'object' && 'name' in facilityIdObj) {
+                if (shelterIdObj) {
+                    if (typeof shelterIdObj === 'object' && 'name' in shelterIdObj) {
                         // Populated object
-                        facilityName = facilityIdObj.name || null;
-                        facilityIdStr = facilityIdObj._id?.toString() || facilityIdObj.toString();
+                        shelterName = shelterIdObj.name || null;
+                        shelterIdStr = shelterIdObj._id?.toString() || shelterIdObj.toString();
                     } else {
                         // Just ObjectId
-                        facilityIdStr = facilityIdObj.toString();
+                        shelterIdStr = shelterIdObj.toString();
                     }
                 }
 
                 const announcementObj: any = {
                     ...announcement,
-                    facilityName,
-                    facilityId: facilityIdStr,
+                    shelterName,
+                    shelterId: shelterIdStr,
                 };
                 return announcementObj;
             });
 
             return {
                 success: true,
-                data: announcementsWithFacility,
+                data: announcementsWithShelter,
                 pagination: {
                     total,
                     page,
@@ -170,17 +170,17 @@ export class AnnouncementsService {
     /**
      * Get a single announcement by ID
      */
-    async findOne(id: string, facilityId?: string) {
+    async findOne(id: string, shelterId?: string) {
         try {
             const filter: any = { _id: id };
 
-            if (facilityId) {
-                filter.facilityId = new Types.ObjectId(facilityId);
+            if (shelterId) {
+                filter.shelterId = new Types.ObjectId(shelterId);
             }
 
             const announcement = await this.announcementModel
                 .findOne(filter)
-                .populate('facilityId', 'name _id')
+                .populate('shelterId', 'name _id')
                 .lean()
                 .exec();
 
@@ -188,28 +188,28 @@ export class AnnouncementsService {
                 throw new NotFoundException('Announcement not found');
             }
 
-            // Add facility name to response
-            // Handle populated facilityId (can be ObjectId or populated object)
+            // Add shelter name to response
+            // Handle populated shelterId (can be ObjectId or populated object)
             const announcementAny = announcement as any;
-            const facilityIdObj = announcementAny.facilityId;
-            let facilityName: string | null = null;
-            let facilityIdStr: string | null = null;
+            const shelterIdObj = announcementAny.shelterId;
+            let shelterName: string | null = null;
+            let shelterIdStr: string | null = null;
 
-            if (facilityIdObj) {
-                if (typeof facilityIdObj === 'object' && 'name' in facilityIdObj) {
+            if (shelterIdObj) {
+                if (typeof shelterIdObj === 'object' && 'name' in shelterIdObj) {
                     // Populated object
-                    facilityName = facilityIdObj.name || null;
-                    facilityIdStr = facilityIdObj._id?.toString() || facilityIdObj.toString();
+                    shelterName = shelterIdObj.name || null;
+                    shelterIdStr = shelterIdObj._id?.toString() || shelterIdObj.toString();
                 } else {
                     // Just ObjectId
-                    facilityIdStr = facilityIdObj.toString();
+                    shelterIdStr = shelterIdObj.toString();
                 }
             }
 
             const announcementObj: any = {
                 ...announcementAny,
-                facilityName,
-                facilityId: facilityIdStr,
+                shelterName,
+                shelterId: shelterIdStr,
             };
 
             return {
@@ -228,13 +228,13 @@ export class AnnouncementsService {
     async update(
         id: string,
         updateAnnouncementDto: UpdateAnnouncementDto,
-        facilityId?: string,
+        shelterId?: string,
     ) {
         try {
             const filter: any = { _id: id };
 
-            if (facilityId) {
-                filter.facilityId = new Types.ObjectId(facilityId);
+            if (shelterId) {
+                filter.shelterId = new Types.ObjectId(shelterId);
             }
 
             const announcement = await this.announcementModel
@@ -245,15 +245,15 @@ export class AnnouncementsService {
                 throw new NotFoundException('Announcement not found');
             }
 
-            // Get facility's custom email settings if available
+            // Get shelter's custom email settings if available
             let customFromEmail: string | undefined;
             let customFromName: string | undefined;
-            const announcementFacilityId = announcement.facilityId?.toString() || facilityId;
-            if (announcementFacilityId) {
-                const facility = await this.facilityModel.findById(announcementFacilityId).select('fromEmail fromName').exec();
-                if (facility) {
-                    customFromEmail = facility.fromEmail || undefined;
-                    customFromName = facility.fromName || undefined;
+            const announcementShelterId = announcement.shelterId?.toString() || shelterId;
+            if (announcementShelterId) {
+                const shelter = await this.shelterModel.findById(announcementShelterId).select('fromEmail fromName').exec();
+                if (shelter) {
+                    customFromEmail = shelter.fromEmail || undefined;
+                    customFromName = shelter.fromName || undefined;
                 }
             }
 
@@ -287,12 +287,12 @@ export class AnnouncementsService {
     /**
      * Delete an announcement
      */
-    async remove(id: string, facilityId?: string) {
+    async remove(id: string, shelterId?: string) {
         try {
             const filter: any = { _id: id };
 
-            if (facilityId) {
-                filter.facilityId = new Types.ObjectId(facilityId);
+            if (shelterId) {
+                filter.shelterId = new Types.ObjectId(shelterId);
             }
 
             const announcement = await this.announcementModel

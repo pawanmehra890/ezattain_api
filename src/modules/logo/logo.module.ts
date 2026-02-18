@@ -2,14 +2,14 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { LogoService } from './logo.service';
 import { LogoController } from './logo.controller';
-import { Facility, FacilitySchema } from '../facilities/entities/facility.entity';
+import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
 import { AdminSettings, AdminSettingsSchema } from './entities/admin-settings.entity';
 import { Organisation, OrganisationSchema } from '../organisations/entities/organisation.entity';
 
 @Module({
   imports: [
     MongooseModule.forFeature([
-      { name: Facility.name, schema: FacilitySchema },
+      { name: Shelter.name, schema: ShelterSchema },
       { name: AdminSettings.name, schema: AdminSettingsSchema },
       { name: Organisation.name, schema: OrganisationSchema },
     ]),

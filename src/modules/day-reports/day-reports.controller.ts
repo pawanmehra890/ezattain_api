@@ -42,8 +42,8 @@ export class DayReportsController {
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 15;
-    const facilityId = req?.user?.facilityId;
-    return this.dayReportsService.findAll(pageNum, limitNum, facilityId);
+    const shelterId = req?.user?.shelterId;
+    return this.dayReportsService.findAll(pageNum, limitNum, shelterId);
   }
 
   @Get(':id')
@@ -76,8 +76,8 @@ export class DayReportsController {
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 15;
-    const facilityId = req?.user?.facilityId;
-    return this.dayReportsService.findByDateRange(startDate, endDate, pageNum, limitNum, facilityId);
+    const shelterId = req?.user?.shelterId;
+    return this.dayReportsService.findByDateRange(startDate, endDate, pageNum, limitNum, shelterId);
   }
 
   @Post('sync-now')

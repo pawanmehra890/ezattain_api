@@ -20,67 +20,67 @@ export class WorkOrderEmailController {
   constructor(private readonly workOrderEmailService: WorkOrderEmailService) {}
 
   /**
-   * Create a new email address (facility-specific)
+   * Create a new email address (shelter-specific)
    */
   @Post()
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() createEmailDto: CreateWorkOrderEmailDto, @Request() req: any) {
-    const facilityId = req.user?.facilityId;
+    const shelterId = req.user?.shelterId;
 
-    if (!facilityId) {
-      throw new BadRequestException('Facility ID not found in token');
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID not found in token');
     }
 
-    return this.workOrderEmailService.create(createEmailDto, facilityId);
+    return this.workOrderEmailService.create(createEmailDto, shelterId);
   }
 
   /**
-   * Get all email addresses for the current facility
+   * Get all email addresses for the current shelter
    */
   @Get()
   @HttpCode(HttpStatus.OK)
   async findAll(@Request() req: any) {
-    const facilityId = req.user?.facilityId;
+    const shelterId = req.user?.shelterId;
 
-    if (!facilityId) {
-      throw new BadRequestException('Facility ID not found in token');
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID not found in token');
     }
 
-    return this.workOrderEmailService.findAll(facilityId);
+    return this.workOrderEmailService.findAll(shelterId);
   }
 
   /**
-   * Get all email addresses for the current facility filtered by categoryId
+   * Get all email addresses for the current shelter filtered by categoryId
    */
   @Get('category/:categoryId')
   @HttpCode(HttpStatus.OK)
   async findByCategoryId(@Param('categoryId') categoryId: string, @Request() req: any) {
-    const facilityId = req.user?.facilityId;
+    const shelterId = req.user?.shelterId;
 
-    if (!facilityId) {
-      throw new BadRequestException('Facility ID not found in token');
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID not found in token');
     }
 
-    return this.workOrderEmailService.findByCategoryId(facilityId, categoryId);
+    return this.workOrderEmailService.findByCategoryId(shelterId, categoryId);
   }
 
   /**
-   * Get a single email address by ID (must belong to the facility)
+   * Get a single email address by ID (must belong to the shelter)
    */
   @Get(':id')
   @HttpCode(HttpStatus.OK)
   async findOne(@Param('id') id: string, @Request() req: any) {
-    const facilityId = req.user?.facilityId;
+    const shelterId = req.user?.shelterId;
 
-    if (!facilityId) {
-      throw new BadRequestException('Facility ID not found in token');
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID not found in token');
     }
 
-    return this.workOrderEmailService.findOne(id, facilityId);
+    return this.workOrderEmailService.findOne(id, shelterId);
   }
 
   /**
-   * Update an email address (must belong to the facility)
+   * Update an email address (must belong to the shelter)
    */
   @Put(':id')
   @HttpCode(HttpStatus.OK)
@@ -89,27 +89,27 @@ export class WorkOrderEmailController {
     @Body() updateEmailDto: UpdateWorkOrderEmailDto,
     @Request() req: any,
   ) {
-    const facilityId = req.user?.facilityId;
+    const shelterId = req.user?.shelterId;
 
-    if (!facilityId) {
-      throw new BadRequestException('Facility ID not found in token');
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID not found in token');
     }
 
-    return this.workOrderEmailService.update(id, updateEmailDto, facilityId);
+    return this.workOrderEmailService.update(id, updateEmailDto, shelterId);
   }
 
   /**
-   * Delete an email address (must belong to the facility)
+   * Delete an email address (must belong to the shelter)
    */
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
   async remove(@Param('id') id: string, @Request() req: any) {
-    const facilityId = req.user?.facilityId;
+    const shelterId = req.user?.shelterId;
 
-    if (!facilityId) {
-      throw new BadRequestException('Facility ID not found in token');
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID not found in token');
     }
 
-    return this.workOrderEmailService.remove(id, facilityId);
+    return this.workOrderEmailService.remove(id, shelterId);
   }
 }

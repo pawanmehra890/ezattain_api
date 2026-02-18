@@ -6,7 +6,7 @@ import { WorkOrderHistory, WorkOrderHistoryDocument } from './entities/work-orde
 import { CreateWorkOrderDto } from './dto/create-work-order.dto';
 import { UpdateWorkOrderDto } from './dto/update-work-order.dto';
 import { SendWorkOrderEmailDto } from './dto/send-work-order-email.dto';
-import { Facility, FacilityDocument } from '../facilities/entities/facility.entity';
+import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 import { EmailService } from '../email/email.service';
 import { WorkOrderEmailService } from './work-order-email-template.service';
 import { WorkOrderCategoryService } from './work-order-category.service';
@@ -18,7 +18,7 @@ export class WorkOrdersService {
   constructor(
     @InjectModel(WorkOrder.name) private workOrderModel: Model<WorkOrderDocument>,
     @InjectModel(WorkOrderHistory.name) private workOrderHistoryModel: Model<WorkOrderHistoryDocument>,
-    @InjectModel(Facility.name) private facilityModel: Model<FacilityDocument>,
+    @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
     private readonly emailService: EmailService,
     private readonly workOrderEmailService: WorkOrderEmailService,
     private readonly workOrderCategoryService: WorkOrderCategoryService,
@@ -28,11 +28,11 @@ export class WorkOrdersService {
   /**
    * Helper method to send work order email to active email addresses
    * @param workOrderId - The work order ID
-   * @param facilityId - The facility ID
+   * @param shelterId - The shelter ID
    * @param specifiedEmails - Optional array of specific email addresses to send to (from frontend selection)
    * @returns Object with email sending results
    */
-  private async sendWorkOrderEmails(workOrderId: string, facilityId: string, specifiedEmails?: string[]): Promise<{
+  private async sendWorkOrderEmails(workOrderId: string, shelterId: string, specifiedEmails?: string[]): Promise<{
     success: boolean;
     totalEmails: number;
     sent: number;
@@ -48,19 +48,19 @@ export class WorkOrdersService {
     };
 
     try {
-      // Get work order with populated facility and category for email
-      const workOrderWithFacility = await this.workOrderModel
+      // Get work order with populated shelter and category for email
+      const workOrderWithShelter = await this.workOrderModel
         .findById(workOrderId)
-        .populate('facilityId', 'name code address city state zipCode fromEmail fromName')
+        .populate('shelterId', 'name code address city state zipCode fromEmail fromName')
         .populate('categoryId', 'name')
         .exec();
 
-      if (!workOrderWithFacility) {
+      if (!workOrderWithShelter) {
         this.logger.warn(`Work order ${workOrderId} not found for email sending`);
         return result;
       }
 
-      const workOrderData = workOrderWithFacility.toObject();
+      const workOrderData = workOrderWithShelter.toObject();
       const categoryData = workOrderData.categoryId as any;
       // Extract categoryId - could be ObjectId or populated object
       const categoryId = categoryData
@@ -76,7 +76,7 @@ export class WorkOrdersService {
         this.logger.log(`Using ${activeEmails.length} specified email(s) from frontend selection`);
       } else {
         // Get active emails filtered by categoryId (if work order has a category)
-        activeEmails = await this.workOrderEmailService.findActiveEmailsByCategory(facilityId, categoryId);
+        activeEmails = await this.workOrderEmailService.findActiveEmailsByCategory(shelterId, categoryId);
         this.logger.log(`Found ${activeEmails.length} active email(s) for category ${categoryId || 'none'}`);
       }
 
@@ -126,10 +126,10 @@ export class WorkOrdersService {
 
         result.totalEmails = activeEmails.length;
 
-        // Get facility's custom email settings if available
-        const facilityData = workOrderData.facilityId as any;
-        const customFromEmail = facilityData?.fromEmail || undefined;
-        const customFromName = facilityData?.fromName || undefined;
+        // Get shelter's custom email settings if available
+        const shelterData = workOrderData.shelterId as any;
+        const customFromEmail = shelterData?.fromEmail || undefined;
+        const customFromName = shelterData?.fromName || undefined;
 
         // Send email to all active email addresses and wait for all to complete
         const emailPromises = activeEmails.map(async (email) => {
@@ -211,13 +211,13 @@ export class WorkOrdersService {
                       <h3 style="color: #2196F3; margin-top: 0; font-size: 18px;">Location Details</h3>
                       <table style="width: 100%; border-collapse: collapse;">
                         <tr>
-                          <td style="padding: 10px 0; font-weight: bold; color: #333; width: 180px;">Facility:</td>
-                          <td style="padding: 10px 0; color: #555;">${facilityData?.name || 'N/A'}</td>
+                          <td style="padding: 10px 0; font-weight: bold; color: #333; width: 180px;">Shelter:</td>
+                          <td style="padding: 10px 0; color: #555;">${shelterData?.name || 'N/A'}</td>
                         </tr>
-                        ${facilityData?.address ? `
+                        ${shelterData?.address ? `
                         <tr>
                           <td style="padding: 10px 0; font-weight: bold; color: #333;">Address:</td>
-                          <td style="padding: 10px 0; color: #555;">${facilityData.address}${facilityData.city ? `, ${facilityData.city}` : ''}${facilityData.state ? `, ${facilityData.state}` : ''}${facilityData.zipCode ? ` ${facilityData.zipCode}` : ''}</td>
+                          <td style="padding: 10px 0; color: #555;">${shelterData.address}${shelterData.city ? `, ${shelterData.city}` : ''}${shelterData.state ? `, ${shelterData.state}` : ''}${shelterData.zipCode ? ` ${shelterData.zipCode}` : ''}</td>
                         </tr>
                         ` : ''}
                         <tr>
@@ -255,8 +255,8 @@ export class WorkOrdersService {
                 Request Date: ${formatDateTime(workOrderData.requestDate)}
                 ${workOrderData.completedDate ? `Completed Date: ${formatDateTime(workOrderData.completedDate)}\n` : ''}${workOrderData.workCompletedBy ? `Completed By: ${workOrderData.workCompletedBy}\n` : ''}
                 Location Details:
-                Facility: ${facilityData?.name || 'N/A'}
-                ${facilityData?.address ? `Address: ${facilityData.address}${facilityData.city ? `, ${facilityData.city}` : ''}${facilityData.state ? `, ${facilityData.state}` : ''}${facilityData.zipCode ? ` ${facilityData.zipCode}` : ''}\n` : ''}Location: ${location}
+                Shelter: ${shelterData?.name || 'N/A'}
+                ${shelterData?.address ? `Address: ${shelterData.address}${shelterData.city ? `, ${shelterData.city}` : ''}${shelterData.state ? `, ${shelterData.state}` : ''}${shelterData.zipCode ? ` ${shelterData.zipCode}` : ''}\n` : ''}Location: ${location}
                 ${workOrderData.description ? `Description:\n${workOrderData.description}\n\n` : ''}
                 This is an automated message from Ezattain. Please do not reply to this email.
                 For any questions or concerns, please contact your administrator.
@@ -304,24 +304,24 @@ export class WorkOrdersService {
   }
 
   /**
-   * Create a new work order (facility and staff/employee)
+   * Create a new work order (shelter and staff/employee)
    */
-  async create(createWorkOrderDto: CreateWorkOrderDto, facilityId: string, employeeId?: string) {
-    // Verify facility exists
-    const facility = await this.facilityModel.findById(facilityId).exec();
-    if (!facility) {
-      throw new NotFoundException(`Facility with ID ${facilityId} not found`);
+  async create(createWorkOrderDto: CreateWorkOrderDto, shelterId: string, employeeId?: string) {
+    // Verify shelter exists
+    const shelter = await this.shelterModel.findById(shelterId).exec();
+    if (!shelter) {
+      throw new NotFoundException(`Shelter with ID ${shelterId} not found`);
     }
 
-    if (!facility.isActive || facility.isDeleted) {
-      throw new BadRequestException('Facility is inactive or deleted');
+    if (!shelter.isActive || shelter.isDeleted) {
+      throw new BadRequestException('Shelter is inactive or deleted');
     }
 
     // Generate work order number: WO102-000001, WO102-000002, etc.
-    const facilityCode = (facility.code || 'WO').replace(/[^a-zA-Z0-9]/g, '') || 'WO';
-    const prefix = `WO${facilityCode}-`;
+    const shelterCode = (shelter.code || 'WO').replace(/[^a-zA-Z0-9]/g, '') || 'WO';
+    const prefix = `WO${shelterCode}-`;
     const latest = await this.workOrderModel
-      .findOne({ facilityId: new Types.ObjectId(facilityId), workOrderNumber: new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\d+$`) })
+      .findOne({ shelterId: new Types.ObjectId(shelterId), workOrderNumber: new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\d+$`) })
       .sort({ workOrderNumber: -1 })
       .select('workOrderNumber')
       .lean()
@@ -338,7 +338,7 @@ export class WorkOrdersService {
       workOrderNumber,
       ...createWorkOrderDto,
       requestDate: new Date(createWorkOrderDto.requestDate),
-      facilityId: new Types.ObjectId(facilityId),
+      shelterId: new Types.ObjectId(shelterId),
       status: 'pending',
     };
 
@@ -353,12 +353,12 @@ export class WorkOrdersService {
         throw new BadRequestException('Invalid categoryId');
       }
 
-      // Validate that the category exists and belongs to the facility
+      // Validate that the category exists and belongs to the shelter
       try {
-        await this.workOrderCategoryService.findOne(createWorkOrderDto.categoryId, facilityId);
+        await this.workOrderCategoryService.findOne(createWorkOrderDto.categoryId, shelterId);
       } catch (error) {
         if (error instanceof NotFoundException) {
-          throw new BadRequestException(`Category with ID ${createWorkOrderDto.categoryId} not found or does not belong to this facility`);
+          throw new BadRequestException(`Category with ID ${createWorkOrderDto.categoryId} not found or does not belong to this shelter`);
         }
         throw error;
       }
@@ -370,11 +370,11 @@ export class WorkOrdersService {
 
     const savedWorkOrder = await workOrder.save();
 
-    this.logger.log(`Work order created: ${savedWorkOrder._id} by facility ${facilityId}`);
+    this.logger.log(`Work order created: ${savedWorkOrder._id} by shelter ${shelterId}`);
 
     // Send email to specified emails or active email addresses based on category
     // Send emails asynchronously in background (queue system) - don't wait for them
-    this.sendWorkOrderEmails(savedWorkOrder._id.toString(), facilityId, createWorkOrderDto.emails)
+    this.sendWorkOrderEmails(savedWorkOrder._id.toString(), shelterId, createWorkOrderDto.emails)
       .catch(error => {
         this.logger.error(`Error sending work order emails in background: ${error.message}`);
       });
@@ -386,16 +386,16 @@ export class WorkOrdersService {
   /**
    * Get all work orders
    * - Admin sees all
-   * - Facility sees all from their facility
+   * - Shelter sees all from their shelter
    * - Staff/Employee sees only their own created work orders
    */
-  async findAll(facilityId?: string, page: number = 1, limit: number = 10, startDate?: string, endDate?: string, employeeId?: string) {
+  async findAll(shelterId?: string, page: number = 1, limit: number = 10, startDate?: string, endDate?: string, employeeId?: string) {
     const skip = (page - 1) * limit;
     const query: any = {};
 
-    // Filter by facility if provided
-    if (facilityId) {
-      query.facilityId = new Types.ObjectId(facilityId);
+    // Filter by shelter if provided
+    if (shelterId) {
+      query.shelterId = new Types.ObjectId(shelterId);
     }
 
     // For employees, filter to show only their own created work orders
@@ -431,7 +431,7 @@ export class WorkOrdersService {
     const [workOrders, total] = await Promise.all([
       this.workOrderModel
         .find(query)
-        .populate('facilityId', 'name code')
+        .populate('shelterId', 'name code')
         .populate('categoryId', 'name')
         .sort({ createdAt: -1 }) // Newest first
         .skip(skip)
@@ -452,16 +452,16 @@ export class WorkOrdersService {
   /**
    * Get a single work order by ID
    */
-  async findOne(id: string, facilityId?: string, employeeId?: string) {
+  async findOne(id: string, shelterId?: string, employeeId?: string) {
     if (!Types.ObjectId.isValid(id)) {
       throw new BadRequestException('Invalid work order ID');
     }
 
     const query: any = { _id: new Types.ObjectId(id) };
 
-    // If facilityId provided, ensure work order belongs to that facility
-    if (facilityId) {
-      query.facilityId = new Types.ObjectId(facilityId);
+    // If shelterId provided, ensure work order belongs to that shelter
+    if (shelterId) {
+      query.shelterId = new Types.ObjectId(shelterId);
     }
 
     // For employees, ensure they can only see their own created work orders
@@ -471,7 +471,7 @@ export class WorkOrdersService {
 
     const workOrder = await this.workOrderModel
       .findOne(query)
-      .populate('facilityId', 'name code')
+      .populate('shelterId', 'name code')
       .populate('categoryId', 'name')
       .exec();
 
@@ -485,16 +485,16 @@ export class WorkOrdersService {
   /**
    * Update a work order
    */
-  async update(id: string, updateWorkOrderDto: UpdateWorkOrderDto, facilityId?: string, employeeId?: string) {
+  async update(id: string, updateWorkOrderDto: UpdateWorkOrderDto, shelterId?: string, employeeId?: string) {
     if (!Types.ObjectId.isValid(id)) {
       throw new BadRequestException('Invalid work order ID');
     }
 
     const query: any = { _id: new Types.ObjectId(id) };
 
-    // If facilityId provided, ensure work order belongs to that facility
-    if (facilityId) {
-      query.facilityId = new Types.ObjectId(facilityId);
+    // If shelterId provided, ensure work order belongs to that shelter
+    if (shelterId) {
+      query.shelterId = new Types.ObjectId(shelterId);
     }
 
     // For employees, ensure they can only update their own created work orders
@@ -545,15 +545,15 @@ export class WorkOrdersService {
           throw new BadRequestException('Invalid categoryId');
         }
 
-        // Get facilityId from work order if not provided in filter
-        const workOrderFacilityId = facilityId || workOrder.facilityId.toString();
+        // Get shelterId from work order if not provided in filter
+        const workOrderShelterId = shelterId || workOrder.shelterId.toString();
 
-        // Validate that the category exists and belongs to the facility
+        // Validate that the category exists and belongs to the shelter
         try {
-          await this.workOrderCategoryService.findOne(updateWorkOrderDto.categoryId, workOrderFacilityId);
+          await this.workOrderCategoryService.findOne(updateWorkOrderDto.categoryId, workOrderShelterId);
         } catch (error) {
           if (error instanceof NotFoundException) {
-            throw new BadRequestException(`Category with ID ${updateWorkOrderDto.categoryId} not found or does not belong to this facility`);
+            throw new BadRequestException(`Category with ID ${updateWorkOrderDto.categoryId} not found or does not belong to this shelter`);
           }
           throw error;
         }
@@ -633,7 +633,7 @@ export class WorkOrdersService {
       try {
         await this.workOrderHistoryModel.create({
           workOrderId: updatedWorkOrder._id,
-          facilityId: updatedWorkOrder.facilityId,
+          shelterId: updatedWorkOrder.shelterId,
           fromStatus: previousStatus,
           toStatus: updateData.status,
           changedAt: new Date(),
@@ -652,8 +652,8 @@ export class WorkOrdersService {
     // Send email to active email addresses after update
     // Use specified emails if provided, otherwise use category-based filtering
     // Send emails asynchronously in background (queue system) - don't wait for them
-    const workOrderFacilityId = updatedWorkOrder.facilityId.toString();
-    this.sendWorkOrderEmails(id, workOrderFacilityId, updateWorkOrderDto.emails)
+    const workOrderShelterId = updatedWorkOrder.shelterId.toString();
+    this.sendWorkOrderEmails(id, workOrderShelterId, updateWorkOrderDto.emails)
       .catch(error => {
         this.logger.error(`Error sending work order emails in background: ${error.message}`);
       });
@@ -665,7 +665,7 @@ export class WorkOrdersService {
   /**
    * Get status change history for a work order
    */
-  async getHistory(workOrderId: string, facilityId?: string, employeeId?: string) {
+  async getHistory(workOrderId: string, shelterId?: string, employeeId?: string) {
     if (!Types.ObjectId.isValid(workOrderId)) {
       throw new BadRequestException('Invalid work order ID');
     }
@@ -673,8 +673,8 @@ export class WorkOrdersService {
     // First check if work order exists and if employee can access it
     if (employeeId && Types.ObjectId.isValid(employeeId)) {
       const workOrderQuery: any = { _id: new Types.ObjectId(workOrderId) };
-      if (facilityId) {
-        workOrderQuery.facilityId = new Types.ObjectId(facilityId);
+      if (shelterId) {
+        workOrderQuery.shelterId = new Types.ObjectId(shelterId);
       }
       workOrderQuery.createdBy = new Types.ObjectId(employeeId);
 
@@ -686,8 +686,8 @@ export class WorkOrdersService {
 
     const query: any = { workOrderId: new Types.ObjectId(workOrderId) };
 
-    if (facilityId && Types.ObjectId.isValid(facilityId)) {
-      query.facilityId = new Types.ObjectId(facilityId);
+    if (shelterId && Types.ObjectId.isValid(shelterId)) {
+      query.shelterId = new Types.ObjectId(shelterId);
     }
 
     const history = await this.workOrderHistoryModel
@@ -700,22 +700,22 @@ export class WorkOrdersService {
   }
 
   /**
-   * Get all work order history records (admin sees all, facility sees only their own)
+   * Get all work order history records (admin sees all, shelter sees only their own)
    */
-  async getAllHistory(facilityId?: string, page: number = 1, limit: number = 10) {
+  async getAllHistory(shelterId?: string, page: number = 1, limit: number = 10) {
     const skip = (page - 1) * limit;
     const query: any = {};
 
-    // Filter by facility if provided
-    if (facilityId) {
-      query.facilityId = new Types.ObjectId(facilityId);
+    // Filter by shelter if provided
+    if (shelterId) {
+      query.shelterId = new Types.ObjectId(shelterId);
     }
 
     const [historyRecords, total] = await Promise.all([
       this.workOrderHistoryModel
         .find(query)
         .populate('workOrderId', 'workOrderNumber title status firstName lastName email')
-        .populate('facilityId', 'name code')
+        .populate('shelterId', 'name code')
         .sort({ changedAt: -1, createdAt: -1 }) // Most recent first
         .skip(skip)
         .limit(limit)
@@ -734,16 +734,16 @@ export class WorkOrdersService {
 
   /**
    * Get all work orders with their complete history
-   * - Admin: sees all work orders (can filter by facilityId query param)
-   * - Facility: sees only their own work orders
+   * - Admin: sees all work orders (can filter by shelterId query param)
+   * - Shelter: sees only their own work orders
    */
-  async findAllWithHistory(facilityId?: string, page: number = 1, limit: number = 10, employeeId?: string) {
+  async findAllWithHistory(shelterId?: string, page: number = 1, limit: number = 10, employeeId?: string) {
     const skip = (page - 1) * limit;
     const query: any = {};
 
-    // Filter by facility if provided
-    if (facilityId) {
-      query.facilityId = new Types.ObjectId(facilityId);
+    // Filter by shelter if provided
+    if (shelterId) {
+      query.shelterId = new Types.ObjectId(shelterId);
     }
 
     // For employees, filter to show only their own created work orders
@@ -754,7 +754,7 @@ export class WorkOrdersService {
     const [workOrders, total] = await Promise.all([
       this.workOrderModel
         .find(query)
-        .populate('facilityId', 'name code')
+        .populate('shelterId', 'name code')
         .populate('categoryId', 'name')
         .sort({ createdAt: -1 }) // Newest first
         .skip(skip)
@@ -792,16 +792,16 @@ export class WorkOrdersService {
   /**
    * Delete a work order
    */
-  async remove(id: string, facilityId?: string, employeeId?: string) {
+  async remove(id: string, shelterId?: string, employeeId?: string) {
     if (!Types.ObjectId.isValid(id)) {
       throw new BadRequestException('Invalid work order ID');
     }
 
     const query: any = { _id: new Types.ObjectId(id) };
 
-    // If facilityId provided, ensure work order belongs to that facility
-    if (facilityId) {
-      query.facilityId = new Types.ObjectId(facilityId);
+    // If shelterId provided, ensure work order belongs to that shelter
+    if (shelterId) {
+      query.shelterId = new Types.ObjectId(shelterId);
     }
 
     // For employees, ensure they can only delete their own created work orders
@@ -833,10 +833,10 @@ export class WorkOrdersService {
       throw new BadRequestException('Invalid work order ID');
     }
 
-    // Fetch work order with populated facility and category
+    // Fetch work order with populated shelter and category
     const workOrder = await this.workOrderModel
       .findById(workOrderId)
-      .populate('facilityId', 'name code address city state zipCode')
+      .populate('shelterId', 'name code address city state zipCode')
       .populate('categoryId', 'name')
       .exec();
 
@@ -845,7 +845,7 @@ export class WorkOrdersService {
     }
 
     const workOrderData = workOrder.toObject();
-    const facility = workOrderData.facilityId as any;
+    const shelter = workOrderData.shelterId as any;
     const categoryData = workOrderData.categoryId as any;
     const categoryName = categoryData?.name || null;
 
@@ -953,13 +953,13 @@ export class WorkOrdersService {
               <h3 style="color: #2196F3; margin-top: 0; font-size: 18px;">Location Details</h3>
               <table style="width: 100%; border-collapse: collapse;">
                 <tr>
-                  <td style="padding: 10px 0; font-weight: bold; color: #333; width: 180px;">Facility:</td>
-                  <td style="padding: 10px 0; color: #555;">${facility?.name || 'N/A'}</td>
+                  <td style="padding: 10px 0; font-weight: bold; color: #333; width: 180px;">Shelter:</td>
+                  <td style="padding: 10px 0; color: #555;">${shelter?.name || 'N/A'}</td>
                 </tr>
-                ${facility?.address ? `
+                ${shelter?.address ? `
                 <tr>
                   <td style="padding: 10px 0; font-weight: bold; color: #333;">Address:</td>
-                  <td style="padding: 10px 0; color: #555;">${facility.address}${facility.city ? `, ${facility.city}` : ''}${facility.state ? `, ${facility.state}` : ''}${facility.zipCode ? ` ${facility.zipCode}` : ''}</td>
+                  <td style="padding: 10px 0; color: #555;">${shelter.address}${shelter.city ? `, ${shelter.city}` : ''}${shelter.state ? `, ${shelter.state}` : ''}${shelter.zipCode ? ` ${shelter.zipCode}` : ''}</td>
                 </tr>
                 ` : ''}
                 <tr>
@@ -1046,8 +1046,8 @@ export class WorkOrdersService {
         ${categoryName ? `Category: ${categoryName}\n` : ''}Request Date: ${formatDateTime(workOrderData.requestDate)}
 
         Location Details:
-        Facility: ${facility?.name || 'N/A'}
-        ${facility?.address ? `Address: ${facility.address}${facility.city ? `, ${facility.city}` : ''}${facility.state ? `, ${facility.state}` : ''}${facility.zipCode ? ` ${facility.zipCode}` : ''}\n` : ''}Location: ${location}
+        Shelter: ${shelter?.name || 'N/A'}
+        ${shelter?.address ? `Address: ${shelter.address}${shelter.city ? `, ${shelter.city}` : ''}${shelter.state ? `, ${shelter.state}` : ''}${shelter.zipCode ? ` ${shelter.zipCode}` : ''}\n` : ''}Location: ${location}
         ${workOrderData.floor ? `Floor: ${workOrderData.floor}\n` : ''}${workOrderData.roomNo ? `Room Number: ${workOrderData.roomNo}\n` : ''}${workOrderData.bedNo ? `Bed Number: ${workOrderData.bedNo}\n` : ''}
         ${workOrderData.description ? `Description:\n${workOrderData.description}\n\n` : ''}${workOrderData.workCompletedBy || workOrderData.completedDate ? `
         Completion Details:

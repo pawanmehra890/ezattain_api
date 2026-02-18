@@ -60,13 +60,13 @@ export class DayReportsService {
     };
   }
 
-  // Get all day reports with pagination and facility filtering
-  async findAll(page: number = 1, limit: number = 15, facilityId?: string) {
+  // Get all day reports with pagination and shelter filtering
+  async findAll(page: number = 1, limit: number = 15, shelterId?: string) {
     const skip = (page - 1) * limit;
     const query: any = {};
     
-    if (facilityId) {
-      query.facilityId = facilityId;
+    if (shelterId) {
+      query.shelterId = shelterId;
     }
 
     const [rows, total] = await Promise.all([
@@ -97,8 +97,8 @@ export class DayReportsService {
     return this.dayReportModel.find({ staffId }).sort({ dateStr: -1 }).exec();
   }
 
-  // Get day reports by date range with pagination and facility filtering
-  async findByDateRange(startDate: string, endDate: string, page: number = 1, limit: number = 15, facilityId?: string) {
+  // Get day reports by date range with pagination and shelter filtering
+  async findByDateRange(startDate: string, endDate: string, page: number = 1, limit: number = 15, shelterId?: string) {
     const skip = (page - 1) * limit;
     const query: any = {
       dateStr: {
@@ -107,8 +107,8 @@ export class DayReportsService {
       },
     };
 
-    if (facilityId) {
-      query.facilityId = facilityId;
+    if (shelterId) {
+      query.shelterId = shelterId;
     }
 
     const [rows, total] = await Promise.all([

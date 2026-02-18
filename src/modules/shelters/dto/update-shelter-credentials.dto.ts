@@ -1,6 +1,6 @@
 import { IsString, IsNotEmpty, IsEmail, MinLength } from 'class-validator';
 
-export class UpdateFacilityCredentialsDto {
+export class UpdateShelterCredentialsDto {
   @IsEmail()
   @IsNotEmpty()
   email: string;

@@ -15,43 +15,43 @@ export class WorkOrderCategoryService {
     ) { }
 
     /**
-     * Create a new work order category (facility-specific)
+     * Create a new work order category (shelter-specific)
      */
-    async create(createCategoryDto: CreateWorkOrderCategoryDto, facilityId: string) {
-        if (!facilityId || !Types.ObjectId.isValid(facilityId)) {
-            throw new BadRequestException('Valid facility ID is required');
+    async create(createCategoryDto: CreateWorkOrderCategoryDto, shelterId: string) {
+        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
+            throw new BadRequestException('Valid shelter ID is required');
         }
 
         const categoryData: any = {
             name: createCategoryDto.name,
             isActive: createCategoryDto.isActive ?? true,
-            facilityId: new Types.ObjectId(facilityId),
+            shelterId: new Types.ObjectId(shelterId),
         };
 
         const categoryRecord = new this.workOrderCategoryModel(categoryData);
         const savedCategory = await categoryRecord.save();
 
-        this.logger.log(`Work order category created: ${savedCategory._id} for facility ${facilityId}`);
+        this.logger.log(`Work order category created: ${savedCategory._id} for shelter ${shelterId}`);
         return savedCategory;
     }
 
     /**
-     * Get all categories for a facility
+     * Get all categories for a shelter
      */
-    async findAll(facilityId: string) {
-        if (!facilityId || !Types.ObjectId.isValid(facilityId)) {
-            throw new BadRequestException('Valid facility ID is required');
+    async findAll(shelterId: string) {
+        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
+            throw new BadRequestException('Valid shelter ID is required');
         }
 
         const [categories, totalCount, activeCount] = await Promise.all([
             this.workOrderCategoryModel
-                .find({ facilityId: new Types.ObjectId(facilityId) })
-                .populate('facilityId', 'name code')
+                .find({ shelterId: new Types.ObjectId(shelterId) })
+                .populate('shelterId', 'name code')
                 .sort({ createdAt: -1 })
                 .exec(),
-            this.workOrderCategoryModel.countDocuments({ facilityId: new Types.ObjectId(facilityId) }).exec(),
+            this.workOrderCategoryModel.countDocuments({ shelterId: new Types.ObjectId(shelterId) }).exec(),
             this.workOrderCategoryModel.countDocuments({
-                facilityId: new Types.ObjectId(facilityId),
+                shelterId: new Types.ObjectId(shelterId),
                 isActive: true
             }).exec(),
         ]);
@@ -65,16 +65,16 @@ export class WorkOrderCategoryService {
     }
 
     /**
-     * Get all active categories for a facility
+     * Get all active categories for a shelter
      */
-    async findActiveCategories(facilityId: string): Promise<WorkOrderCategoryDocument[]> {
-        if (!facilityId || !Types.ObjectId.isValid(facilityId)) {
-            throw new BadRequestException('Valid facility ID is required');
+    async findActiveCategories(shelterId: string): Promise<WorkOrderCategoryDocument[]> {
+        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
+            throw new BadRequestException('Valid shelter ID is required');
         }
 
         const activeCategories = await this.workOrderCategoryModel
             .find({
-                facilityId: new Types.ObjectId(facilityId),
+                shelterId: new Types.ObjectId(shelterId),
                 isActive: true,
             })
             .sort({ name: 1 })
@@ -84,23 +84,23 @@ export class WorkOrderCategoryService {
     }
 
     /**
-     * Get a single category by ID (must belong to the facility)
+     * Get a single category by ID (must belong to the shelter)
      */
-    async findOne(id: string, facilityId: string) {
+    async findOne(id: string, shelterId: string) {
         if (!Types.ObjectId.isValid(id)) {
             throw new BadRequestException('Invalid category ID');
         }
 
-        if (!facilityId || !Types.ObjectId.isValid(facilityId)) {
-            throw new BadRequestException('Valid facility ID is required');
+        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
+            throw new BadRequestException('Valid shelter ID is required');
         }
 
         const categoryRecord = await this.workOrderCategoryModel
             .findOne({
                 _id: new Types.ObjectId(id),
-                facilityId: new Types.ObjectId(facilityId),
+                shelterId: new Types.ObjectId(shelterId),
             })
-            .populate('facilityId', 'name code')
+            .populate('shelterId', 'name code')
             .exec();
 
         if (!categoryRecord) {
@@ -111,21 +111,21 @@ export class WorkOrderCategoryService {
     }
 
     /**
-     * Update a category (must belong to the facility)
+     * Update a category (must belong to the shelter)
      */
-    async update(id: string, updateCategoryDto: UpdateWorkOrderCategoryDto, facilityId: string) {
+    async update(id: string, updateCategoryDto: UpdateWorkOrderCategoryDto, shelterId: string) {
         if (!Types.ObjectId.isValid(id)) {
             throw new BadRequestException('Invalid category ID');
         }
 
-        if (!facilityId || !Types.ObjectId.isValid(facilityId)) {
-            throw new BadRequestException('Valid facility ID is required');
+        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
+            throw new BadRequestException('Valid shelter ID is required');
         }
 
         const categoryRecord = await this.workOrderCategoryModel
             .findOne({
                 _id: new Types.ObjectId(id),
-                facilityId: new Types.ObjectId(facilityId),
+                shelterId: new Types.ObjectId(shelterId),
             })
             .exec();
 
@@ -148,21 +148,21 @@ export class WorkOrderCategoryService {
     }
 
     /**
-     * Delete a category (must belong to the facility)
+     * Delete a category (must belong to the shelter)
      */
-    async remove(id: string, facilityId: string) {
+    async remove(id: string, shelterId: string) {
         if (!Types.ObjectId.isValid(id)) {
             throw new BadRequestException('Invalid category ID');
         }
 
-        if (!facilityId || !Types.ObjectId.isValid(facilityId)) {
-            throw new BadRequestException('Valid facility ID is required');
+        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
+            throw new BadRequestException('Valid shelter ID is required');
         }
 
         const categoryRecord = await this.workOrderCategoryModel
             .findOneAndDelete({
                 _id: new Types.ObjectId(id),
-                facilityId: new Types.ObjectId(facilityId),
+                shelterId: new Types.ObjectId(shelterId),
             })
             .exec();
 

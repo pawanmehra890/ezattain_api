@@ -242,7 +242,7 @@ export class AuthService {
         const userName = user.role === 'admin' ? 'Admin' : user.shelterName || user.email;
         await this.emailService.sendEmail({
             to: user.email,
-            subject: 'Login OTP - Shelterly',
+            subject: 'Login OTP - EZAttain',
             html: `
                 <!DOCTYPE html>
                 <html>
@@ -253,7 +253,7 @@ export class AuthService {
                 </head>
                 <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
                     <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
-                        <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Shelterly</h1>
+                        <h1 style="color: #ffffff; margin: 0; font-size: 28px;">EZAttain</h1>
                     </div>
                     <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
                         <h2 style="color: #667eea; margin-top: 0;">Login OTP</h2>
@@ -267,7 +267,7 @@ export class AuthService {
                 </body>
                 </html>
             `,
-            text: `Login OTP - Shelterly\n\nHello ${userName},\n\nYour login OTP is: ${otp}\n\nThis OTP expires in 10 minutes. Do not share it with anyone.`,
+            text: `Login OTP - EZAttain\n\nHello ${userName},\n\nYour login OTP is: ${otp}\n\nThis OTP expires in 10 minutes. Do not share it with anyone.`,
         });
 
         this.logger.log(`Login OTP sent to ${user.email} (${user.role})`);

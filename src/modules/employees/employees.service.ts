@@ -199,14 +199,21 @@ export class EmployeesService {
   // Get employees with optional filters:
   // - shelterId: filter by shelter
   // - departmentId: filter by department (Yunatt dept id)
-  // - showDeleted: if true, show all employees including deleted (admin only); if false, exclude deleted (shelter users)
-  // - search: search in both phone and email fields (partial match, case-insensitive)
-  async findAll(shelterId?: string, departmentId?: string, showDeleted: boolean = false, search?: string) {
+  // - onlyDeleted: if true, return ONLY deleted employees; if false (default), return only active
+  // - search: search in fullName, phone, and email fields (partial match, case-insensitive)
+  async findAll(shelterId?: string, departmentId?: string, onlyDeleted: boolean = false, search?: string) {
     const baseConditions: any = {};
 
-    // Only show deleted employees if showDeleted is true (admin)
-    if (!showDeleted) {
-      baseConditions.isDeleted = { $ne: true }; // Exclude deleted employees for shelter users
+    if (onlyDeleted) {
+      // Show ONLY deleted: either isDeleted=true OR status='deleted'
+      baseConditions.$or = [
+        { isDeleted: true },
+        { status: 'deleted' },
+      ];
+    } else {
+      // Show ONLY active: isDeleted is not true AND status is not 'deleted'
+      baseConditions.isDeleted = { $ne: true };
+      baseConditions.status = { $ne: 'deleted' };
     }
     if (shelterId) {
       baseConditions.shelterId = shelterId;
@@ -286,8 +293,8 @@ export class EmployeesService {
     };
   }
 
-  async findByShelter(shelterId: string, departmentId?: string, showDeleted: boolean = false, search?: string) {
-    return this.findAll(shelterId, departmentId, showDeleted, search);
+  async findByShelter(shelterId: string, departmentId?: string, onlyDeleted: boolean = false, search?: string) {
+    return this.findAll(shelterId, departmentId, onlyDeleted, search);
   }
 
   /**
@@ -878,9 +885,9 @@ export class EmployeesService {
       throw new NotFoundException(`Employee with ID ${id} not found${shelterId ? ' in this shelter' : ''} or already deleted`);
     }
 
-    // Soft delete: set isDeleted to true and isActive to false
+    // Soft delete: set isDeleted to true, isActive to false, and status to 'deleted'
     const updatedEmployee = await this.employeeModel
-      .findByIdAndUpdate(id, { isDeleted: true, isActive: false }, { new: true })
+      .findByIdAndUpdate(id, { isDeleted: true, isActive: false, status: 'deleted' }, { new: true })
       .select('-password')
       .populate('shelterId', 'name code')
       .lean()

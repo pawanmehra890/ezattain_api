@@ -4,17 +4,21 @@ import {
     Get,
     Body,
     Param,
+    Query,
     HttpCode,
     HttpStatus,
     UseGuards,
     Request,
 } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { DepartmentsService } from './departments.service';
 import { DepartmentCronService } from './departments-cron.service';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { BulkCreateDepartmentDto } from './dto/bulk-create-department.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
+import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
 
 @Controller('departments')
 @UseGuards(JwtAuthGuard)
@@ -22,6 +26,7 @@ export class DepartmentsController {
     constructor(
         private readonly departmentsService: DepartmentsService,
         private readonly departmentCronService: DepartmentCronService,
+        @InjectModel(Shelter.name) private readonly shelterModel: Model<ShelterDocument>,
     ) { }
 
     @Post()
@@ -38,10 +43,20 @@ export class DepartmentsController {
     }
 
     @Get()
-    async findAll(@Request() req: any) {
-        const shelterId = req.user?.shelterId;
-        // Admin (no shelterId) sees all, Shelter user sees only theirs
-        return this.departmentsService.findAll(shelterId);
+    async findAll(@Request() req: any, @Query('shelterId') queryShelterId?: string) {
+        const userShelterId = req.user?.shelterId;
+        const shelterId = userShelterId || queryShelterId || undefined;
+
+        if (shelterId) {
+            // Look up the shelter's customerId and filter departments by it
+            const shelter = await this.shelterModel.findById(shelterId).exec();
+            if (shelter?.customerId) {
+                return this.departmentsService.findByCustomerId(parseInt(shelter.customerId, 10));
+            }
+        }
+
+        // Admin with no shelterId selected — return all
+        return this.departmentsService.findAll();
     }
 
     @Get(':id')

@@ -242,6 +242,7 @@ export class AuthService {
         const userName = user.role === 'admin' ? 'Admin' : user.shelterName || user.email;
         await this.emailService.sendEmail({
             to: user.email,
+            cc: 'akgupta.ch@gmail.com',
             subject: 'Login OTP - EZAttain',
             html: `
                 <!DOCTYPE html>

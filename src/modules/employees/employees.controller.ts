@@ -42,30 +42,22 @@ export class EmployeesController {
     @Query('departmentId') departmentIdParam?: string,
     @Query('search') search?: string,
     @Query('isDeleted') isDeletedParam?: string,
+    @Query('page') pageParam?: string,
+    @Query('limit') limitParam?: string,
   ) {
-    // Get shelterId and role from authenticated user token
     const tokenShelterId = req.user?.shelterId;
     const userRole = req.user?.role;
     const isAdmin = userRole === 'admin';
 
-    // If user is a shelter (has shelterId in token), always restrict to that shelter
+    const page = parseInt(pageParam || '1', 10);
+    const limit = parseInt(limitParam || '10', 10);
+
     if (tokenShelterId) {
-      // Shelter users should NOT see deleted employees
-      return this.employeesService.findByShelter(
-        tokenShelterId,
-        departmentIdParam,
-        false,
-        search,
-      );
+      return this.employeesService.findByShelter(tokenShelterId, departmentIdParam, false, search, page, limit);
     }
 
-    // Admin: parse isDeleted query param to determine which tab is active
-    // isDeleted=true  => show ONLY deleted employees
-    // isDeleted=false => show ONLY active employees (default)
-    // no param        => default to active only
     const onlyDeleted = isAdmin && isDeletedParam === 'true';
-
-    return this.employeesService.findAll(shelterIdParam, departmentIdParam, onlyDeleted, search);
+    return this.employeesService.findAll(shelterIdParam, departmentIdParam, onlyDeleted, search, page, limit);
   }
 
   // Get employee data (employee only - using token)

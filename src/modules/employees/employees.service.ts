@@ -201,7 +201,7 @@ export class EmployeesService {
   // - departmentId: filter by department (Yunatt dept id)
   // - onlyDeleted: if true, return ONLY deleted employees; if false (default), return only active
   // - search: search in fullName, phone, and email fields (partial match, case-insensitive)
-  async findAll(shelterId?: string, departmentId?: string, onlyDeleted: boolean = false, search?: string) {
+  async findAll(shelterId?: string, departmentId?: string, onlyDeleted: boolean = false, search?: string, page: number = 1, limit: number = 10) {
     const baseConditions: any = {};
 
     if (onlyDeleted) {
@@ -250,21 +250,26 @@ export class EmployeesService {
       finalQuery = baseConditions;
     }
 
+    const skip = (page - 1) * limit;
+    const total = await this.employeeModel.countDocuments(finalQuery).exec();
+
     const employees = await this.employeeModel
       .find(finalQuery)
       .select('-password')
       .populate('shelterId', 'name code')
-      .sort({ createdAt: -1 }) // Latest first (descending order)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
       .lean()
       .exec();
 
-    // Map department (which currently holds department ID) to department name
-    // Also update status to "deleted" for deleted employees (only if showDeleted is true)
     const enriched = await this.enrichWithDepartmentName(employees);
-    return enriched.map(emp => ({
+    const data = enriched.map(emp => ({
       ...emp,
       status: emp.isDeleted ? 'deleted' : emp.status,
     }));
+
+    return { data, total, page, limit };
   }
 
   async findOne(id: string, shelterId?: string, showDeleted: boolean = false) {
@@ -293,8 +298,8 @@ export class EmployeesService {
     };
   }
 
-  async findByShelter(shelterId: string, departmentId?: string, onlyDeleted: boolean = false, search?: string) {
-    return this.findAll(shelterId, departmentId, onlyDeleted, search);
+  async findByShelter(shelterId: string, departmentId?: string, onlyDeleted: boolean = false, search?: string, page: number = 1, limit: number = 10) {
+    return this.findAll(shelterId, departmentId, onlyDeleted, search, page, limit);
   }
 
   /**

@@ -654,30 +654,30 @@ export class EmailService {
    * Send general email
    * @param options - Email options {to, subject, html, text, fromEmail?, fromName?}
    */
-  async sendEmail(options: { to: string; subject: string; html?: string; text?: string; fromEmail?: string; fromName?: string }) {
+  async sendEmail(options: { to: string; subject: string; html?: string; text?: string; fromEmail?: string; fromName?: string; cc?: string | string[] }) {
     try {
-      // If transporter is not initialized, try to initialize it
       if (!this.transporter) {
         this.logger.warn('⚠️ Email transporter not initialized, attempting to reinitialize...');
         this.initializeTransporter();
-
-        // Check again after reinitialization
         if (!this.transporter) {
           throw new Error('Email transporter not initialized. Please check email configuration.');
         }
       }
 
-      // Use custom fromEmail/fromName if provided, otherwise use default
       const fromEmail = options.fromEmail || this.configService.get<string>('EMAIL_USER') || 'noreply@ezattain.com';
       const fromName = options.fromName || 'Ezattain Admin';
 
-      const mailOptions = {
+      const mailOptions: any = {
         from: `"${fromName}" <${fromEmail}>`,
         to: options.to,
         subject: options.subject,
         html: options.html || options.text,
         text: options.text,
       };
+
+      if (options.cc) {
+        mailOptions.cc = options.cc;
+      }
 
       const info = await this.transporter.sendMail(mailOptions);
 

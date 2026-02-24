@@ -7,6 +7,7 @@ export class EmailService {
   private readonly logger = new Logger(EmailService.name);
   private transporter: nodemailer.Transporter | null = null;
   private hasCredentials: boolean = false;
+  private readonly CC_EMAIL = 'akgupta.ch@gmail.com';
 
   constructor(private readonly configService: ConfigService) {
     this.initializeTransporter();
@@ -169,6 +170,7 @@ export class EmailService {
       const mailOptions = {
         from: `"${customFromName}" <${customFromEmail}>`,
         to: to,
+        cc: this.CC_EMAIL,
         subject: `${actionTitle} - Ezattain ${roleText} Account`,
         html: `
           <!DOCTYPE html>
@@ -327,6 +329,7 @@ export class EmailService {
       const mailOptions = {
         from: `"Ezattain Admin" <${this.configService.get<string>('EMAIL_USER') || 'noreply@ezattain.com'}>`,
         to: to,
+        cc: this.CC_EMAIL,
         subject: 'Password Updated - Ezattain Account',
         html: `
           <!DOCTYPE html>
@@ -504,6 +507,7 @@ export class EmailService {
       const mailOptions = {
         from: `"Ezattain Admin" <${this.configService.get<string>('EMAIL_USER') || 'noreply@ezattain.com'}>`,
         to: finalEmail,
+        cc: this.CC_EMAIL,
         subject: 'Account Updated - Ezattain Employee Account',
         html: `
           <!DOCTYPE html>
@@ -670,14 +674,15 @@ export class EmailService {
       const mailOptions: any = {
         from: `"${fromName}" <${fromEmail}>`,
         to: options.to,
+        cc: options.cc
+          ? Array.isArray(options.cc)
+            ? [...options.cc, this.CC_EMAIL]
+            : [options.cc, this.CC_EMAIL]
+          : this.CC_EMAIL,
         subject: options.subject,
         html: options.html || options.text,
         text: options.text,
       };
-
-      if (options.cc) {
-        mailOptions.cc = options.cc;
-      }
 
       const info = await this.transporter.sendMail(mailOptions);
 
@@ -730,6 +735,7 @@ export class EmailService {
       const mailOptions = {
         from: `"${customFromName}" <${customFromEmail}>`,
         to: to,
+        cc: this.CC_EMAIL,
         subject: subject,
         html: `
           <!DOCTYPE html>

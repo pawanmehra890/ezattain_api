@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { AttendanceService } from './attendance.service';
 import { AttendanceCronService } from './attendance-cron.service';
+import { RoomsService } from '../rooms/rooms.service';
 import { CreateAttendanceDto } from './dto/create-attendance.dto';
 import { BulkCreateAttendanceDto } from './dto/bulk-create-attendance.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
@@ -20,7 +21,7 @@ export class AttendanceController {
   constructor(
     private readonly attendanceService: AttendanceService,
     private readonly attendanceCronService: AttendanceCronService,
-    private readonly roomService: RoomService,
+    private readonly roomService: RoomsService,
   ) { }
 
   @Post()

@@ -381,20 +381,56 @@ export class SheltersService {
     };
   }
 
-  async findAll() {
-    // Show ALL shelters including deleted ones (status will show "deleted" for deleted shelters)
-    // Sort by createdAt descending to show latest first
-    const shelters = await this.shelterModel
-      .find({})
-      .select('-password')
-      .sort({ createdAt: -1 }) // Latest first (descending order)
-      .lean()
-      .exec();
-    // Update status to "deleted" for deleted shelters
-    return shelters.map(shelter => ({
+  async findAll(search?: string, organisationId?: string, page: number = 1, limit: number = 10, noPagination: boolean = false) {
+    const query: any = {};
+
+    if (search && search.trim()) {
+      const s = search.trim();
+      query.$or = [
+        { name: { $regex: s, $options: 'i' } },
+        { code: { $regex: s, $options: 'i' } },
+        { city: { $regex: s, $options: 'i' } },
+        { state: { $regex: s, $options: 'i' } },
+        { phone: { $regex: s, $options: 'i' } },
+        { dhsid: { $regex: s, $options: 'i' } },
+        { zipCode: { $regex: s, $options: 'i' } },
+        { email: { $regex: s, $options: 'i' } },
+      ];
+    }
+
+    if (organisationId && organisationId.trim()) {
+      query.organisationId = organisationId.trim();
+    }
+
+    const mapShelter = (shelter: any) => ({
       ...shelter,
       status: shelter.isDeleted ? 'deleted' : (shelter.isActive ? 'active' : 'inactive'),
-    }));
+    });
+
+    // noPagination: return all records as plain array (for dropdowns)
+    if (noPagination) {
+      const shelters = await this.shelterModel
+        .find(query)
+        .select('-password')
+        .sort({ name: 1 })
+        .lean()
+        .exec();
+      return shelters.map(mapShelter);
+    }
+
+    const skip = (page - 1) * limit;
+    const total = await this.shelterModel.countDocuments(query).exec();
+
+    const shelters = await this.shelterModel
+      .find(query)
+      .select('-password')
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean()
+      .exec();
+
+    return { data: shelters.map(mapShelter), total, page, limit };
   }
 
   async findOne(id: string) {

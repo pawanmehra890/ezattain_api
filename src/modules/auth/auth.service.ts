@@ -807,6 +807,66 @@ export class AuthService {
 
         this.logger.log(`Password reset successful for ${email} (${role})`);
 
+        // Send password reset confirmation email
+        try {
+            let userName = email;
+            if (role === 'shelter') {
+                const shelter = await this.shelterModel.findOne({ email, isDeleted: { $ne: true } }).exec();
+                if (shelter) userName = (shelter as any).name || email;
+            } else if (role === 'employee') {
+                const employee = await this.employeeModel.findOne({ email, isDeleted: { $ne: true } }).exec();
+                if (employee) userName = (employee as any).fullName || email;
+            }
+
+            await this.emailService.sendEmail({
+                to: email,
+                subject: 'Your Password Has Been Reset - Shelterly',
+                html: `
+                    <!DOCTYPE html>
+                    <html>
+                    <head>
+                        <meta charset="utf-8">
+                        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                        <title>Password Reset Confirmation</title>
+                    </head>
+                    <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f5f5f5;">
+                        <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
+                            <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Shelterly</h1>
+                        </div>
+                        <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+                            <h2 style="color: #667eea; margin-top: 0; font-size: 24px;">Password Reset Successful</h2>
+                            <p style="font-size: 16px; color: #555;">Hello <strong>${userName}</strong>,</p>
+                            <p style="font-size: 16px; color: #555;">
+                                Your password has been successfully reset. You can now log in using your new password.
+                            </p>
+
+                            <div style="background-color: #d4edda; border: 1px solid #28a745; border-radius: 8px; padding: 15px; margin: 20px 0;">
+                                <p style="margin: 0; color: #155724; font-size: 14px;">
+                                    <strong>✅ Success:</strong> Your password was reset on ${new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}.
+                                </p>
+                            </div>
+
+                            <div style="background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 8px; padding: 15px; margin: 20px 0;">
+                                <p style="margin: 0; color: #856404; font-size: 14px;">
+                                    <strong>⚠️ Security Notice:</strong> If you did not request this password reset, please contact your administrator immediately as your account may be compromised.
+                                </p>
+                            </div>
+
+                            <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 30px 0;">
+                            <p style="color: #999; font-size: 12px; text-align: center; margin: 0;">
+                                This is an automated message from Shelterly. Please do not reply to this email.
+                            </p>
+                        </div>
+                    </body>
+                    </html>
+                `,
+                text: `Hello ${userName},\n\nYour password has been successfully reset. You can now log in using your new password.\n\nIf you did not request this password reset, please contact your administrator immediately.\n\nThis is an automated message from Shelterly.`,
+            });
+            this.logger.log(`Password reset confirmation email sent to ${email}`);
+        } catch (emailError) {
+            this.logger.warn(`Failed to send password reset confirmation email to ${email}: ${emailError.message}`);
+        }
+
         return {
             message: 'Password has been reset successfully',
             email: email,

@@ -274,6 +274,7 @@ export class RoomsService {
           assignedClientName: bed.assignedClientName || null,
         };
       });
+      console.log('Formatted beds:', JSON.stringify(bedsWithStatus));
 
       // Convert shelterId to string if it exists (handle both ObjectId and string formats)
       let shelterIdStr: string | null = null;
@@ -300,17 +301,18 @@ export class RoomsService {
 
     // Apply status filter on beds
     if (status) {
+      console.log('Applying status filter:', status);
       const statusLower = status.toLowerCase();
       formattedRooms = formattedRooms.map(room => {
         let filteredBeds = room.beds;
 
-        if (statusLower === 'vacant') {
-          filteredBeds = room.beds.filter(bed => bed.status === 'vacant');
-        } else if (statusLower === 'out of order' || statusLower === 'outoforder') {
-          filteredBeds = room.beds.filter(bed => bed.status === 'out of order');
-        } else if (statusLower === 'occupied') {
-          filteredBeds = room.beds.filter(bed => bed.status === 'occupied');
-        }
+        // if (statusLower === 'vacant') {
+        //   filteredBeds = room.beds.filter(bed => bed.status === 'vacant');
+        // } else if (statusLower === 'out of order' || statusLower === 'outoforder') {
+        //   filteredBeds = room.beds.filter(bed => bed.status === 'out of order');
+        // } else if (statusLower === 'occupied') {
+        //   filteredBeds = room.beds.filter(bed => bed.status === 'occupied');
+        // }
 
         return {
           ...room,

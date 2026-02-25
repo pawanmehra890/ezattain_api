@@ -265,6 +265,7 @@ export class AttendanceService {
     atten?: boolean; // Filter: exclude meal-related remarks (Breakfast, Lunch, Dinner)
     meals?: boolean; // Filter: only show meal-related remarks (Breakfast, Lunch, Dinner)
     remark?: string; // Filter by specific remark: Breakfast, Lunch, or Dinner
+    roomNumber?: string; // Filter by room number
   }) {
     const page = filters.page || 1;
     const limit = filters.limit || 10;

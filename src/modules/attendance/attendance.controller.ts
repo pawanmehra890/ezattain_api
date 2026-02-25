@@ -20,6 +20,7 @@ export class AttendanceController {
   constructor(
     private readonly attendanceService: AttendanceService,
     private readonly attendanceCronService: AttendanceCronService,
+    private readonly roomService: RoomService,
   ) { }
 
   @Post()
@@ -67,6 +68,7 @@ export class AttendanceController {
     @Query('checkIn') checkIn?: string, // "true" for arrival (inout=0), "false" for departure (inout=1)
     @Query('series') series?: string,
     @Query('bedNumber') bedNumber?: string,
+    @Query('roomNumber') roomNumber?: string,
     @Query('shelterId') shelterIdParam?: string, // For admin to filter by shelter (if not provided, shows all shelters)
     @Query('atten') atten?: string, // Filter: exclude meal-related remarks (Breakfast, Lunch, Dinner)
     @Query('meals') meals?: string, // Filter: only show meal-related remarks (Breakfast, Lunch, Dinner)
@@ -186,6 +188,7 @@ export class AttendanceController {
     @Query('atten') atten?: string, // Filter: exclude meal-related remarks (Breakfast, Lunch, Dinner)
     @Query('meals') meals?: string, // Filter: only show meal-related remarks (Breakfast, Lunch, Dinner)
     @Query('remark') remark?: string, // Filter by specific remark: Breakfast, Lunch, or Dinner
+    @Query('roomNumber') roomNumber?: string, // Filter by room number
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
@@ -207,6 +210,15 @@ export class AttendanceController {
       shelterId = shelterIdParam;
     }
 
+    // Get Room ID if roomNumber is provided
+    let roomId: string | undefined;
+    if (roomNumber) {
+      const room = await this.roomService.findByRoomNumber(roomNumber, shelterId);
+      if (room) {
+        roomId = room._id.toString();
+      }
+    }
+
     return this.attendanceService.findAll({
       page: pageNum,
       limit: limitNum,
@@ -223,6 +235,7 @@ export class AttendanceController {
       atten: atten !== undefined,
       meals: meals !== undefined,
       remark,
+      roomId
     });
   }
 

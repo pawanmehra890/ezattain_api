@@ -245,6 +245,7 @@ export class UsersService {
     // Sort by createdAt descending (newest first)
     // Apply pagination
     const skip = (page - 1) * limit;
+    const total = await this.userModel.countDocuments(query).exec();
     let users = await this.userModel.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean().exec();
 
     // Filter by enrollId if clientId was provided
@@ -260,7 +261,18 @@ export class UsersService {
     // Enrich with bed information
     users = await this.enrichWithBedInfo(users, roomNumber);
 
-    return this.enrichWithShelterName(users);
+    const data = await this.enrichWithShelterName(users);
+    return {
+      statusCode: 200,
+      message: 'Success',
+      data,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
   }
 
   // Get users by shelter - with filtering
@@ -387,6 +399,7 @@ export class UsersService {
     // Sort by createdAt descending (newest first)
     // Apply pagination
     const skip = (page - 1) * limit;
+    const total = await this.userModel.countDocuments(query).exec();
     let users = await this.userModel.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).lean().exec();
 
     // Filter by enrollId if clientId was provided
@@ -402,7 +415,18 @@ export class UsersService {
     // Enrich with bed information
     users = await this.enrichWithBedInfo(users, roomNumber);
 
-    return this.enrichWithShelterName(users);
+    const data = await this.enrichWithShelterName(users);
+    return {
+      statusCode: 200,
+      message: 'Success',
+      data,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
   }
 
   // Get users created by an employee - with filtering

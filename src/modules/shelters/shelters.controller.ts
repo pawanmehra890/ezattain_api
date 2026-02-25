@@ -7,6 +7,7 @@ import {
   Delete,
   Body,
   Param,
+  Query,
   HttpCode,
   HttpStatus,
   Logger,
@@ -45,13 +46,24 @@ export class SheltersController {
   }
 
   @Get()
-  async findAll(@Request() req: any) {
+  async findAll(
+    @Request() req: any,
+    @Query('search') search?: string,
+    @Query('organisationId') organisationId?: string,
+    @Query('page') pageParam?: string,
+    @Query('limit') limitParam?: string,
+    @Query('noPagination') noPaginationParam?: string,
+  ) {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
 
-    // If admin token, return all shelters
+    const page = parseInt(pageParam || '1', 10);
+    const limit = parseInt(limitParam || '10', 10);
+    const noPagination = noPaginationParam === 'true';
+
+    // If admin token, return shelters (paginated or all depending on noPagination)
     if (userRole === 'admin') {
-      return this.sheltersService.findAll();
+      return this.sheltersService.findAll(search, organisationId, page, limit, noPagination);
     }
 
     // If shelter token, return only that shelter's data
@@ -60,8 +72,7 @@ export class SheltersController {
         throw new BadRequestException('Shelter ID not found in token');
       }
       const shelter = await this.sheltersService.findOne(shelterId);
-      // Return as array to match the format of findAll
-      return shelter ? [shelter] : [];
+      return shelter ? { data: [shelter], total: 1, page: 1, limit } : { data: [], total: 0, page: 1, limit };
     }
 
     // If staff/employee token, return only the shelter connected to that employee
@@ -70,12 +81,11 @@ export class SheltersController {
         throw new BadRequestException('Shelter ID not found in token');
       }
       const shelter = await this.sheltersService.findOne(shelterId);
-      // Return as array to match the format of findAll
-      return shelter ? [shelter] : [];
+      return shelter ? { data: [shelter], total: 1, page: 1, limit } : { data: [], total: 0, page: 1, limit };
     }
 
-    // For other roles or no role, return empty array
-    return [];
+    // For other roles or no role, return empty
+    return { data: [], total: 0, page: 1, limit };
   }
 
   // Get shelter data (shelter only - using token)

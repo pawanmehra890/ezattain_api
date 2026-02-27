@@ -252,7 +252,18 @@ export class RoomsService {
 
     const query: any = { ...baseQuery };
     if (shelterId) {
-      query.shelterId = shelterId; // Filter by shelter if provided
+      // Match both ObjectId and string formats to handle inconsistent storage
+      const shelterObjectId = Types.ObjectId.isValid(shelterId) ? new Types.ObjectId(shelterId) : null;
+      const shelterConditions = [
+        { shelterId: shelterId },
+        ...(shelterObjectId ? [{ shelterId: shelterObjectId }] : []),
+      ];
+      // Combine with existing $or (deletedAt) using $and
+      query.$and = [
+        { $or: query.$or }, // deletedAt conditions
+        { $or: shelterConditions }, // shelterId conditions
+      ];
+      delete query.$or;
     }
     if (roomNumber) {
       // Filter by room number (case-insensitive partial match)
@@ -264,8 +275,17 @@ export class RoomsService {
     // Format rooms with bed status and apply status filter
     let formattedRooms = rooms.map(room => {
       const bedsWithStatus = room.beds.map(bed => {
-        // Return bed status as-is from database (don't override based on assignedUserId)
-        const bedStatus = bed.status || 'vacant';
+        // Determine status with full legacy fallback support
+        let bedStatus: string;
+        if (bed.status) {
+          bedStatus = bed.status;
+        } else if (bed.assignedUserId) {
+          bedStatus = 'occupied'; // Legacy: had assignedUserId but no status field
+        } else if ((bed as any).isActive === false) {
+          bedStatus = 'out of order'; // Legacy: used isActive=false for out of order
+        } else {
+          bedStatus = 'vacant';
+        }
 
         return {
           bedNumber: bed.bedNumber,
@@ -306,13 +326,13 @@ export class RoomsService {
       formattedRooms = formattedRooms.map(room => {
         let filteredBeds = room.beds;
 
-        // if (statusLower === 'vacant') {
-        //   filteredBeds = room.beds.filter(bed => bed.status === 'vacant');
-        // } else if (statusLower === 'out of order' || statusLower === 'outoforder') {
-        //   filteredBeds = room.beds.filter(bed => bed.status === 'out of order');
-        // } else if (statusLower === 'occupied') {
-        //   filteredBeds = room.beds.filter(bed => bed.status === 'occupied');
-        // }
+        if (statusLower === 'vacant') {
+          filteredBeds = room.beds.filter(bed => bed.status === 'vacant');
+        } else if (statusLower === 'out of order' || statusLower === 'outoforder') {
+          filteredBeds = room.beds.filter(bed => bed.status === 'out of order');
+        } else if (statusLower === 'occupied') {
+          filteredBeds = room.beds.filter(bed => bed.status === 'occupied');
+        }
 
         return {
           ...room,
@@ -395,8 +415,17 @@ export class RoomsService {
     // Format rooms with bed status and apply status filter
     let formattedRooms = rooms.map(room => {
       const bedsWithStatus = room.beds.map(bed => {
-        // Return bed status as-is from database (don't override based on assignedUserId)
-        const bedStatus = bed.status || 'vacant';
+        // Determine status with full legacy fallback support
+        let bedStatus: string;
+        if (bed.status) {
+          bedStatus = bed.status;
+        } else if (bed.assignedUserId) {
+          bedStatus = 'occupied'; // Legacy: had assignedUserId but no status field
+        } else if ((bed as any).isActive === false) {
+          bedStatus = 'out of order'; // Legacy: used isActive=false for out of order
+        } else {
+          bedStatus = 'vacant';
+        }
 
         return {
           bedNumber: bed.bedNumber,
@@ -462,7 +491,12 @@ export class RoomsService {
       deletedAt: { $exists: false } // Exclude deleted rooms
     };
     if (shelterId) {
-      query.shelterId = shelterId; // Filter by shelter if provided
+      // Match both ObjectId and string formats
+      const shelterObjectId = Types.ObjectId.isValid(shelterId) ? new Types.ObjectId(shelterId) : null;
+      query.$or = [
+        { shelterId: shelterId },
+        ...(shelterObjectId ? [{ shelterId: shelterObjectId }] : []),
+      ];
     }
     return this.roomModel.findOne(query).exec();
   }

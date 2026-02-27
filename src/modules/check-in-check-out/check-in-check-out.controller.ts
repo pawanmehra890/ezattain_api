@@ -24,8 +24,10 @@ export class CheckInCheckOutController {
   async getBedsByRoomNumber(
     @Param('roomNumber') roomNumber: string,
     @Request() req: any,
+    @Query('shelterId') shelterIdParam?: string,
   ) {
-    const shelterId = req.user?.shelterId;
+    // Admin users have no shelterId in JWT — allow passing it as a query param
+    const shelterId = req.user?.shelterId || shelterIdParam;
     return this.checkInCheckOutService.getBedsByRoomNumber(roomNumber, shelterId);
   }
 

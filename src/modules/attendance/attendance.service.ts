@@ -594,6 +594,48 @@ export class AttendanceService {
       }
     }
 
+    // Filter by roomNumber (standalone - when no bedNumber is provided)
+    // For manual records: filter by roomNumber field directly
+    // For automatic records: get all enrollIds from beds in that room
+    if (filters.roomId && !normalizedBedNumber) {
+      const roomForFilter = await this.roomModel.findById(filters.roomId).exec();
+      if (roomForFilter) {
+        const roomEnrollIds = roomForFilter.beds
+          .map(bed => bed.assignedUserId != null ? Number(bed.assignedUserId) : NaN)
+          .filter(id => !isNaN(id));
+
+        const roomNumberConditions: any[] = [];
+
+        // Manual records: filter by roomNumber field
+        roomNumberConditions.push({
+          source: 'manual',
+          roomNumber: { $regex: new RegExp(`^${roomForFilter.roomNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+        });
+
+        // Automatic records: filter by enrollIds of beds in this room
+        if (roomEnrollIds.length > 0) {
+          roomNumberConditions.push({
+            enrollId: { $in: roomEnrollIds },
+            source: { $ne: 'manual' },
+          });
+        }
+
+        if (query.$or) {
+          const existingOr = { $or: query.$or };
+          delete query.$or;
+          query.$and = query.$and ? [...query.$and, existingOr, { $or: roomNumberConditions }] : [existingOr, { $or: roomNumberConditions }];
+        } else {
+          query.$or = roomNumberConditions;
+        }
+
+        this.logger.log(`Filtering by roomId "${filters.roomId}" (room ${roomForFilter.roomNumber}) - ${roomEnrollIds.length} enrollIds for automatic records`);
+      } else {
+        // Room not found: return no results
+        this.logger.log(`Room with id "${filters.roomId}" not found`);
+        query.enrollId = -999999;
+      }
+    }
+
     // Add date range filter if provided - use arriveTime timestamp for accurate filtering
     if (filters.startDate && filters.endDate) {
       // Normalize dates to YYYY-MM-DD format (handles MM/DD/YYYY, DD/MM/YYYY, etc.)

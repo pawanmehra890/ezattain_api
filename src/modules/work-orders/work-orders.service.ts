@@ -389,7 +389,7 @@ export class WorkOrdersService {
    * - Shelter sees all from their shelter
    * - Staff/Employee sees only their own created work orders
    */
-  async findAll(shelterId?: string, page: number = 1, limit: number = 10, startDate?: string, endDate?: string, employeeId?: string) {
+  async findAll(shelterId?: string, page: number = 1, limit: number = 10, startDate?: string, endDate?: string, employeeId?: string, status?: string, priority?: string, search?: string) {
     const skip = (page - 1) * limit;
     const query: any = {};
 
@@ -426,6 +426,30 @@ export class WorkOrdersService {
         end.setHours(23, 59, 59, 999);
         query.requestDate.$lte = end;
       }
+    }
+
+    // Filter by status if provided
+    if (status) {
+      query.status = status;
+    }
+
+    // Filter by priority level if provided
+    if (priority) {
+      query.priorityLevel = priority;
+    }
+
+    // Search by work order number, title, requester name
+    if (search) {
+      const regex = new RegExp(search, 'i');
+      query.$or = [
+        { workOrderNumber: regex },
+        { title: regex },
+        { firstName: regex },
+        { lastName: regex },
+        { requesterName: regex },
+        { roomNo: regex },
+        { bedNo: regex },
+      ];
     }
 
     const [workOrders, total] = await Promise.all([

@@ -227,7 +227,7 @@ export class DevicesService {
   }
 
   // Get all devices with shelter name - optional shelterId filter for admin
-  async findAll(shelterId?: string) {
+  async findAll(shelterId?: string, page: number = 1, limit: number = 15) {
     const query: any = {};
     if (shelterId) {
       // Handle both ObjectId and string formats
@@ -237,12 +237,27 @@ export class DevicesService {
         query.shelterId = shelterId;
       }
     }
-    const devices = await this.deviceModel.find(query).sort({ name: 1 }).lean().exec();
-    return this.enrichWithShelterName(devices);
+    const skip = (page - 1) * limit;
+    const [devices, total] = await Promise.all([
+      this.deviceModel.find(query).sort({ name: 1 }).skip(skip).limit(limit).lean().exec(),
+      this.deviceModel.countDocuments(query).exec(),
+    ]);
+    const enriched = await this.enrichWithShelterName(devices);
+    return {
+      statusCode: 200,
+      message: 'Devices fetched successfully',
+      data: enriched,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
   }
 
   // Get all devices for a shelter with shelter name
-  async findByShelter(shelterId: string) {
+  async findByShelter(shelterId: string, page: number = 1, limit: number = 15) {
     // Try both ObjectId and string formats to ensure we find all devices
     // Mongoose should handle both, but we'll be explicit
     let shelterObjectId: Types.ObjectId;
@@ -266,7 +281,11 @@ export class DevicesService {
     };
     this.logger.log(`Query filter: ${JSON.stringify(query)}`);
 
-    const devices = await this.deviceModel.find(query).sort({ name: 1 }).lean().exec();
+    const skip = (page - 1) * limit;
+    const [devices, total] = await Promise.all([
+      this.deviceModel.find(query).sort({ name: 1 }).skip(skip).limit(limit).lean().exec(),
+      this.deviceModel.countDocuments(query).exec(),
+    ]);
 
     this.logger.log(`Found ${devices.length} devices for shelter ${shelterId}`);
 
@@ -309,7 +328,18 @@ export class DevicesService {
       });
     }
 
-    return this.enrichWithShelterName(devices);
+    const enriched = await this.enrichWithShelterName(devices);
+    return {
+      statusCode: 200,
+      message: 'Devices fetched successfully',
+      data: enriched,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
   }
 
   /**

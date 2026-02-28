@@ -241,7 +241,7 @@ export class RoomsService {
   }
 
   // Get all rooms (with beds) - optional shelterId filter for admin
-  async findAll(shelterId?: string, roomNumber?: string, status?: string, includeShelterName: boolean = false) {
+  async findAll(shelterId?: string, roomNumber?: string, status?: string, includeShelterName: boolean = false, page: number = 1, limit: number = 10, noPagination: boolean = false) {
     // Build base query - exclude deleted rooms (where deletedAt doesn't exist or is null)
     const baseQuery: any = {
       $or: [
@@ -343,14 +343,29 @@ export class RoomsService {
 
     // Enrich with shelter name if requested (for admin users)
     if (includeShelterName) {
-      return this.enrichWithShelterName(formattedRooms);
+      formattedRooms = await this.enrichWithShelterName(formattedRooms);
     }
 
-    return formattedRooms;
+    // Apply pagination
+    const total = formattedRooms.length;
+    if (noPagination) {
+      return {
+        data: formattedRooms,
+        pagination: { page: 1, limit: total, total, totalPages: 1 },
+      };
+    }
+    const skip = (page - 1) * limit;
+    const paginatedRooms = formattedRooms.slice(skip, skip + limit);
+    const totalPages = Math.ceil(total / limit);
+
+    return {
+      data: paginatedRooms,
+      pagination: { page, limit, total, totalPages },
+    };
   }
 
   // Get all rooms for a shelter
-  async findByShelter(shelterId: string, roomNumber?: string, status?: string) {
+  async findByShelter(shelterId: string, roomNumber?: string, status?: string, page: number = 1, limit: number = 10, noPagination: boolean = false) {
     if (!shelterId) {
       this.logger.warn('findByShelter called with empty shelterId');
       return [];
@@ -481,7 +496,22 @@ export class RoomsService {
       }).filter(room => room.beds.length > 0); // Remove rooms with no beds after filtering
     }
 
-    return formattedRooms;
+    // Apply pagination
+    const total = formattedRooms.length;
+    if (noPagination) {
+      return {
+        data: formattedRooms,
+        pagination: { page: 1, limit: total, total, totalPages: 1 },
+      };
+    }
+    const skip = (page - 1) * limit;
+    const paginatedRooms = formattedRooms.slice(skip, skip + limit);
+    const totalPages = Math.ceil(total / limit);
+
+    return {
+      data: paginatedRooms,
+      pagination: { page, limit, total, totalPages },
+    };
   }
 
   // Get room by room number (within shelter)

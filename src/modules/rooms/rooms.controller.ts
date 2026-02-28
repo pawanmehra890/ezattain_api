@@ -75,20 +75,26 @@ export class RoomsController {
         @Query('shelterId') shelterIdParam?: string,
         @Query('room') roomNumber?: string,
         @Query('status') status?: string,
+        @Query('page') pageParam?: string,
+        @Query('limit') limitParam?: string,
+        @Query('noPagination') noPaginationParam?: string,
     ) {
         const tokenShelterId = req.user?.shelterId;
         const userRole = req.user?.role;
+        const page = pageParam ? parseInt(pageParam, 10) : 1;
+        const limit = limitParam ? parseInt(limitParam, 10) : 10;
+        const noPagination = noPaginationParam === 'true';
 
         // If user is a shelter (has shelterId in token), always restrict to that shelter
         if (tokenShelterId) {
             // Shelter users can only see their own rooms (ignore query param if provided)
-            return this.roomsService.findByShelter(tokenShelterId, roomNumber, status);
+            return this.roomsService.findByShelter(tokenShelterId, roomNumber, status, page, limit, noPagination);
         }
 
         // Admin / non-shelter: can filter by shelterId from query param, or get all
         // Include shelter name for admin users
         const includeShelterName = userRole === 'admin';
-        return this.roomsService.findAll(shelterIdParam, roomNumber, status, includeShelterName);
+        return this.roomsService.findAll(shelterIdParam, roomNumber, status, includeShelterName, page, limit, noPagination);
     }
 
     @Get('room-number/:roomNumber')

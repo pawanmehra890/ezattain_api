@@ -117,6 +117,7 @@ export class AnnouncementsService {
                 this.announcementModel
                     .find(filter)
                     .populate('shelterId', 'name _id')
+                    .populate('createdBy', 'name email')
                     .sort({ createdAt: -1 })
                     .skip(skip)
                     .limit(limit)
@@ -181,6 +182,7 @@ export class AnnouncementsService {
             const announcement = await this.announcementModel
                 .findOne(filter)
                 .populate('shelterId', 'name _id')
+                .populate('createdBy', 'name email')
                 .lean()
                 .exec();
 

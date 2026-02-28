@@ -17,7 +17,7 @@ export class Announcement {
     @Prop({ type: Types.ObjectId, ref: 'Shelter' })
     shelterId?: Types.ObjectId;
 
-    @Prop({ type: Types.ObjectId, ref: 'User' })
+    @Prop({ type: Types.ObjectId, ref: 'StaffUser' })
     createdBy?: Types.ObjectId;
 
     createdAt?: Date;

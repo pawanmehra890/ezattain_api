@@ -45,6 +45,8 @@ export class DevicesController {
     async findAll(
         @Request() req: any,
         @Query('shelterId') shelterIdParam?: string,
+        @Query('page') page?: string,
+        @Query('limit') limit?: string,
     ) {
         // Get shelterId from authenticated user token
         const tokenShelterId = req.user?.shelterId;
@@ -68,13 +70,16 @@ export class DevicesController {
             targetShelterId = tokenShelterId;
         }
 
+        const pageNum = parseInt(page || '1', 10) || 1;
+        const limitNum = parseInt(limit || '15', 10) || 15;
+
         // If we have a target shelterId, filter by it
         if (targetShelterId) {
-            return this.devicesService.findByShelter(targetShelterId);
+            return this.devicesService.findByShelter(targetShelterId, pageNum, limitNum);
         }
 
         // Admin / non-shelter without query param: get all devices
-        return this.devicesService.findAll();
+        return this.devicesService.findAll(undefined, pageNum, limitNum);
     }
 
     @Get('series/:series')

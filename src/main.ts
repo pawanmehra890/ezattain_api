@@ -107,8 +107,8 @@ async function bootstrap() {
     }
 
     const config = new DocumentBuilder()
-      .setTitle('Shelterly API')
-      .setDescription('Shelterly Backend API')
+      .setTitle('EZAttain API')
+      .setDescription('EZAttain Backend API')
       .setVersion('1.0')
       .addBearerAuth()
       .build();

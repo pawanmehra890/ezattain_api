@@ -820,7 +820,7 @@ export class AuthService {
 
             await this.emailService.sendEmail({
                 to: email,
-                subject: 'Your Password Has Been Reset - Shelterly',
+                subject: 'Your Password Has Been Reset - EZAttain',
                 html: `
                     <!DOCTYPE html>
                     <html>
@@ -831,7 +831,7 @@ export class AuthService {
                     </head>
                     <body style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #f5f5f5;">
                         <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
-                            <h1 style="color: #ffffff; margin: 0; font-size: 28px;">Shelterly</h1>
+                            <h1 style="color: #ffffff; margin: 0; font-size: 28px;">EZAttain</h1>
                         </div>
                         <div style="background-color: #ffffff; padding: 40px; border-radius: 0 0 10px 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
                             <h2 style="color: #667eea; margin-top: 0; font-size: 24px;">Password Reset Successful</h2>
@@ -854,13 +854,13 @@ export class AuthService {
 
                             <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 30px 0;">
                             <p style="color: #999; font-size: 12px; text-align: center; margin: 0;">
-                                This is an automated message from Shelterly. Please do not reply to this email.
+                                This is an automated message from EZAttain. Please do not reply to this email.
                             </p>
                         </div>
                     </body>
                     </html>
                 `,
-                text: `Hello ${userName},\n\nYour password has been successfully reset. You can now log in using your new password.\n\nIf you did not request this password reset, please contact your administrator immediately.\n\nThis is an automated message from Shelterly.`,
+                text: `Hello ${userName},\n\nYour password has been successfully reset. You can now log in using your new password.\n\nIf you did not request this password reset, please contact your administrator immediately.\n\nThis is an automated message from EZAttain.`,
             });
             this.logger.log(`Password reset confirmation email sent to ${email}`);
         } catch (emailError) {

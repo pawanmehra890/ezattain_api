@@ -100,6 +100,15 @@ export class AttendanceController {
       shelterId = shelterIdParam;
     }
 
+    // Resolve roomNumber to roomId (same as /manual endpoint)
+    let roomId: string | undefined;
+    if (roomNumber) {
+      const room = await this.roomService.findByRoomNumber(roomNumber, shelterId);
+      if (room) {
+        roomId = room._id.toString();
+      }
+    }
+
     return this.attendanceService.findAll({
       page: pageNum,
       limit: limitNum,
@@ -116,6 +125,7 @@ export class AttendanceController {
       atten: atten !== undefined, // Exclude meal-related remarks
       meals: meals !== undefined, // Only show meal-related remarks
       remark,
+      roomId,
     });
   }
 

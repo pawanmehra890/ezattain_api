@@ -9,6 +9,7 @@ import { Room, RoomDocument } from '../rooms/entities/room.entity';
 import { StaffUser, StaffUserDocument } from '../users/entities/user.entity';
 import { Employee, EmployeeDocument } from '../employees/entities/employee.entity';
 import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
+import { ClientPass, ClientPassDocument } from '../passes/entities/client-pass.entity';
 
 @Injectable()
 export class CheckInCheckOutService {
@@ -21,7 +22,46 @@ export class CheckInCheckOutService {
     @InjectModel(StaffUser.name) private userModel: Model<StaffUserDocument>,
     @InjectModel(Employee.name) private employeeModel: Model<EmployeeDocument>,
     @InjectModel(Shelter.name) private shelterModel: Model<ShelterDocument>,
+    @InjectModel(ClientPass.name) private clientPassModel: Model<ClientPassDocument>,
   ) { }
+
+  /**
+   * Check whether a given arrival time falls within an active pass window for the client.
+   * Returns 'onTime' if covered by a pass, null if no pass exists (i.e. curfew violation).
+   * This is used to stamp remark='curfew' on arrival records when no pass covers them.
+   */
+  private async getPassCoverageForArrival(
+    enrollId: number,
+    shelterIdObj: Types.ObjectId,
+    arrivalDate: Date,
+  ): Promise<'onTime' | null> {
+    const dateStr = `${arrivalDate.getFullYear()}-${String(arrivalDate.getMonth() + 1).padStart(2, '0')}-${String(arrivalDate.getDate()).padStart(2, '0')}`;
+    const arrivalDayStart = new Date(arrivalDate.getFullYear(), arrivalDate.getMonth(), arrivalDate.getDate(), 0, 0, 0);
+    const arrivalDayEnd = new Date(arrivalDate.getFullYear(), arrivalDate.getMonth(), arrivalDate.getDate(), 23, 59, 59);
+
+    const passes = await this.clientPassModel
+      .find({
+        enrollId,
+        shelterId: { $in: [shelterIdObj, shelterIdObj.toString()] },
+        startDate: { $lte: arrivalDayEnd },
+        endDate: { $gte: arrivalDayStart },
+      })
+      .lean()
+      .exec();
+
+    if (passes.length === 0) return null;
+
+    const attMinutes = arrivalDate.getHours() * 60 + arrivalDate.getMinutes();
+    for (const pass of passes) {
+      const [sh, sm] = (pass.startTime || '00:00').split(':').map(Number);
+      const [eh, em] = (pass.endTime || '23:59').split(':').map(Number);
+      if (attMinutes >= sh * 60 + sm && attMinutes <= eh * 60 + em) {
+        return 'onTime';
+      }
+    }
+    // Pass exists for the day but arrival is outside all pass windows → still a curfew violation
+    return null;
+  }
 
   // Helper method to convert numeric bed suffix to letter (e.g., "201-1" -> "201-A", "201-2" -> "201-B")
   private convertBedNumberToLetter(bedNumber: string): string {
@@ -343,6 +383,14 @@ export class CheckInCheckOutService {
     // Get creator information from token
     const creatorInfo = await this.getCreatorInfo(requestUser);
 
+    // Determine curfew remark: if no active pass covers this arrival time → remark='curfew'
+    const passCoverage = await this.getPassCoverageForArrival(
+      checkInDto.enrollId,
+      shelterObjectId,
+      attendanceTime,
+    );
+    const curfewRemark = passCoverage === null ? 'curfew' : undefined;
+
     // Save to attendance table with source='manual' and action='arrive' (inout=0)
     // Use bed.bedNumber (stored format) for consistency in database
     const attendanceRecord = new this.attendanceModel({
@@ -367,6 +415,7 @@ export class CheckInCheckOutService {
       createdByType: creatorInfo.createdByType,
       createdById: creatorInfo.createdById,
       createdByName: creatorInfo.createdByName,
+      remark: curfewRemark, // 'curfew' when arrival is not covered by any active pass
     });
     await attendanceRecord.save();
 

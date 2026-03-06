@@ -74,6 +74,7 @@ export class AttendanceController {
     @Query('atten') atten?: string, // Filter: exclude meal-related remarks (Breakfast, Lunch, Dinner)
     @Query('meals') meals?: string, // Filter: only show meal-related remarks (Breakfast, Lunch, Dinner)
     @Query('remark') remark?: string, // Filter by specific remark: Breakfast, Lunch, or Dinner
+    @Query('source') source?: string, // Filter by source: 'manual' or 'automatic'
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
@@ -88,6 +89,9 @@ export class AttendanceController {
     // For shelter users and staff/employee users, always use token shelterId
     // For admin users, use query param if provided, otherwise undefined (shows all shelters)
     let shelterId: string | undefined;
+    console.log("userRole", userRole);
+    console.log("tokenShelterId", tokenShelterId);
+    console.log("shelterIdParam", shelterIdParam);
     if (userRole === 'admin') {
       // Admin user - use query param if provided, otherwise undefined (shows all shelters)
       shelterId = shelterIdParam || undefined;
@@ -99,6 +103,7 @@ export class AttendanceController {
       // Other users - use query param if provided
       shelterId = shelterIdParam;
     }
+    console.log("shelterId", shelterId);
 
     // Resolve roomNumber to roomId (same as /manual endpoint)
     let roomId: string | undefined;
@@ -126,6 +131,7 @@ export class AttendanceController {
       meals: meals !== undefined, // Only show meal-related remarks
       remark,
       roomId,
+      source, // Filter by source: 'manual' or 'automatic'
     });
   }
 

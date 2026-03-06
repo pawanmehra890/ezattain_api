@@ -286,12 +286,11 @@ export class AttendanceService {
       if (filters.source === 'manual') {
         // Manual records: filter ONLY by shelterId (from room) - this is the correct shelter
         // Use $in to match both ObjectId and string formats, ensuring we only get records for this exact shelter
+        // Note: shelterObjectId.toString() and String(shelterObjectId) are identical - only include once
         query.shelterId = {
           $in: [
             shelterObjectId,
             filters.shelterId,
-            shelterObjectId.toString(),
-            String(shelterObjectId),
           ].filter(Boolean) // Remove any null/undefined values
         };
         this.logger.log(`Filtering MANUAL attendance by shelterId ${filters.shelterId} (ObjectId: ${shelterObjectId}) - filtering by room's shelter only (strict match)`);
@@ -347,31 +346,27 @@ export class AttendanceService {
             ];
             this.logger.log(`Filtering attendance by series in [${allSeries.join(', ')}] OR shelterId ${filters.shelterId} (multiple formats)${machineTypeInfo}${machineForInfo}`);
           } else {
-            // Normal filtering: show attendance by shelterId OR series OR createdById (for manual records)
-            // Handle both ObjectId and string formats for shelterId to include manual records
-            // Manual records don't have series, so they need to match by createdById (shelter that created it) or shelterId
-            // Use $or to match shelterId (both formats) OR createdById (for manual records) OR series (for machine records)
+            // Normal filtering: show attendance by shelterId OR series (for automatic/machine records)
+            // Manual records are always stored with the room's shelterId, so matching on shelterId is correct.
+            // We intentionally do NOT match on createdById here — createdById is the creator's shelter,
+            // which may differ from the room's shelter. Filtering by shelterId ensures records are scoped
+            // to the shelter that owns the room, not the shelter that created the record.
             query.$or = [
-              { createdById: shelterObjectId }, // createdById ObjectId format (for manual records created by this shelter)
-              { createdById: filters.shelterId }, // createdById string format (for manual records created by this shelter)
-              { shelterId: shelterObjectId }, // shelterId ObjectId format (for backward compatibility)
+              { shelterId: shelterObjectId }, // shelterId ObjectId format
               { shelterId: filters.shelterId }, // shelterId string format (for backward compatibility)
               { series: { $in: allSeries } }, // Machine records via series
             ];
-            this.logger.log(`Filtering attendance by createdById/shelterId ${filters.shelterId} (ObjectId: ${shelterObjectId}, string: ${filters.shelterId}) OR series in [${allSeries.join(', ')}]`);
+            this.logger.log(`Filtering attendance by shelterId ${filters.shelterId} (ObjectId: ${shelterObjectId}, string: ${filters.shelterId}) OR series in [${allSeries.join(', ')}]`);
           }
         } else {
           this.logger.warn(`No devices found for shelter ${filters.shelterId}${machineTypeInfo}${machineForInfo}`);
-          // If no devices found, still allow matching by createdById (for manual records) or shelterId directly
-          // This handles cases where attendance records have shelterId set but no devices exist
-          // Manual records will match here since they have createdById (shelter that created them) or shelterId
+          // No devices found: filter directly by shelterId (handles records with shelterId set, including manual records)
+          // Manual records are stored with the room's shelterId, so this is the correct filter.
           query.$or = [
-            { createdById: shelterObjectId }, // createdById ObjectId format (for manual records)
-            { createdById: filters.shelterId }, // createdById string format (for manual records)
-            { shelterId: shelterObjectId }, // shelterId ObjectId format (for backward compatibility)
+            { shelterId: shelterObjectId }, // shelterId ObjectId format
             { shelterId: filters.shelterId }, // shelterId string format (for backward compatibility)
           ];
-          this.logger.log(`No devices found, filtering by createdById/shelterId ${filters.shelterId} directly (ObjectId: ${shelterObjectId}, string: ${filters.shelterId})`);
+          this.logger.log(`No devices found, filtering by shelterId ${filters.shelterId} directly (ObjectId: ${shelterObjectId}, string: ${filters.shelterId})`);
         }
       }
 
@@ -415,9 +410,21 @@ export class AttendanceService {
     }
 
     // Filter by source (manual or automatic)
-    // Note: This will be moved to $and when combining with date filter if $or exists
+    // Apply BEFORE the date filter so query structure is stable when $or/$and are combined.
+    // If a shelter $or already exists, push source into $and to ensure it applies across all $or branches.
     if (filters.source) {
-      query.source = filters.source;
+      if (query.$or) {
+        // Shelter filter produced a $or — move it into $and and add source alongside it
+        if (!query.$and) query.$and = [];
+        query.$and.push({ $or: query.$or }, { source: filters.source });
+        delete query.$or;
+      } else if (query.shelterId) {
+        // Shelter filter used a direct shelterId match — add source as a sibling condition
+        query.source = filters.source;
+      } else {
+        // No shelter filter — source can live at root level
+        query.source = filters.source;
+      }
       this.logger.log(`Filtering by source: ${filters.source}`);
     }
 
@@ -788,32 +795,6 @@ export class AttendanceService {
       }
       this.logger.log(`Date filter (local timestamps): ${startTimestamp} (${startDateLocal.toISOString()}) to ${endTimestamp} (${endDateLocal.toISOString()})`);
       this.logger.log(`Date filter (string fallback): ${startDateStr} to ${endDateStr}`);
-    }
-
-    // If we have $or for shelterId and source filter, ensure source is in $and (not just at root level)
-    // This ensures source filter applies to all records in the $or
-    // Also, if source='manual', we need to make sure manual records (which don't have series) are included
-    // Check both: if $or exists at root, or if $and contains an $or (after date filter combination)
-    if (query.$or && query.source) {
-      // Move source to $and to ensure it applies to all $or conditions
-      if (!query.$and) {
-        query.$and = [];
-      }
-      query.$and.push({ source: query.source });
-      delete query.source;
-      this.logger.log(`Moved source filter to $and to apply to all $or conditions`);
-    } else if (query.$and && query.source) {
-      // Check if $and contains an $or (from date filter combination)
-      const hasOrInAnd = query.$and.some((condition: any) => condition.$or);
-      if (hasOrInAnd) {
-        // $or is inside $and, so source should also be in $and
-        query.$and.push({ source: query.source });
-        delete query.source;
-        this.logger.log(`Moved source filter to $and (which contains $or from date filter)`);
-      }
-    } else if (query.source && !query.$or && !query.$and) {
-      // If we have source filter but no $or or $and, it's already at root level which is fine
-      this.logger.log(`Source filter applied at root level: ${query.source}`);
     }
 
     this.logger.log(`Final query: ${JSON.stringify(query, null, 2)}`);

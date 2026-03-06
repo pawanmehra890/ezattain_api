@@ -79,6 +79,11 @@ export class UsersController {
     throw new BadRequestException('Invalid user role');
   }
 
+  @Get('enroll/:enrollId')
+  async findByEnrollId(@Param('enrollId') enrollId: string) {
+    return this.usersService.findByEnrollId(enrollId);
+  }
+
   @Get(':id')
   async findById(@Param('id') id: string) {
     return this.usersService.findById(parseInt(id, 10));

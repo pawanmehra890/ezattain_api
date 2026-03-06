@@ -941,8 +941,9 @@ export class RoomsService {
       });
     }
 
-    // Assign user to bed
+    // Assign user to bed and mark as occupied
     bed.assignedUserId = assignUserToBedDto.enrollId;
+    bed.status = 'occupied';
     if (assignUserToBedDto.clientName) {
       bed.assignedClientName = assignUserToBedDto.clientName;
     } else {
@@ -1009,9 +1010,10 @@ export class RoomsService {
     // Get the enrollId before unassigning
     const enrollId = bed.assignedUserId;
 
-    // Unassign user from bed
+    // Unassign user from bed and reset status to vacant
     bed.assignedUserId = undefined;
     bed.assignedClientName = undefined;
+    bed.status = 'vacant';
     await room.save();
 
     // Create history record for unassignment

@@ -597,6 +597,22 @@ export class UsersService {
     return this.enrichWithShelterName(users);
   }
 
+  // Get users by enroll ID
+  async findByEnrollId(enrollId: string) {
+    const enrollIdNum = parseInt(enrollId, 10);
+    const query: any = isNaN(enrollIdNum)
+      ? { enrollId }
+      : { $or: [{ enrollId: enrollId }, { enrollId: enrollIdNum }, { id: enrollIdNum }] };
+
+    const users = await this.userModel.find(query).sort({ name: 1 }).lean().exec();
+    const data = await this.enrichWithShelterName(users);
+    return {
+      statusCode: 200,
+      message: 'Success',
+      data,
+    };
+  }
+
   // Add user to external API and local database
   async addUser(addUserDto: AddUserDto, shelterId: string, employeeId?: string) {
     // Check rate limit before calling live server API

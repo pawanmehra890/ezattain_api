@@ -840,12 +840,6 @@ export class AuthService {
                                 Your password has been successfully reset. You can now log in using your new password.
                             </p>
 
-                            <div style="background-color: #d4edda; border: 1px solid #28a745; border-radius: 8px; padding: 15px; margin: 20px 0;">
-                                <p style="margin: 0; color: #155724; font-size: 14px;">
-                                    <strong>✅ Success:</strong> Your password was reset on ${new Date().toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}.
-                                </p>
-                            </div>
-
                             <div style="background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 8px; padding: 15px; margin: 20px 0;">
                                 <p style="margin: 0; color: #856404; font-size: 14px;">
                                     <strong>⚠️ Security Notice:</strong> If you did not request this password reset, please contact your administrator immediately as your account may be compromised.

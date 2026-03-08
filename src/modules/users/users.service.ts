@@ -603,8 +603,15 @@ export class UsersService {
     const query: any = isNaN(enrollIdNum)
       ? { enrollId }
       : { $or: [{ enrollId: enrollId }, { enrollId: enrollIdNum }, { id: enrollIdNum }] };
-
+    console.log("query", query);
     const users = await this.userModel.find(query).sort({ name: 1 }).lean().exec();
+    if (users.length === 0) {
+      return {
+        statusCode: 404,
+        message: 'User not found',
+        data: [],
+      };
+    }
     const data = await this.enrichWithShelterName(users);
     return {
       statusCode: 200,

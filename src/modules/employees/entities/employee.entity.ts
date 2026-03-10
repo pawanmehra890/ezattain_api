@@ -41,6 +41,17 @@ export class Employee {
 
   @Prop({ default: false })
   isDeleted: boolean; // For soft delete
+
+  // Name split fields
+  @Prop()
+  firstName?: string;
+
+  @Prop()
+  lastName?: string;
+
+  // Separate mobile number (personal), distinct from work phone
+  @Prop()
+  mobileNumber?: string;
 }
 
 export const EmployeeSchema = SchemaFactory.createForClass(Employee);

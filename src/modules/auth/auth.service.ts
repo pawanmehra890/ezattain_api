@@ -6,6 +6,7 @@ import * as bcrypt from 'bcrypt';
 import { AuthUser, AuthUserDocument } from './entities/auth-user.entity';
 import { LoginDto } from './dto/login.dto';
 import { UpdateAdminPasswordDto } from './dto/update-admin-password.dto';
+import { UpdateAdminProfileDto } from './dto/update-admin-profile.dto';
 import { RequestOtpDto } from './dto/request-otp.dto';
 import { VerifyOtpResetPasswordDto } from './dto/verify-otp-reset-password.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
@@ -210,10 +211,47 @@ export class AuthService {
 
     /**
      * Login (step 1): validate email+password, send OTP to user's email.
+     * If MFA is disabled for the user, skip OTP and return access_token directly.
      * Use POST /auth/login/verify-otp with email, otp, role to complete login and get access_token.
      */
-    async login(loginDto: LoginDto): Promise<{ message: string; email: string; role: string; expiresIn: string }> {
+    async login(loginDto: LoginDto): Promise<{ message: string; email: string; role: string; expiresIn: string; mfaEnabled?: boolean; access_token?: string; user?: any }> {
         const user = await this.validateUser(loginDto.email, loginDto.password);
+
+        // Check if MFA is disabled for this user
+        const authUser = await this.userModel.findOne({ email: user.email }).exec();
+        const mfaEnabled = authUser?.mfaEnabled !== false; // default true if not set
+
+        if (!mfaEnabled) {
+            // Skip OTP — issue JWT directly
+            const payload = {
+                email: user.email,
+                role: user.role,
+                userId: user.userId,
+                shelterId: user.shelterId,
+                employeeId: user.employeeId,
+            };
+            const access_token = this.jwtService.sign(payload);
+            this.logger.log(`MFA disabled — direct login for ${user.email} (${user.role})`);
+            return {
+                message: 'Login successful (MFA disabled).',
+                email: user.email,
+                role: user.role,
+                expiresIn: '24h',
+                mfaEnabled: false,
+                access_token,
+                user: {
+                    email: user.email,
+                    role: user.role,
+                    shelterId: user.shelterId,
+                    shelterCode: user.shelterCode,
+                    shelterName: user.shelterName,
+                    logo: user.logo,
+                    profileLogo: user.profileLogo,
+                    profilePicture: user.profilePicture,
+                },
+            };
+        }
+
         const userPayload: LoginUserPayload = {
             email: user.email,
             role: user.role,
@@ -391,8 +429,27 @@ export class AuthService {
             role: user.role,
             userId: user._id.toString(),
             isActive: user.isActive,
+            firstName: user.firstName,
+            lastName: user.lastName,
+            mobileNumber: user.mobileNumber,
             createdAt: (user as any).createdAt,
             updatedAt: (user as any).updatedAt,
+        };
+    }
+
+    // Update admin personal profile (firstName, lastName, mobileNumber)
+    async updateAdminProfile(email: string, dto: UpdateAdminProfileDto) {
+        const user = await this.userModel.findOne({ email, role: 'admin' }).exec();
+        if (!user) throw new UnauthorizedException('Admin user not found');
+        if (dto.firstName !== undefined) user.firstName = dto.firstName;
+        if (dto.lastName !== undefined) user.lastName = dto.lastName;
+        if (dto.mobileNumber !== undefined) user.mobileNumber = dto.mobileNumber;
+        await user.save();
+        return {
+            message: 'Admin profile updated successfully',
+            firstName: user.firstName,
+            lastName: user.lastName,
+            mobileNumber: user.mobileNumber,
         };
     }
 
@@ -423,6 +480,30 @@ export class AuthService {
         return {
             message: 'Password updated successfully',
             email: user.email,
+        };
+    }
+
+    /**
+     * Get MFA status for the currently authenticated user
+     */
+    async getMfaStatus(email: string): Promise<{ mfaEnabled: boolean }> {
+        const user = await this.userModel.findOne({ email }).exec();
+        if (!user) throw new UnauthorizedException('User not found');
+        return { mfaEnabled: user.mfaEnabled !== false };
+    }
+
+    /**
+     * Toggle MFA for the currently authenticated user
+     */
+    async updateMfaStatus(email: string, mfaEnabled: boolean): Promise<{ mfaEnabled: boolean; message: string }> {
+        const user = await this.userModel.findOne({ email }).exec();
+        if (!user) throw new UnauthorizedException('User not found');
+        user.mfaEnabled = mfaEnabled;
+        await user.save();
+        this.logger.log(`MFA ${mfaEnabled ? 'enabled' : 'disabled'} for ${email}`);
+        return {
+            mfaEnabled,
+            message: `MFA has been ${mfaEnabled ? 'enabled' : 'disabled'} successfully`,
         };
     }
 

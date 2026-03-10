@@ -491,6 +491,9 @@ export class EmployeesService {
     if (updateProfileDto.sex !== undefined) updateData.sex = updateProfileDto.sex;
     if (updateProfileDto.status !== undefined) updateData.status = updateProfileDto.status;
     if (updateProfileDto.profilePicture !== undefined) updateData.profilePicture = updateProfileDto.profilePicture;
+    if (updateProfileDto.firstName !== undefined) updateData.firstName = updateProfileDto.firstName;
+    if (updateProfileDto.lastName !== undefined) updateData.lastName = updateProfileDto.lastName;
+    if (updateProfileDto.mobileNumber !== undefined) updateData.mobileNumber = updateProfileDto.mobileNumber;
 
     // Handle password update (also update auth user)
     if (updateProfileDto.password) {

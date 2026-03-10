@@ -71,6 +71,17 @@ export class Shelter {
 
   @Prop({ type: 'ObjectId', ref: 'Organisation' })
   organisationId?: string;
+
+  // Contact person name fields
+  @Prop()
+  firstName?: string;
+
+  @Prop()
+  lastName?: string;
+
+  // Separate mobile number for contact person
+  @Prop()
+  mobileNumber?: string;
 }
 
 export const ShelterSchema = SchemaFactory.createForClass(Shelter);

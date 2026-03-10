@@ -20,6 +20,20 @@ export class AuthUser {
   // Multi-tenant: Connect auth user to shelter (for shelter and staff roles)
   @Prop({ type: String, required: false })
   shelterId?: string; // Shelter ID for shelter and staff users
+
+  // MFA: when false, user can log in with email+password only (no OTP)
+  @Prop({ default: true })
+  mfaEnabled: boolean;
+
+  // Admin personal info
+  @Prop()
+  firstName?: string;
+
+  @Prop()
+  lastName?: string;
+
+  @Prop()
+  mobileNumber?: string;
 }
 
 export const AuthUserSchema = SchemaFactory.createForClass(AuthUser);

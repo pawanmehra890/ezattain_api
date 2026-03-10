@@ -71,4 +71,16 @@ export class UpdateShelterProfileDto {
   @IsString()
   @IsOptional()
   fromName?: string; // Custom "from" name for emails sent by this shelter
+
+  @IsString()
+  @IsOptional()
+  firstName?: string;
+
+  @IsString()
+  @IsOptional()
+  lastName?: string;
+
+  @IsString()
+  @IsOptional()
+  mobileNumber?: string;
 }

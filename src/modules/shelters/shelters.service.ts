@@ -531,6 +531,9 @@ export class SheltersService {
     if (updateProfileDto.profileLogo !== undefined) updateData.profileLogo = updateProfileDto.profileLogo;
     if (updateProfileDto.fromEmail !== undefined) updateData.fromEmail = updateProfileDto.fromEmail;
     if (updateProfileDto.fromName !== undefined) updateData.fromName = updateProfileDto.fromName;
+    if (updateProfileDto.firstName !== undefined) updateData.firstName = updateProfileDto.firstName;
+    if (updateProfileDto.lastName !== undefined) updateData.lastName = updateProfileDto.lastName;
+    if (updateProfileDto.mobileNumber !== undefined) updateData.mobileNumber = updateProfileDto.mobileNumber;
 
     // Handle password update (also update auth user)
     if (updateProfileDto.password) {

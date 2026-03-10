@@ -2,6 +2,7 @@ import { Controller, Post, Get, Patch, Body, HttpCode, HttpStatus, Request, BadR
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { UpdateAdminPasswordDto } from './dto/update-admin-password.dto';
+import { UpdateAdminProfileDto } from './dto/update-admin-profile.dto';
 import { RequestOtpDto } from './dto/request-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
@@ -74,6 +75,17 @@ export class AuthController {
         return this.authService.updateAdminPassword(userEmail, updatePasswordDto);
     }
 
+    // Update admin personal profile (firstName, lastName, mobileNumber)
+    @Patch('admin/profile')
+    @HttpCode(HttpStatus.OK)
+    async updateAdminProfile(@Request() req: any, @Body() dto: UpdateAdminProfileDto) {
+        const userRole = req.user?.role;
+        const userEmail = req.user?.email;
+        if (userRole !== 'admin') throw new BadRequestException('Only admin users can update admin profile');
+        if (!userEmail) throw new BadRequestException('Email not found in token');
+        return this.authService.updateAdminProfile(userEmail, dto);
+    }
+
     // Request OTP for password reset (public endpoint)
     @Post('forgot-password/request-otp')
     @Public()
@@ -96,6 +108,25 @@ export class AuthController {
     @HttpCode(HttpStatus.OK)
     async resetPassword(@Body() resetPasswordDto: ResetPasswordDto) {
         return this.authService.resetPassword(resetPasswordDto);
+    }
+
+    // Get MFA status for the current user
+    @Get('mfa')
+    @HttpCode(HttpStatus.OK)
+    async getMfaStatus(@Request() req: any) {
+        const email = req.user?.email;
+        if (!email) throw new BadRequestException('Email not found in token');
+        return this.authService.getMfaStatus(email);
+    }
+
+    // Enable or disable MFA for the current user
+    @Patch('mfa')
+    @HttpCode(HttpStatus.OK)
+    async updateMfaStatus(@Request() req: any, @Body() body: { mfaEnabled: boolean }) {
+        const email = req.user?.email;
+        if (!email) throw new BadRequestException('Email not found in token');
+        if (typeof body.mfaEnabled !== 'boolean') throw new BadRequestException('mfaEnabled must be a boolean');
+        return this.authService.updateMfaStatus(email, body.mfaEnabled);
     }
 }
 

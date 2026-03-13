@@ -1,132 +1,71 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-import { LeaveRecord, LeaveRecordDocument } from './entities/leave-record.entity';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository, Between } from 'typeorm';
+import { LeaveRecord } from './entities/leave-record.entity';
 import { CreateLeaveRecordDto } from './dto/create-leave-record.dto';
 import { BulkCreateLeaveRecordDto } from './dto/bulk-create-leave-record.dto';
 
 @Injectable()
 export class LeaveRecordsService {
   constructor(
-    @InjectModel(LeaveRecord.name) private leaveRecordModel: Model<LeaveRecordDocument>,
+    @InjectRepository(LeaveRecord) private leaveRecordRepo: Repository<LeaveRecord>,
   ) { }
 
-  // Create single leave record
   async create(createLeaveRecordDto: CreateLeaveRecordDto): Promise<LeaveRecord> {
-    const existing = await this.leaveRecordModel.findOne({ id: createLeaveRecordDto.id });
+    const existing = createLeaveRecordDto.id != null
+      ? await this.leaveRecordRepo.findOne({ where: { recordId: Number(createLeaveRecordDto.id) } })
+      : null;
     if (existing) {
-      const updated = await this.leaveRecordModel.findByIdAndUpdate(existing._id, createLeaveRecordDto, {
-        new: true,
-      });
-      if (!updated) {
-        throw new Error('Failed to update leave record');
-      }
-      return updated;
+      Object.assign(existing, createLeaveRecordDto);
+      return this.leaveRecordRepo.save(existing);
     }
-    return this.leaveRecordModel.create(createLeaveRecordDto);
+    return this.leaveRecordRepo.save(this.leaveRecordRepo.create(createLeaveRecordDto as any)) as unknown as Promise<LeaveRecord>;
   }
 
-  // Bulk create leave records
   async bulkCreate(bulkCreateDto: BulkCreateLeaveRecordDto) {
-    const results = {
-      created: 0,
-      updated: 0,
-      errors: [] as string[],
-    };
-
-    for (const leaveRecordData of bulkCreateDto.rows) {
+    const results = { created: 0, updated: 0, errors: [] as string[] };
+    for (const data of bulkCreateDto.rows) {
       try {
-        // Check if record with same ID already exists (duplicate check)
-        const existing = await this.leaveRecordModel.findOne({ id: leaveRecordData.id });
-        if (existing) {
-          // Duplicate found - UPDATE existing record instead of creating new one
-          await this.leaveRecordModel.findByIdAndUpdate(existing._id, leaveRecordData, {
-            new: true,
-          });
-          results.updated++;
-        } else {
-          // New record - CREATE it
-          await this.leaveRecordModel.create(leaveRecordData);
-          results.created++;
-        }
-      } catch (error) {
-        results.errors.push(`Error processing record ID ${leaveRecordData.id}: ${error.message}`);
-      }
+        const existing = data.id != null
+          ? await this.leaveRecordRepo.findOne({ where: { recordId: Number(data.id) } })
+          : null;
+        if (existing) { Object.assign(existing, data); await this.leaveRecordRepo.save(existing); results.updated++; }
+        else { await this.leaveRecordRepo.save(this.leaveRecordRepo.create(data as any)); results.created++; }
+      } catch (error) { results.errors.push(`Error processing record ID ${data.id}: ${error.message}`); }
     }
-
-    return {
-      message: 'Leave records processed successfully',
-      results,
-    };
+    return { message: 'Leave records processed successfully', results };
   }
 
-  // Get all leave records with pagination and shelter filtering
   async findAll(page: number = 1, limit: number = 15, shelterId?: string) {
-    const skip = (page - 1) * limit;
-    const query: any = {};
-    
-    if (shelterId) {
-      query.shelterId = shelterId;
-    }
-
-    const [rows, total] = await Promise.all([
-      this.leaveRecordModel.find(query).sort({ startTimeStr: -1 }).skip(skip).limit(limit).exec(),
-      this.leaveRecordModel.countDocuments(query).exec(),
-    ]);
-
-    return {
-      total,
-      page,
-      limit,
-      rows,
-    };
+    const where: any = {};
+    if (shelterId) where.shelterId = shelterId;
+    const [rows, total] = await this.leaveRecordRepo.findAndCount({ where, order: { startTimeStr: 'DESC' }, skip: (page - 1) * limit, take: limit });
+    return { total, page, limit, rows };
   }
 
-  // Get leave record by ID
   async findById(id: number) {
-    return this.leaveRecordModel.findOne({ id }).exec();
+    return this.leaveRecordRepo.findOne({ where: { recordId: id } });
   }
 
-  // Get leave records by customer ID
   async findByCustomerId(customerId: number) {
-    return this.leaveRecordModel.find({ customerId }).sort({ startTimeStr: -1 }).exec();
+    return this.leaveRecordRepo.find({ where: { customerId }, order: { startTimeStr: 'DESC' } });
   }
 
-  // Get leave records by staff ID
   async findByStaffId(staffId: number) {
-    return this.leaveRecordModel.find({ staffId }).sort({ startTimeStr: -1 }).exec();
+    return this.leaveRecordRepo.find({ where: { staffId }, order: { startTimeStr: 'DESC' } });
   }
 
-  // Get leave records by date range with pagination and shelter filtering
   async findByDateRange(startDate: string, endDate: string, page: number = 1, limit: number = 15, shelterId?: string) {
-    const skip = (page - 1) * limit;
-    const query: any = {
-      startTimeStr: {
-        $gte: startDate,
-        $lte: endDate,
-      },
-    };
-
-    if (shelterId) {
-      query.shelterId = shelterId;
-    }
-
-    const [rows, total] = await Promise.all([
-      this.leaveRecordModel.find(query).sort({ startTimeStr: -1 }).skip(skip).limit(limit).exec(),
-      this.leaveRecordModel.countDocuments(query).exec(),
-    ]);
-
-    return {
-      total,
-      page,
-      limit,
-      rows,
-    };
+    const qb = this.leaveRecordRepo.createQueryBuilder('lr')
+      .where('lr.startTimeStr >= :start AND lr.startTimeStr <= :end', { start: startDate, end: endDate })
+      .orderBy('lr.startTimeStr', 'DESC')
+      .skip((page - 1) * limit).take(limit);
+    if (shelterId) qb.andWhere('lr.shelterId = :shelterId', { shelterId });
+    const [rows, total] = await qb.getManyAndCount();
+    return { total, page, limit, rows };
   }
 
-  // Get leave records by approval status (passed)
   async findByPassedStatus(passed: number) {
-    return this.leaveRecordModel.find({ passed }).sort({ startTimeStr: -1 }).exec();
+    return this.leaveRecordRepo.find({ where: { passed }, order: { startTimeStr: 'DESC' } });
   }
 }
-

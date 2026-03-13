@@ -13,128 +13,107 @@ import {
   ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { ClientsService } from './clients.service';
 import { CreateClientDto } from './dto/create-client.dto';
 import { RemoveClientDto } from './dto/remove-client.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
+@ApiTags('Clients (Local)')
+@ApiBearerAuth()
 @Controller('clients')
 export class ClientsController {
   constructor(private readonly clientsService: ClientsService) { }
 
-  // Only employees can create clients
   @Post()
   @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Create a local client record (staff/employee only)' })
+  @ApiBody({ type: CreateClientDto })
+  @ApiResponse({ status: 201, description: 'Client created' })
+  @ApiResponse({ status: 400, description: 'Employee ID missing or validation error' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 403, description: 'Only employees can create clients' })
   async create(@Body() createClientDto: CreateClientDto, @Request() req: any) {
-    // Only employees (staff role) can create clients
     if (req.user?.role !== 'staff') {
       throw new ForbiddenException('Only employees can create clients');
     }
-
-    // Get employeeId from token
-    const employeeId = req.user?.employeeId; // Use employeeId, not userId
-
+    const employeeId = req.user?.employeeId;
     if (!employeeId) {
       throw new BadRequestException('Employee ID not found in token');
     }
-
-    // Remove shelterId from DTO if present - service will get it from employee record
     delete createClientDto.shelterId;
-
-    // Service will:
-    // 1. Find the employee by employeeId
-    // 2. Get the employee's shelterId (from employee record)
-    // 3. Set both shelterId and createdByEmployeeId on the client
-    // NOTE: shelterId is ONLY for our local database - NEVER sent to any external API
     return this.clientsService.create(createClientDto, employeeId);
   }
 
-  // Shelter can see all clients from their employees, Employee can see only their own
   @Get()
   @HttpCode(HttpStatus.OK)
-  async findAll(
-    @Request() req: any,
-    @Query('shelterId') shelterIdParam?: string,
-    @Query('search') search?: string,
-  ) {
-    // If no query parameters provided, return all clients (for reset functionality)
-    if (!shelterIdParam && !search) {
-      return this.clientsService.findAll();
-    }
-
-    // If query parameters are provided, apply filters
+  @ApiOperation({ summary: 'List all clients, optionally filtered by shelterId or search term' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID' })
+  @ApiQuery({ name: 'search',    required: false, description: 'Search by name, email, or phone' })
+  @ApiResponse({ status: 200, description: 'Array of client records' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findAll(@Request() req: any, @Query('shelterId') shelterIdParam?: string, @Query('search') search?: string) {
+    if (!shelterIdParam && !search) return this.clientsService.findAll();
     return this.clientsService.findAll(shelterIdParam, search);
   }
 
   @Get(':id')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get a single client by ID (staff see only their own; shelter sees all in their shelter)' })
+  @ApiParam({ name: 'id', description: 'Client MongoDB ObjectId' })
+  @ApiResponse({ status: 200, description: 'Client object' })
+  @ApiResponse({ status: 400, description: 'Shelter ID missing' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findOne(@Param('id') id: string, @Request() req: any) {
     const shelterId = req.user?.shelterId;
-    const employeeId = req.user?.employeeId; // Use employeeId, not userId
+    const employeeId = req.user?.employeeId;
     const userRole = req.user?.role;
-
-    if (!shelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
-    }
-
-    // If employee, verify the client belongs to them
-    if (userRole === 'staff' && employeeId) {
-      return this.clientsService.findOneByEmployee(id, employeeId, shelterId);
-    }
-
-    // Shelter can see any client from their shelter
+    if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
+    if (userRole === 'staff' && employeeId) return this.clientsService.findOneByEmployee(id, employeeId, shelterId);
     return this.clientsService.findOne(id, shelterId);
   }
 
   @Put(':id')
   @HttpCode(HttpStatus.OK)
-  async update(
-    @Param('id') id: string,
-    @Body() updateData: Partial<CreateClientDto>,
-    @Request() req: any,
-  ) {
+  @ApiOperation({ summary: 'Update a client record' })
+  @ApiParam({ name: 'id', description: 'Client MongoDB ObjectId' })
+  @ApiBody({ type: CreateClientDto })
+  @ApiResponse({ status: 200, description: 'Client updated' })
+  @ApiResponse({ status: 400, description: 'Shelter ID missing' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async update(@Param('id') id: string, @Body() updateData: Partial<CreateClientDto>, @Request() req: any) {
     const shelterId = req.user?.shelterId;
-    const employeeId = req.user?.employeeId; // Use employeeId, not userId
+    const employeeId = req.user?.employeeId;
     const userRole = req.user?.role;
-
-    if (!shelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
-    }
-
-    // If employee, verify the client belongs to them
-    if (userRole === 'staff' && employeeId) {
-      return this.clientsService.updateByEmployee(id, employeeId, shelterId, updateData);
-    }
-
-    // Shelter can update any client from their shelter
+    if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
+    if (userRole === 'staff' && employeeId) return this.clientsService.updateByEmployee(id, employeeId, shelterId, updateData);
     return this.clientsService.update(id, shelterId, updateData);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Delete a client record' })
+  @ApiParam({ name: 'id', description: 'Client MongoDB ObjectId' })
+  @ApiResponse({ status: 200, description: 'Client deleted' })
+  @ApiResponse({ status: 400, description: 'Shelter ID missing' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async remove(@Param('id') id: string, @Request() req: any) {
     const shelterId = req.user?.shelterId;
-    const employeeId = req.user?.employeeId; // Use employeeId, not userId
+    const employeeId = req.user?.employeeId;
     const userRole = req.user?.role;
-
-    if (!shelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
-    }
-
-    // If employee, verify the client belongs to them
-    if (userRole === 'staff' && employeeId) {
-      return this.clientsService.removeByEmployee(id, employeeId, shelterId);
-    }
-
-    // Shelter can delete any client from their shelter
+    if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
+    if (userRole === 'staff' && employeeId) return this.clientsService.removeByEmployee(id, employeeId, shelterId);
     return this.clientsService.remove(id, shelterId);
   }
 
   @Post('remove')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Remove clients by enrollId array (also removes from external device if applicable)' })
+  @ApiBody({ type: RemoveClientDto })
+  @ApiResponse({ status: 200, description: 'Clients removed' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async removeClient(@Body() removeClientDto: RemoveClientDto, @Request() req: any) {
     try {
-      // Get shelterId from token if available
       const shelterId = req.user?.shelterId;
       return await this.clientsService.removeClient(removeClientDto, shelterId);
     } catch (error) {
@@ -142,4 +121,3 @@ export class ClientsController {
     }
   }
 }
-

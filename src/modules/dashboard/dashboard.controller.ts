@@ -7,76 +7,59 @@ import {
   HttpStatus,
   BadRequestException,
 } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { DashboardService } from './dashboard.service';
 
+@ApiTags('Dashboard')
+@ApiBearerAuth()
 @Controller('dashboard')
 export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) { }
 
   @Get()
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get role-appropriate dashboard summary (admin / shelter / staff – determined from JWT)' })
+  @ApiResponse({ status: 200, description: 'Dashboard summary object (structure varies by role)' })
+  @ApiResponse({ status: 400, description: 'User role, shelter ID, or employee ID missing from token' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getDashboard(@Request() req: any) {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
-
-    if (!userRole) {
-      throw new BadRequestException('User role not found in token');
-    }
-
-    // Admin dashboard
-    if (userRole === 'admin') {
-      return this.dashboardService.getAdminDashboard();
-    }
-
-    // Shelter dashboard
+    if (!userRole) throw new BadRequestException('User role not found in token');
+    if (userRole === 'admin') return this.dashboardService.getAdminDashboard();
     if (userRole === 'shelter') {
-      if (!shelterId) {
-        throw new BadRequestException('Shelter ID not found in token');
-      }
+      if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
       return this.dashboardService.getShelterDashboard(shelterId);
     }
-
-    // Employee dashboard
     if (userRole === 'staff') {
-      if (!employeeId || !shelterId) {
-        throw new BadRequestException('Employee ID or Shelter ID not found in token');
-      }
+      if (!employeeId || !shelterId) throw new BadRequestException('Employee ID or Shelter ID not found in token');
       return this.dashboardService.getEmployeeDashboard(employeeId, shelterId);
     }
-
     throw new BadRequestException('Invalid user role');
   }
 
   @Get('occupancy')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get bed occupancy report for the current shelter (or all shelters for admin)' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin only)' })
+  @ApiResponse({ status: 200, description: 'Occupancy report data' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getOccupancyReport(@Request() req: any, @Query() query: any) {
-    // Pass entire query object to support filtering by shelterId
     return this.dashboardService.getOccupancyReport(req.user, query);
   }
 
   @Get('clients-report')
   @HttpCode(HttpStatus.OK)
-  async getClientsReport(
-    @Request() req: any,
-    @Query('period') period?: string, // week, month, quarter, year
-    @Query('shelterId') shelterId?: string,
-  ) {
+  @ApiOperation({ summary: 'Get client intake/registration trend report for a given period' })
+  @ApiQuery({ name: 'period',    required: false, example: 'month', enum: ['week', 'month', 'quarter', 'year'], description: 'Reporting period (default: month)' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin only)' })
+  @ApiResponse({ status: 200, description: 'Client report with counts grouped by period' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async getClientsReport(@Request() req: any, @Query('period') period?: string, @Query('shelterId') shelterId?: string) {
     const userRole = req.user?.role;
     const userShelterId = req.user?.shelterId;
-
-    let filterShelterId: string | undefined;
-
-    if (userRole === 'admin') {
-      // Admin can filter by any shelter or see all
-      filterShelterId = shelterId;
-    } else {
-      // Shelter/Staff - always use their own shelterId from token
-      filterShelterId = userShelterId;
-    }
-
+    const filterShelterId = userRole === 'admin' ? shelterId : userShelterId;
     return this.dashboardService.getClientsReport(period || 'month', filterShelterId);
   }
 }
-
-

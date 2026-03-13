@@ -1,40 +1,49 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
-export type DepartmentDocument = Department & Document;
-
-@Schema({ timestamps: true, collection: 'departments' })
+@Entity('departments')
 export class Department {
-  @Prop()
-  id?: number;
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-  @Prop({ required: true })
+  @Column({ nullable: true, type: 'int' })
+  departmentId?: number; // original 'id' from YUNATT
+
+  @Column()
   name: string;
 
-  @Prop()
+  @Column({ nullable: true })
   code?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   phone?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   createDate?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   createDateStr?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   remark?: string;
 
-  @Prop({ type: Number })
+  @Column({ nullable: true, type: 'int' })
   parentId?: number;
 
-  @Prop()
+  @Column({ nullable: true, type: 'int' })
   customerId?: number;
 
-  @Prop({ type: Types.ObjectId, ref: 'Shelter' })
-  shelterId?: Types.ObjectId;
+  @Column({ nullable: true })
+  shelterId?: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const DepartmentSchema = SchemaFactory.createForClass(Department);
-

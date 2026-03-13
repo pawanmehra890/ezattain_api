@@ -10,6 +10,7 @@ import {
   HttpStatus,
   BadRequestException,
 } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { UsersService } from './users.service';
 import { UsersCronService } from './users-cron.service';
 import { CreateUserDto } from './dto/create-user.dto';
@@ -20,6 +21,8 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
+@ApiTags('Clients (Users)')
+@ApiBearerAuth()
 @Controller('users')
 export class UsersController {
   constructor(
@@ -29,17 +32,38 @@ export class UsersController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Create a single client/user record (internal sync use)' })
+  @ApiBody({ type: CreateUserDto })
+  @ApiResponse({ status: 201, description: 'User created successfully' })
+  @ApiResponse({ status: 400, description: 'Validation error' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async create(@Body() createUserDto: CreateUserDto) {
     return this.usersService.create(createUserDto);
   }
 
   @Post('bulk')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Bulk-create client/user records (internal sync use)' })
+  @ApiBody({ type: BulkCreateUserDto })
+  @ApiResponse({ status: 200, description: 'Users created successfully' })
+  @ApiResponse({ status: 400, description: 'Validation error' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async bulkCreate(@Body() bulkCreateDto: BulkCreateUserDto) {
     return this.usersService.bulkCreate(bulkCreateDto);
   }
 
   @Get()
+  @ApiOperation({ summary: 'List clients – admin sees all (optional filters); shelter/staff see their own shelter' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin only)' })
+  @ApiQuery({ name: 'clientId', required: false, description: 'Filter by client ID' })
+  @ApiQuery({ name: 'mobile', required: false, description: 'Filter by mobile number' })
+  @ApiQuery({ name: 'roomNumber', required: false, description: 'Filter by room number' })
+  @ApiQuery({ name: 'search', required: false, description: 'Search by name, enrollId, or staffNumber' })
+  @ApiQuery({ name: 'pageNum', required: false, example: 1, description: 'Page number (default: 1)' })
+  @ApiQuery({ name: 'limit', required: false, example: 50, description: 'Results per page (default: 50)' })
+  @ApiResponse({ status: 200, description: 'Paginated list of clients' })
+  @ApiResponse({ status: 400, description: 'Shelter ID missing from token or invalid role' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findAll(
     @Request() req: any,
     @Query('shelterId') shelterIdParam?: string,
@@ -52,14 +76,11 @@ export class UsersController {
   ) {
     const userRole = req.user?.role;
     const tokenShelterId = req.user?.shelterId;
-    const employeeId = req.user?.employeeId;
 
-    // Parse pagination parameters
     const page = pageNum ? parseInt(pageNum, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 50;
 
     if (userRole === 'admin') {
-      // Admin can see all users, optionally filtered by shelterId, clientId, mobile, roomNumber, search
       return this.usersService.findAll(shelterIdParam, clientId, mobile, roomNumber, search, page, limitNum);
     }
 
@@ -68,11 +89,8 @@ export class UsersController {
     }
 
     if (userRole === 'staff') {
-      // Employee: see all users in their shelter (shelterId from token, ignore query param)
-      // Changed: Employees now see all shelter clients, not just the ones they created
       return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum);
     } else if (userRole === 'shelter') {
-      // Shelter: see all users in their shelter (shelterId from token, ignore query param)
       return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum);
     }
 
@@ -80,31 +98,47 @@ export class UsersController {
   }
 
   @Get('enroll/:enrollId')
+  @ApiOperation({ summary: 'Find a client by enroll ID' })
+  @ApiParam({ name: 'enrollId', description: 'Client enroll ID', example: '1001' })
+  @ApiResponse({ status: 200, description: 'Client object' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findByEnrollId(@Param('enrollId') enrollId: string) {
     return this.usersService.findByEnrollId(enrollId);
   }
 
-  @Get(':id')
-  async findById(@Param('id') id: string) {
-    return this.usersService.findById(parseInt(id, 10));
-  }
-
   @Get('customer/:customerId')
+  @ApiOperation({ summary: 'Find a client by customer ID' })
+  @ApiParam({ name: 'customerId', description: 'Numeric customer ID', example: '42' })
+  @ApiResponse({ status: 200, description: 'Client object' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findByCustomerId(@Param('customerId') customerId: string) {
     return this.usersService.findByCustomerId(parseInt(customerId, 10));
   }
 
   @Get('department/:departmentId')
+  @ApiOperation({ summary: 'Find clients by department ID' })
+  @ApiParam({ name: 'departmentId', description: 'Numeric department ID', example: '3' })
+  @ApiResponse({ status: 200, description: 'List of clients in the department' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findByDepartmentId(@Param('departmentId') departmentId: string) {
     return this.usersService.findByDepartmentId(parseInt(departmentId, 10));
   }
 
   @Get('staff-number/:staffNumber')
+  @ApiOperation({ summary: 'Find a client by staff number' })
+  @ApiParam({ name: 'staffNumber', description: 'Staff number string', example: 'STF-0042' })
+  @ApiResponse({ status: 200, description: 'Client object' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findByStaffNumber(@Param('staffNumber') staffNumber: string) {
     return this.usersService.findByStaffNumber(staffNumber);
   }
 
   @Get('bed-history/client/:clientId')
+  @ApiOperation({ summary: 'Get bed assignment history for a client (admin/shelter/staff)' })
+  @ApiParam({ name: 'clientId', description: 'Client UUID or ID', example: 'client-uuid-1234' })
+  @ApiResponse({ status: 200, description: 'Array of bed history records' })
+  @ApiResponse({ status: 400, description: 'Insufficient role or missing shelter ID' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getBedHistoryByClientId(
     @Param('clientId') clientId: string,
     @Request() req: any,
@@ -112,22 +146,23 @@ export class UsersController {
     const userRole = req.user?.role;
     const tokenShelterId = req.user?.shelterId;
 
-    // Admin, shelter, and staff can access bed history
     if (userRole !== 'admin' && userRole !== 'shelter' && userRole !== 'staff') {
       throw new BadRequestException('Only admin, shelter, and staff users can access bed history');
     }
 
-    // Admin can access any client (no shelterId restriction)
-    // Shelter and staff need shelterId
     if (userRole !== 'admin' && !tokenShelterId) {
       throw new BadRequestException('Shelter ID not found in token');
     }
 
-    // Pass shelterId for shelter/staff, undefined for admin
     return this.usersService.getBedHistoryByClientId(clientId, userRole === 'admin' ? undefined : tokenShelterId);
   }
 
   @Get('bed-history/enroll/:enrollId')
+  @ApiOperation({ summary: 'Get bed assignment history for a client by enroll ID (admin/shelter/staff)' })
+  @ApiParam({ name: 'enrollId', description: 'Client enroll ID', example: '1001' })
+  @ApiResponse({ status: 200, description: 'Array of bed history records' })
+  @ApiResponse({ status: 400, description: 'Insufficient role or missing shelter ID' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getBedHistoryByEnrollId(
     @Param('enrollId') enrollId: string,
     @Request() req: any,
@@ -135,23 +170,31 @@ export class UsersController {
     const userRole = req.user?.role;
     const tokenShelterId = req.user?.shelterId;
 
-    // Admin, shelter, and staff can access bed history
     if (userRole !== 'admin' && userRole !== 'shelter' && userRole !== 'staff') {
       throw new BadRequestException('Only admin, shelter, and staff users can access bed history');
     }
 
-    // Admin can access any user (no shelterId restriction)
-    // Shelter and staff need shelterId
     if (userRole !== 'admin' && !tokenShelterId) {
       throw new BadRequestException('Shelter ID not found in token');
     }
 
-    // Pass shelterId for shelter/staff, undefined for admin
     return this.usersService.getBedHistoryByEnrollId(enrollId, userRole === 'admin' ? undefined : tokenShelterId);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Find a client by numeric ID' })
+  @ApiParam({ name: 'id', description: 'Numeric user/client ID', example: '5' })
+  @ApiResponse({ status: 200, description: 'Client object' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findById(@Param('id') id: string) {
+    return this.usersService.findById(parseInt(id, 10));
   }
 
   @Post('sync-now')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Manually trigger a data sync from the external attendance device API' })
+  @ApiResponse({ status: 200, description: 'Sync triggered successfully' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async syncNow() {
     try {
       await this.usersCronService.triggerSync();
@@ -163,14 +206,17 @@ export class UsersController {
 
   @Post('add')
   @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Add / register a new client to the shelter (shelter/staff only)' })
+  @ApiBody({ type: AddUserDto })
+  @ApiResponse({ status: 201, description: 'Client added successfully' })
+  @ApiResponse({ status: 400, description: 'Role restriction or missing shelter ID' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async addUser(@Body() addUserDto: AddUserDto, @Request() req: any) {
     try {
-      // Get shelterId and employeeId from token
       const shelterId = req.user?.shelterId;
       const employeeId = req.user?.employeeId;
       const userRole = req.user?.role;
 
-      // Only shelter and staff users can add users
       if (userRole !== 'shelter' && userRole !== 'staff') {
         throw new BadRequestException('Only shelter and staff users can add users');
       }
@@ -187,6 +233,11 @@ export class UsersController {
 
   @Post('remove')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Remove / discharge one or more clients by enroll ID array' })
+  @ApiBody({ type: RemoveUserDto })
+  @ApiResponse({ status: 200, description: 'Clients removed successfully' })
+  @ApiResponse({ status: 400, description: 'Validation error' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async removeUser(@Body() removeUserDto: RemoveUserDto) {
     try {
       return await this.usersService.removeUser(removeUserDto);
@@ -197,6 +248,11 @@ export class UsersController {
 
   @Post('update')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Update a client record by enroll ID' })
+  @ApiBody({ type: UpdateUserDto })
+  @ApiResponse({ status: 200, description: 'Client updated successfully' })
+  @ApiResponse({ status: 400, description: 'Validation error' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async updateUser(@Body() updateUserDto: UpdateUserDto) {
     try {
       return await this.usersService.updateUser(updateUserDto);
@@ -207,14 +263,17 @@ export class UsersController {
 
   @Post('bulk-upload')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Bulk-add clients from a Base64-encoded Excel file (shelter/staff only)' })
+  @ApiBody({ type: UploadExcelDto })
+  @ApiResponse({ status: 200, description: 'Bulk upload result with created/skipped counts' })
+  @ApiResponse({ status: 400, description: 'Role restriction, missing shelter ID, or invalid file' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async bulkUpload(@Body() uploadExcelDto: UploadExcelDto, @Request() req: any) {
     try {
-      // Get shelterId and employeeId from token
       const shelterId = req.user?.shelterId;
       const employeeId = req.user?.employeeId;
       const userRole = req.user?.role;
 
-      // Only shelter and staff users can upload users
       if (userRole !== 'shelter' && userRole !== 'staff') {
         throw new BadRequestException('Only shelter and staff users can upload users');
       }
@@ -229,4 +288,3 @@ export class UsersController {
     }
   }
 }
-

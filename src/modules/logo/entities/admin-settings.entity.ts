@@ -1,18 +1,30 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+  Index,
+} from 'typeorm';
 
-export type AdminSettingsDocument = AdminSettings & Document;
-
-@Schema({ timestamps: true, collection: 'admin_settings' })
+@Entity('admin_settings')
 export class AdminSettings {
-  @Prop({ required: true, unique: true, default: 'default' })
-  key: string; // Always 'default' - single document for all admin settings
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-  @Prop()
-  logo?: string; // Admin logo URL stored in Cloudinary
+  @Index({ unique: true })
+  @Column({ unique: true, default: 'default' })
+  key: string;
 
-  @Prop()
-  updatedBy?: string; // User ID who last updated the settings
+  @Column({ nullable: true })
+  logo?: string;
+
+  @Column({ nullable: true })
+  updatedBy?: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const AdminSettingsSchema = SchemaFactory.createForClass(AdminSettings);

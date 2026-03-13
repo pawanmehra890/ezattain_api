@@ -1,7 +1,7 @@
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
-import { WorkOrderCategory, WorkOrderCategoryDocument } from './entities/work-order-category.entity';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { WorkOrderCategory } from './entities/work-order-category.entity';
 import { CreateWorkOrderCategoryDto } from './dto/create-work-order-category.dto';
 import { UpdateWorkOrderCategoryDto } from './dto/update-work-order-category.dto';
 
@@ -10,171 +10,54 @@ export class WorkOrderCategoryService {
     private readonly logger = new Logger(WorkOrderCategoryService.name);
 
     constructor(
-        @InjectModel(WorkOrderCategory.name)
-        private workOrderCategoryModel: Model<WorkOrderCategoryDocument>,
+        @InjectRepository(WorkOrderCategory)
+        private categoryRepo: Repository<WorkOrderCategory>,
     ) { }
 
-    /**
-     * Create a new work order category (shelter-specific)
-     */
     async create(createCategoryDto: CreateWorkOrderCategoryDto, shelterId: string) {
-        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
-            throw new BadRequestException('Valid shelter ID is required');
-        }
-
-        const categoryData: any = {
-            name: createCategoryDto.name,
-            isActive: createCategoryDto.isActive ?? true,
-            shelterId: new Types.ObjectId(shelterId),
-        };
-
-        const categoryRecord = new this.workOrderCategoryModel(categoryData);
-        const savedCategory = await categoryRecord.save();
-
-        this.logger.log(`Work order category created: ${savedCategory._id} for shelter ${shelterId}`);
-        return savedCategory;
+        if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
+        const category = this.categoryRepo.create({ name: createCategoryDto.name, isActive: createCategoryDto.isActive ?? true, shelterId });
+        const saved = await this.categoryRepo.save(category);
+        this.logger.log(`Work order category created: ${saved.id} for shelter ${shelterId}`);
+        return saved;
     }
 
-    /**
-     * Get all categories for a shelter
-     */
     async findAll(shelterId: string) {
-        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
-            throw new BadRequestException('Valid shelter ID is required');
-        }
-
-        const [categories, totalCount, activeCount] = await Promise.all([
-            this.workOrderCategoryModel
-                .find({ shelterId: new Types.ObjectId(shelterId) })
-                .populate('shelterId', 'name code')
-                .sort({ createdAt: -1 })
-                .exec(),
-            this.workOrderCategoryModel.countDocuments({ shelterId: new Types.ObjectId(shelterId) }).exec(),
-            this.workOrderCategoryModel.countDocuments({
-                shelterId: new Types.ObjectId(shelterId),
-                isActive: true
-            }).exec(),
-        ]);
-
-        return {
-            data: categories,
-            total: totalCount,
-            active: activeCount,
-            inactive: totalCount - activeCount,
-        };
+        if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
+        const [data, total] = await this.categoryRepo.findAndCount({ where: { shelterId }, order: { createdAt: 'DESC' } });
+        const active = data.filter(c => c.isActive).length;
+        return { data, total, active, inactive: total - active };
     }
 
-    /**
-     * Get all active categories for a shelter
-     */
-    async findActiveCategories(shelterId: string): Promise<WorkOrderCategoryDocument[]> {
-        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
-            throw new BadRequestException('Valid shelter ID is required');
-        }
-
-        const activeCategories = await this.workOrderCategoryModel
-            .find({
-                shelterId: new Types.ObjectId(shelterId),
-                isActive: true,
-            })
-            .sort({ name: 1 })
-            .exec();
-
-        return activeCategories;
+    async findActiveCategories(shelterId: string): Promise<WorkOrderCategory[]> {
+        if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
+        return this.categoryRepo.find({ where: { shelterId, isActive: true }, order: { name: 'ASC' } });
     }
 
-    /**
-     * Get a single category by ID (must belong to the shelter)
-     */
     async findOne(id: string, shelterId: string) {
-        if (!Types.ObjectId.isValid(id)) {
-            throw new BadRequestException('Invalid category ID');
-        }
-
-        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
-            throw new BadRequestException('Valid shelter ID is required');
-        }
-
-        const categoryRecord = await this.workOrderCategoryModel
-            .findOne({
-                _id: new Types.ObjectId(id),
-                shelterId: new Types.ObjectId(shelterId),
-            })
-            .populate('shelterId', 'name code')
-            .exec();
-
-        if (!categoryRecord) {
-            throw new NotFoundException(`Category with ID ${id} not found`);
-        }
-
-        return categoryRecord;
+        if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
+        const category = await this.categoryRepo.findOne({ where: { id, shelterId } });
+        if (!category) throw new NotFoundException(`Category with ID ${id} not found`);
+        return category;
     }
 
-    /**
-     * Update a category (must belong to the shelter)
-     */
     async update(id: string, updateCategoryDto: UpdateWorkOrderCategoryDto, shelterId: string) {
-        if (!Types.ObjectId.isValid(id)) {
-            throw new BadRequestException('Invalid category ID');
-        }
-
-        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
-            throw new BadRequestException('Valid shelter ID is required');
-        }
-
-        const categoryRecord = await this.workOrderCategoryModel
-            .findOne({
-                _id: new Types.ObjectId(id),
-                shelterId: new Types.ObjectId(shelterId),
-            })
-            .exec();
-
-        if (!categoryRecord) {
-            throw new NotFoundException(`Category with ID ${id} not found`);
-        }
-
-        // Update only provided fields
-        if (updateCategoryDto.name !== undefined) {
-            categoryRecord.name = updateCategoryDto.name;
-        }
-        if (updateCategoryDto.isActive !== undefined) {
-            categoryRecord.isActive = updateCategoryDto.isActive;
-        }
-
-        const updatedCategory = await categoryRecord.save();
+        if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
+        const category = await this.categoryRepo.findOne({ where: { id, shelterId } });
+        if (!category) throw new NotFoundException(`Category with ID ${id} not found`);
+        if (updateCategoryDto.name !== undefined) category.name = updateCategoryDto.name;
+        if (updateCategoryDto.isActive !== undefined) category.isActive = updateCategoryDto.isActive;
+        const updated = await this.categoryRepo.save(category);
         this.logger.log(`Work order category updated: ${id}`);
-
-        return updatedCategory;
+        return updated;
     }
 
-    /**
-     * Delete a category (must belong to the shelter)
-     */
     async remove(id: string, shelterId: string) {
-        if (!Types.ObjectId.isValid(id)) {
-            throw new BadRequestException('Invalid category ID');
-        }
-
-        if (!shelterId || !Types.ObjectId.isValid(shelterId)) {
-            throw new BadRequestException('Valid shelter ID is required');
-        }
-
-        const categoryRecord = await this.workOrderCategoryModel
-            .findOneAndDelete({
-                _id: new Types.ObjectId(id),
-                shelterId: new Types.ObjectId(shelterId),
-            })
-            .exec();
-
-        if (!categoryRecord) {
-            throw new NotFoundException(`Category with ID ${id} not found`);
-        }
-
+        if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
+        const category = await this.categoryRepo.findOne({ where: { id, shelterId } });
+        if (!category) throw new NotFoundException(`Category with ID ${id} not found`);
+        await this.categoryRepo.remove(category);
         this.logger.log(`Work order category deleted: ${id}`);
-
-        return {
-            message: 'Category deleted successfully',
-            id: id,
-        };
+        return { message: 'Category deleted successfully', id };
     }
 }

@@ -10,67 +10,33 @@ import {
     UseGuards,
     Request,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { DepartmentsService } from './departments.service';
 import { DepartmentCronService } from './departments-cron.service';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { BulkCreateDepartmentDto } from './dto/bulk-create-department.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
-import { Shelter, ShelterDocument } from '../shelters/entities/shelter.entity';
+import { Shelter } from '../shelters/entities/shelter.entity';
 
+@ApiTags('Departments')
+@ApiBearerAuth()
 @Controller('departments')
 @UseGuards(JwtAuthGuard)
 export class DepartmentsController {
     constructor(
         private readonly departmentsService: DepartmentsService,
         private readonly departmentCronService: DepartmentCronService,
-        @InjectModel(Shelter.name) private readonly shelterModel: Model<ShelterDocument>,
+        @InjectRepository(Shelter) private readonly shelterRepo: Repository<Shelter>,
     ) { }
-
-    @Post()
-    @HttpCode(HttpStatus.CREATED)
-    async create(@Body() createDepartmentDto: CreateDepartmentDto, @Request() req: any) {
-        const shelterId = req.user?.shelterId;
-        return this.departmentsService.create(createDepartmentDto, shelterId);
-    }
-
-    @Post('bulk')
-    @HttpCode(HttpStatus.OK)
-    async bulkCreate(@Body() bulkCreateDto: BulkCreateDepartmentDto) {
-        return this.departmentsService.bulkCreate(bulkCreateDto);
-    }
-
-    @Get()
-    async findAll(@Request() req: any, @Query('shelterId') queryShelterId?: string) {
-        const userShelterId = req.user?.shelterId;
-        const shelterId = userShelterId || queryShelterId || undefined;
-
-        if (shelterId) {
-            // Look up the shelter's customerId and filter departments by it
-            const shelter = await this.shelterModel.findById(shelterId).exec();
-            if (shelter?.customerId) {
-                return this.departmentsService.findByCustomerId(parseInt(shelter.customerId, 10));
-            }
-        }
-
-        // Admin with no shelterId selected — return all
-        return this.departmentsService.findAll();
-    }
-
-    @Get(':id')
-    async findById(@Param('id') id: string) {
-        return this.departmentsService.findById(parseInt(id, 10));
-    }
-
-    @Get('customer/:customerId')
-    async findByCustomerId(@Param('customerId') customerId: string) {
-        return this.departmentsService.findByCustomerId(parseInt(customerId, 10));
-    }
 
     @Post('sync-now')
     @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Manually trigger departments sync from external device API' })
+    @ApiResponse({ status: 200, description: 'Sync triggered successfully' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
     async syncNow() {
         try {
             await this.departmentCronService.triggerSync();
@@ -79,5 +45,60 @@ export class DepartmentsController {
             throw ApiErrorHandler.handleSyncError(error);
         }
     }
-}
 
+    @Post('bulk')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Bulk-create department records (device sync use)' })
+    @ApiBody({ type: BulkCreateDepartmentDto })
+    @ApiResponse({ status: 200, description: 'Departments created' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async bulkCreate(@Body() bulkCreateDto: BulkCreateDepartmentDto) {
+        return this.departmentsService.bulkCreate(bulkCreateDto);
+    }
+
+    @Post()
+    @HttpCode(HttpStatus.CREATED)
+    @ApiOperation({ summary: 'Create a single department (shelter-scoped from token)' })
+    @ApiBody({ type: CreateDepartmentDto })
+    @ApiResponse({ status: 201, description: 'Department created' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async create(@Body() createDepartmentDto: CreateDepartmentDto, @Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        return this.departmentsService.create(createDepartmentDto, shelterId);
+    }
+
+    @Get('customer/:customerId')
+    @ApiOperation({ summary: 'Get departments for a specific customer ID' })
+    @ApiParam({ name: 'customerId', description: 'Numeric customer ID', example: '99' })
+    @ApiResponse({ status: 200, description: 'Array of departments' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async findByCustomerId(@Param('customerId') customerId: string) {
+        return this.departmentsService.findByCustomerId(parseInt(customerId, 10));
+    }
+
+    @Get()
+    @ApiOperation({ summary: 'List all departments (filtered by shelter customer ID if token has shelterId)' })
+    @ApiQuery({ name: 'shelterId', required: false, description: 'Override shelter ID (admin)' })
+    @ApiResponse({ status: 200, description: 'Array of departments' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async findAll(@Request() req: any, @Query('shelterId') queryShelterId?: string) {
+        const userShelterId = req.user?.shelterId;
+        const shelterId = userShelterId || queryShelterId || undefined;
+        if (shelterId) {
+            const shelter = await this.shelterRepo.findOneBy({ id: shelterId });
+            if (shelter?.customerId) {
+                return this.departmentsService.findByCustomerId(parseInt(shelter.customerId, 10));
+            }
+        }
+        return this.departmentsService.findAll();
+    }
+
+    @Get(':id')
+    @ApiOperation({ summary: 'Get a single department by numeric ID' })
+    @ApiParam({ name: 'id', description: 'Numeric department ID', example: '5' })
+    @ApiResponse({ status: 200, description: 'Department object' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async findById(@Param('id') id: string) {
+        return this.departmentsService.findById(parseInt(id, 10));
+    }
+}

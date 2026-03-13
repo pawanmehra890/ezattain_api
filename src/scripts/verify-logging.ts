@@ -5,8 +5,8 @@ import { DepartmentCronService } from '../modules/departments/departments-cron.s
 import { ClientsService } from '../modules/clients/clients.service';
 import { DevicesService } from '../modules/devices/devices.service';
 import { ApiSyncLog } from '../common/entities/api-sync-log.entity';
-import { getModelToken } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { getRepositoryToken } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 
 async function bootstrap() {
     const app = await NestFactory.createApplicationContext(AppModule);
@@ -90,14 +90,17 @@ async function bootstrap() {
         }
 
         // 5. Check Logs in DB
-        const apiSyncLogModel = app.get<Model<ApiSyncLog>>(getModelToken(ApiSyncLog.name));
+        const apiSyncLogRepo = app.get<Repository<ApiSyncLog>>(getRepositoryToken(ApiSyncLog));
 
         // Give a moment for async logs to write if non-blocking
         await new Promise(r => setTimeout(r, 2000));
 
-        const recentLogs = await apiSyncLogModel.find({
-            startTime: { $gt: new Date(Date.now() - 60000) } // Last 1 minute
-        }).sort({ startTime: -1 }).lean().exec();
+        const oneMinuteAgo = new Date(Date.now() - 60000);
+        const recentLogs = await apiSyncLogRepo
+          .createQueryBuilder('log')
+          .where('log.createdAt > :since', { since: oneMinuteAgo })
+          .orderBy('log.createdAt', 'DESC')
+          .getMany();
 
         logger.log(`\n\n=== VERIFICATION RESULTS ===`);
         logger.log(`Found ${recentLogs.length} logs created in the last minute.`);

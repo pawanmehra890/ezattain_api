@@ -1,68 +1,76 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
-export type WorkOrderDocument = WorkOrder & Document;
-
-@Schema({ timestamps: true, collection: 'work_orders' })
+@Entity('work_orders')
 export class WorkOrder {
-  @Prop({ unique: true, sparse: true })
-  workOrderNumber?: string; // Human-readable ID e.g. WO102-000001
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-  @Prop()
-  email?: string; // Optional; notifications use emails array from request
+  @Column({ nullable: true, unique: true })
+  workOrderNumber?: string;
 
-  @Prop()
+  @Column({ nullable: true })
+  email?: string;
+
+  @Column({ nullable: true })
   firstName: string;
 
-  @Prop()
+  @Column({ nullable: true })
   lastName: string;
 
-  @Prop({ required: true })
+  @Column()
   title: string;
 
-  @Prop()
+  @Column({ nullable: true, type: 'int' })
   floor?: number;
 
-  @Prop()
+  @Column({ nullable: true })
   roomNo?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   bedNo?: string;
 
-  @Prop({ required: true })
-  priorityLevel: string; // e.g., 'low', 'medium', 'high', 'urgent'
+  @Column()
+  priorityLevel: string;
 
-  @Prop({ type: Types.ObjectId, ref: 'WorkOrderCategory' })
-  categoryId?: Types.ObjectId;
+  @Column({ nullable: true })
+  categoryId?: string;
 
-  @Prop({ required: true })
+  @Column({ type: 'timestamptz' })
   requestDate: Date;
 
-  @Prop()
+  @Column({ nullable: true, type: 'text' })
   description?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   workCompletedBy?: string;
 
-  @Prop()
+  @Column({ nullable: true, type: 'timestamptz' })
   completedDate?: Date;
 
-  @Prop({ default: false })
+  @Column({ default: false })
   completedWorkInspected: boolean;
 
-  @Prop()
+  @Column({ nullable: true, type: 'timestamptz' })
   completedWorkInspectedDate?: Date;
 
-  // Relationships
-  @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })
-  shelterId: Types.ObjectId;
+  @Column()
+  shelterId: string;
 
-  @Prop({ default: 'pending' })
-  status: string; // 'pending', 'in_progress', 'completed', 'cancelled'
+  @Column({ default: 'pending' })
+  status: string;
 
-  // Track who created this work order (for employees to see only their own)
-  @Prop({ type: Types.ObjectId, ref: 'Employee', required: false })
-  createdBy?: Types.ObjectId; // Employee ID who created this work order
+  @Column({ nullable: true })
+  createdBy?: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const WorkOrderSchema = SchemaFactory.createForClass(WorkOrder);

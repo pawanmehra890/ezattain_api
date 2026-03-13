@@ -1,11 +1,11 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
-import { MongooseModule } from '@nestjs/mongoose';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+// import { MongooseModule } from '@nestjs/mongoose';
 import { ScheduleModule } from '@nestjs/schedule';
 import { APP_GUARD } from '@nestjs/core';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
-import { getDatabaseConfig } from './config/database.config';
+// import { getDatabaseConfig } from './config/database.config';
 import { AuthModule } from './modules/auth/auth.module';
 import { RoomsModule } from './modules/rooms/rooms.module';
 import { AttendanceModule } from './modules/attendance/attendance.module';
@@ -27,6 +27,7 @@ import { ApiSyncModule } from './modules/api-sync/api-sync.module';
 import { OrganisationsModule } from './modules/organisations/organisations.module';
 import { PassesModule } from './modules/passes/passes.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { TypeOrmModule } from '@nestjs/typeorm';
 
 @Module({
   imports: [
@@ -35,8 +36,22 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
       envFilePath: '.env',
     }),
     ScheduleModule.forRoot(),
-    MongooseModule.forRootAsync({
-      useFactory: getDatabaseConfig,
+    // MongooseModule.forRootAsync({
+    //   useFactory: getDatabaseConfig,
+    // }),
+    TypeOrmModule.forRootAsync({
+      imports: [ConfigModule],
+      useFactory: (config: ConfigService) => ({
+        type: 'postgres',
+        host: config.get<string>('DB_HOST'),
+        port: parseInt(config.get<string>('DB_PORT') || '5432', 10),
+        username: config.get<string>('DB_USERNAME'),
+        password: config.get<string>('DB_PASSWORD'),
+        database: config.get<string>('DB_NAME'),
+        entities: [__dirname + '/**/*.entity.{js,ts}'],
+        synchronize: config.get('DB_SYNC') === 'true',
+      }),
+      inject: [ConfigService],
     }),
     AuthModule,
     RoomsModule,

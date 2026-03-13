@@ -1,18 +1,14 @@
 import { Module } from '@nestjs/common';
-import { MongooseModule } from '@nestjs/mongoose';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { PassesController } from './passes.controller';
 import { PassesService } from './passes.service';
-import { ClientPass, ClientPassSchema } from './entities/client-pass.entity';
-import { Client, ClientSchema } from '../clients/entities/client.entity';
-import { Attendance, AttendanceSchema } from '../attendance/entities/attendance.entity';
+import { ClientPass } from './entities/client-pass.entity';
+import { Client } from '../clients/entities/client.entity';
+import { Attendance } from '../attendance/entities/attendance.entity';
 
 @Module({
   imports: [
-    MongooseModule.forFeature([
-      { name: ClientPass.name, schema: ClientPassSchema },
-      { name: Client.name, schema: ClientSchema },
-      { name: Attendance.name, schema: AttendanceSchema },
-    ]),
+    TypeOrmModule.forFeature([ClientPass, Client, Attendance]),
   ],
   controllers: [PassesController],
   providers: [PassesService],

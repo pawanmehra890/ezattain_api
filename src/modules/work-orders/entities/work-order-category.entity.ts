@@ -1,19 +1,28 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
-export type WorkOrderCategoryDocument = WorkOrderCategory & Document;
-
-@Schema({ timestamps: true, collection: 'work_order_categories' })
+@Entity('work_order_categories')
 export class WorkOrderCategory {
-  @Prop({ required: true })
-  name: string; // Category name (e.g., "Plumbing", "Electrical", "HVAC")
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-  @Prop({ default: true })
-  isActive: boolean; // Active/inactive status
+  @Column()
+  name: string;
 
-  // Relationships
-  @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })
-  shelterId: Types.ObjectId; // Always required - each shelter manages their own categories
+  @Column({ default: true })
+  isActive: boolean;
+
+  @Column()
+  shelterId: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const WorkOrderCategorySchema = SchemaFactory.createForClass(WorkOrderCategory);

@@ -14,11 +14,14 @@ import {
   Request,
   BadRequestException,
 } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { SheltersService } from './shelters.service';
 import { CreateShelterDto } from './dto/create-shelter.dto';
 import { UpdateShelterCredentialsDto } from './dto/update-shelter-credentials.dto';
 import { UpdateShelterProfileDto } from './dto/update-shelter-profile.dto';
 
+@ApiTags('Shelters')
+@ApiBearerAuth()
 @Controller('shelters')
 export class SheltersController {
   private readonly logger = new Logger(SheltersController.name);
@@ -27,6 +30,11 @@ export class SheltersController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Create a new shelter (admin only)' })
+  @ApiBody({ type: CreateShelterDto })
+  @ApiResponse({ status: 201, description: 'Shelter created successfully' })
+  @ApiResponse({ status: 400, description: 'Validation error' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async create(@Body() createShelterDto: CreateShelterDto) {
     try {
       this.logger.log(`[POST /api/shelters] Received request: ${JSON.stringify(createShelterDto)}`);
@@ -46,6 +54,14 @@ export class SheltersController {
   }
 
   @Get()
+  @ApiOperation({ summary: 'List shelters – admin gets all (paginated), shelter/staff get their own' })
+  @ApiQuery({ name: 'search', required: false, description: 'Search by name or code' })
+  @ApiQuery({ name: 'organisationId', required: false, description: 'Filter by organisation ID' })
+  @ApiQuery({ name: 'page', required: false, example: 1, description: 'Page number (default: 1)' })
+  @ApiQuery({ name: 'limit', required: false, example: 10, description: 'Results per page (default: 10)' })
+  @ApiQuery({ name: 'noPagination', required: false, example: false, description: 'Return all records without pagination' })
+  @ApiResponse({ status: 200, description: 'Paginated list of shelters or flat array when noPagination=true' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findAll(
     @Request() req: any,
     @Query('search') search?: string,
@@ -61,12 +77,10 @@ export class SheltersController {
     const limit = parseInt(limitParam || '10', 10);
     const noPagination = noPaginationParam === 'true';
 
-    // If admin token, return shelters (paginated or all depending on noPagination)
     if (userRole === 'admin') {
       return this.sheltersService.findAll(search, organisationId, page, limit, noPagination);
     }
 
-    // If shelter token, return only that shelter's data
     if (userRole === 'shelter') {
       if (!shelterId) {
         throw new BadRequestException('Shelter ID not found in token');
@@ -75,7 +89,6 @@ export class SheltersController {
       return shelter ? { data: [shelter], total: 1, page: 1, limit } : { data: [], total: 0, page: 1, limit };
     }
 
-    // If staff/employee token, return only the shelter connected to that employee
     if (userRole === 'staff') {
       if (!shelterId) {
         throw new BadRequestException('Shelter ID not found in token');
@@ -84,13 +97,15 @@ export class SheltersController {
       return shelter ? { data: [shelter], total: 1, page: 1, limit } : { data: [], total: 0, page: 1, limit };
     }
 
-    // For other roles or no role, return empty
     return { data: [], total: 0, page: 1, limit };
   }
 
-  // Get shelter data (shelter only - using token)
   @Get('me')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get own shelter profile (shelter role only)' })
+  @ApiResponse({ status: 200, description: 'Shelter profile data' })
+  @ApiResponse({ status: 400, description: 'Only shelter users can access this endpoint' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getShelterData(@Request() req: any) {
     const userRole = req.user?.role;
     const userEmail = req.user?.email;
@@ -106,9 +121,13 @@ export class SheltersController {
     return this.sheltersService.getShelterData(userEmail);
   }
 
-  // Update shelter profile (shelter only - using token)
   @Patch('me')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Update own shelter profile (shelter role only)' })
+  @ApiBody({ type: UpdateShelterProfileDto })
+  @ApiResponse({ status: 200, description: 'Shelter profile updated successfully' })
+  @ApiResponse({ status: 400, description: 'Validation error or not a shelter user' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async updateShelterProfile(@Request() req: any, @Body() updateProfileDto: UpdateShelterProfileDto) {
     const userRole = req.user?.role;
     const userEmail = req.user?.email;
@@ -125,17 +144,31 @@ export class SheltersController {
   }
 
   @Get(':id')
+  @ApiOperation({ summary: 'Get a shelter by ID' })
+  @ApiParam({ name: 'id', description: 'Shelter UUID' })
+  @ApiResponse({ status: 200, description: 'Shelter object' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findOne(@Param('id') id: string) {
     return this.sheltersService.findOne(id);
   }
 
   @Get('code/:code')
+  @ApiOperation({ summary: 'Get a shelter by its short code' })
+  @ApiParam({ name: 'code', description: 'Shelter short code (e.g. SH01)', example: 'SH01' })
+  @ApiResponse({ status: 200, description: 'Shelter object' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findByCode(@Param('code') code: string) {
     return this.sheltersService.findByCode(code);
   }
 
   @Put(':id/credentials')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Update shelter login email and password (admin only)' })
+  @ApiParam({ name: 'id', description: 'Shelter UUID' })
+  @ApiBody({ type: UpdateShelterCredentialsDto })
+  @ApiResponse({ status: 200, description: 'Credentials updated successfully' })
+  @ApiResponse({ status: 400, description: 'Validation error' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async updateCredentials(
     @Param('id') id: string,
     @Body() updateCredentialsDto: UpdateShelterCredentialsDto,
@@ -143,11 +176,13 @@ export class SheltersController {
     return this.sheltersService.updateCredentials(id, updateCredentialsDto);
   }
 
-  // Soft delete shelter (sets isActive to false)
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Soft-delete a shelter – sets isActive to false (admin only)' })
+  @ApiParam({ name: 'id', description: 'Shelter UUID' })
+  @ApiResponse({ status: 200, description: 'Shelter deactivated successfully' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async softDelete(@Param('id') id: string) {
     return this.sheltersService.softDelete(id);
   }
 }
-

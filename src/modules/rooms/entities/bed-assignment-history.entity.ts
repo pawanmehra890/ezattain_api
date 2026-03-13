@@ -1,42 +1,50 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+  Index,
+} from 'typeorm';
 
-export type BedAssignmentHistoryDocument = BedAssignmentHistory & Document;
-
-@Schema({ timestamps: true, collection: 'bed_assignment_history' })
+@Entity('bed_assignment_history')
+@Index(['roomId', 'bedNumber'])
+@Index(['enrollId'])
+@Index(['shelterId'])
 export class BedAssignmentHistory {
-    @Prop({ type: Types.ObjectId, ref: 'Room', required: true })
-    roomId: Types.ObjectId;
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-    @Prop({ required: true })
-    roomNumber: string;
+  @Column()
+  roomId: string;
 
-    @Prop({ required: true })
-    bedNumber: string;
+  @Column()
+  roomNumber: string;
 
-    @Prop({ required: true })
-    enrollId: number; // User's enrollId
+  @Column()
+  bedNumber: string;
 
-    @Prop()
-    clientName?: string; // Client name (optional)
+  @Column({ type: 'int' })
+  enrollId: number;
 
-    @Prop({ required: true })
-    action: string; // 'assigned' or 'unassigned'
+  @Column({ nullable: true })
+  clientName?: string;
 
-    @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })
-    shelterId: Types.ObjectId;
+  @Column()
+  action: string; // 'assigned' | 'unassigned'
 
-    @Prop()
-    assignedBy?: string; // User who performed the action (optional)
+  @Column()
+  shelterId: string;
 
-    @Prop()
-    notes?: string; // Additional notes (optional)
+  @Column({ nullable: true })
+  assignedBy?: string;
+
+  @Column({ nullable: true, type: 'text' })
+  notes?: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const BedAssignmentHistorySchema = SchemaFactory.createForClass(BedAssignmentHistory);
-
-// Create indexes for better query performance
-BedAssignmentHistorySchema.index({ roomId: 1, bedNumber: 1 });
-BedAssignmentHistorySchema.index({ enrollId: 1 });
-BedAssignmentHistorySchema.index({ shelterId: 1 });
-BedAssignmentHistorySchema.index({ createdAt: -1 });

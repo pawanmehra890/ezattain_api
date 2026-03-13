@@ -1,62 +1,70 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+  Index,
+} from 'typeorm';
 
-export type ClientDocument = Client & Document;
-
-@Schema({ timestamps: true, collection: 'clients' })
+@Entity('clients')
+@Index(['email', 'shelterId'], { unique: true })
+@Index(['phone', 'shelterId'], { unique: true })
 export class Client {
-  @Prop({ required: true })
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column()
   fullName: string;
 
-  @Prop({ required: true })
+  @Column()
   email: string;
 
-  @Prop({ required: true })
+  @Column()
   phone: string;
 
-  @Prop()
+  @Column({ nullable: true })
   address?: string;
 
-  @Prop({ type: Number })
-  sex?: number; // 0 for male, 1 for female
-  @Prop()
-  gender?: string; // "Male", "Female", "Other", etc.
+  @Column({ nullable: true, type: 'int' })
+  sex?: number;
 
-  @Prop()
+  @Column({ nullable: true })
+  gender?: string;
+
+  @Column({ nullable: true })
   idNumber?: string;
 
-  @Prop()
+  @Column({ nullable: true, type: 'date' })
   dateOfBirth?: Date;
 
-  @Prop()
+  @Column({ nullable: true })
   emergencyContact?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   emergencyPhone?: string;
 
-  @Prop()
+  @Column({ nullable: true, type: 'text' })
   notes?: string;
-  @Prop()
+
+  @Column({ nullable: true })
   caresId?: string;
 
-  // Relationships
-  @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })
-  shelterId: Types.ObjectId;
+  @Column()
+  shelterId: string;
 
-  @Prop({ type: Types.ObjectId, ref: 'Employee', required: false })
-  createdByEmployeeId?: Types.ObjectId; // Employee who created this client
+  @Column({ nullable: true })
+  createdByEmployeeId?: string;
 
-  @Prop({ default: 'active' })
-  status: string; // 'active' or 'inactive'
+  @Column({ default: 'active' })
+  status: string;
 
-  @Prop({ default: true })
+  @Column({ default: true })
   isActive: boolean;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const ClientSchema = SchemaFactory.createForClass(Client);
-
-// Create compound unique indexes on email + shelterId and phone + shelterId
-// This ensures email and phone are unique per shelter (not globally)
-// Same email/phone can exist in different shelters
-ClientSchema.index({ email: 1, shelterId: 1 }, { unique: true });
-ClientSchema.index({ phone: 1, shelterId: 1 }, { unique: true });

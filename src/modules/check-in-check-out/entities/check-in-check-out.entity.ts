@@ -1,47 +1,55 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
-export type CheckInCheckOutDocument = CheckInCheckOut & Document;
-
-@Schema({ timestamps: true, collection: 'check_in_check_out' })
+@Entity('check_in_check_out')
 export class CheckInCheckOut {
-  @Prop({ required: true })
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column()
   roomNumber: string;
 
-  @Prop({ required: true })
+  @Column()
   roomId: string;
 
-  @Prop({ required: true })
+  @Column()
   bedNumber: string;
 
-  @Prop({ required: true })
+  @Column({ type: 'int' })
   enrollId: number;
 
-  @Prop()
+  @Column({ nullable: true })
   staffNumber?: string;
 
-  @Prop({ required: true })
+  @Column()
   userName: string;
 
-  @Prop()
+  @Column({ nullable: true, type: 'int' })
   departmentId?: number;
 
-  @Prop()
+  @Column({ nullable: true })
   email?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   phone?: string;
 
-  @Prop({ required: true, enum: ['check-in', 'check-out'] })
-  action: string; // 'check-in' or 'check-out'
+  @Column()
+  action: string; // 'check-in' | 'check-out'
 
-  @Prop({ required: true })
-  attendanceTime: Date; // Time when check-in/check-out happened
+  @Column({ type: 'timestamptz' })
+  attendanceTime: Date;
 
-  // Multi-tenant: Connect check-in/check-out to shelter
-  @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })
-  shelterId: Types.ObjectId;
+  @Column()
+  shelterId: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const CheckInCheckOutSchema = SchemaFactory.createForClass(CheckInCheckOut);
-

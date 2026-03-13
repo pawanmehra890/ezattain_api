@@ -1,36 +1,41 @@
 import { IsString, IsNotEmpty, IsEmail, IsOptional, MinLength, IsNumber, IsIn } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateEmployeeDto {
+    @ApiProperty({ example: 'John Doe', description: 'Full name of the employee' })
     @IsString()
     @IsNotEmpty()
     fullName: string;
 
+    @ApiProperty({ example: 'john.doe@shelter.org', description: 'Employee login email address' })
     @IsEmail()
     @IsNotEmpty()
     email: string;
 
+    @ApiProperty({ example: '+1-555-0100', description: 'Employee contact phone number' })
     @IsString()
     @IsNotEmpty()
     phone: string;
 
+    @ApiPropertyOptional({ example: 'dept-uuid-1234', description: 'Department ID to assign the employee to' })
     @IsString()
     @IsOptional()
     department?: string;
 
+    @ApiPropertyOptional({ example: 0, enum: [0, 1], description: 'Sex – 0 for male, 1 for female' })
     @IsNumber()
     @IsOptional()
     @IsIn([0, 1], { message: 'Sex must be 0 (male) or 1 (female)' })
-    sex?: number; // 0 for male, 1 for female (same format as live server)
+    sex?: number;
 
-    // Note: shelterId is NOT in DTO - it comes from token and is handled separately
-
+    @ApiPropertyOptional({ example: 'active', enum: ['active', 'inactive'], description: 'Employment status' })
     @IsString()
     @IsOptional()
-    status?: string; // 'active' or 'inactive'
+    status?: string;
 
+    @ApiProperty({ example: 'Pass@1234', description: 'Login password (min 6 characters)', minLength: 6 })
     @IsString()
     @IsNotEmpty()
     @MinLength(6, { message: 'Password must be at least 6 characters long' })
     password: string;
 }
-

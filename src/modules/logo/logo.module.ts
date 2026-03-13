@@ -1,18 +1,14 @@
 import { Module } from '@nestjs/common';
-import { MongooseModule } from '@nestjs/mongoose';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { LogoService } from './logo.service';
 import { LogoController } from './logo.controller';
-import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
-import { AdminSettings, AdminSettingsSchema } from './entities/admin-settings.entity';
-import { Organisation, OrganisationSchema } from '../organisations/entities/organisation.entity';
+import { Shelter } from '../shelters/entities/shelter.entity';
+import { AdminSettings } from './entities/admin-settings.entity';
+import { Organisation } from '../organisations/entities/organisation.entity';
 
 @Module({
   imports: [
-    MongooseModule.forFeature([
-      { name: Shelter.name, schema: ShelterSchema },
-      { name: AdminSettings.name, schema: AdminSettingsSchema },
-      { name: Organisation.name, schema: OrganisationSchema },
-    ]),
+    TypeOrmModule.forFeature([Shelter, AdminSettings, Organisation]),
   ],
   controllers: [LogoController],
   providers: [LogoService],

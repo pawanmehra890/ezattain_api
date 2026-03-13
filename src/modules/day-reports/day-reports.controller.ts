@@ -9,12 +9,15 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { DayReportsService } from './day-reports.service';
 import { DayReportsCronService } from './day-reports-cron.service';
 import { CreateDayReportDto } from './dto/create-day-report.dto';
 import { BulkCreateDayReportDto } from './dto/bulk-create-day-report.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
+@ApiTags('Day Reports')
+@ApiBearerAuth()
 @Controller('day-reports')
 export class DayReportsController {
   constructor(
@@ -22,51 +25,48 @@ export class DayReportsController {
     private readonly dayReportsCronService: DayReportsCronService,
   ) {}
 
-  @Post()
-  @HttpCode(HttpStatus.CREATED)
-  async create(@Body() createDayReportDto: CreateDayReportDto) {
-    return this.dayReportsService.create(createDayReportDto);
+  @Post('sync-now')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Manually trigger day-reports sync from external device API' })
+  @ApiResponse({ status: 200, description: 'Sync triggered successfully' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async syncNow() {
+    try {
+      await this.dayReportsCronService.triggerSync();
+      return { message: 'Sync triggered successfully' };
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
   }
 
   @Post('bulk')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Bulk-create day report records (device sync use)' })
+  @ApiBody({ type: BulkCreateDayReportDto })
+  @ApiResponse({ status: 200, description: 'Day reports created' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async bulkCreate(@Body() bulkCreateDto: BulkCreateDayReportDto) {
     return this.dayReportsService.bulkCreate(bulkCreateDto);
   }
 
-  @Get()
-  async findAll(
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
-    @Request() req?: any,
-  ) {
-    const pageNum = page ? parseInt(page, 10) : 1;
-    const limitNum = limit ? parseInt(limit, 10) : 15;
-    const shelterId = req?.user?.shelterId;
-    return this.dayReportsService.findAll(pageNum, limitNum, shelterId);
-  }
-
-  @Get(':id')
-  async findById(@Param('id') id: string) {
-    return this.dayReportsService.findById(parseInt(id, 10));
-  }
-
-  @Get('customer/:customerId')
-  async findByCustomerId(@Param('customerId') customerId: string) {
-    return this.dayReportsService.findByCustomerId(parseInt(customerId, 10));
-  }
-
-  @Get('staff/:staffId')
-  async findByStaffId(@Param('staffId') staffId: string) {
-    return this.dayReportsService.findByStaffId(parseInt(staffId, 10));
-  }
-
-  @Get('department/:departmentId')
-  async findByDepartmentId(@Param('departmentId') departmentId: string) {
-    return this.dayReportsService.findByDepartmentId(parseInt(departmentId, 10));
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Create a single day report record' })
+  @ApiBody({ type: CreateDayReportDto })
+  @ApiResponse({ status: 201, description: 'Day report created' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async create(@Body() createDayReportDto: CreateDayReportDto) {
+    return this.dayReportsService.create(createDayReportDto);
   }
 
   @Get('date-range')
+  @ApiOperation({ summary: 'Get day reports within a date range (shelter-scoped)' })
+  @ApiQuery({ name: 'startDate', required: true,  example: '2024-01-01', description: 'Start date (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'endDate',   required: true,  example: '2024-01-31', description: 'End date (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'page',      required: false, example: 1 })
+  @ApiQuery({ name: 'limit',     required: false, example: 15 })
+  @ApiResponse({ status: 200, description: 'Paginated day reports in range' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findByDateRange(
     @Query('startDate') startDate: string,
     @Query('endDate') endDate: string,
@@ -80,15 +80,52 @@ export class DayReportsController {
     return this.dayReportsService.findByDateRange(startDate, endDate, pageNum, limitNum, shelterId);
   }
 
-  @Post('sync-now')
-  @HttpCode(HttpStatus.OK)
-  async syncNow() {
-    try {
-      await this.dayReportsCronService.triggerSync();
-      return { message: 'Sync triggered successfully' };
-    } catch (error) {
-      throw ApiErrorHandler.handleSyncError(error);
-    }
+  @Get('customer/:customerId')
+  @ApiOperation({ summary: 'Get day reports for a specific customer ID' })
+  @ApiParam({ name: 'customerId', description: 'Numeric customer ID', example: '99' })
+  @ApiResponse({ status: 200, description: 'Day reports for customer' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findByCustomerId(@Param('customerId') customerId: string) {
+    return this.dayReportsService.findByCustomerId(parseInt(customerId, 10));
+  }
+
+  @Get('staff/:staffId')
+  @ApiOperation({ summary: 'Get day reports for a specific staff member' })
+  @ApiParam({ name: 'staffId', description: 'Numeric staff ID', example: '42' })
+  @ApiResponse({ status: 200, description: 'Day reports for staff member' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findByStaffId(@Param('staffId') staffId: string) {
+    return this.dayReportsService.findByStaffId(parseInt(staffId, 10));
+  }
+
+  @Get('department/:departmentId')
+  @ApiOperation({ summary: 'Get day reports for a specific department' })
+  @ApiParam({ name: 'departmentId', description: 'Numeric department ID', example: '5' })
+  @ApiResponse({ status: 200, description: 'Day reports for department' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findByDepartmentId(@Param('departmentId') departmentId: string) {
+    return this.dayReportsService.findByDepartmentId(parseInt(departmentId, 10));
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'List all day reports with pagination (shelter-scoped)' })
+  @ApiQuery({ name: 'page',  required: false, example: 1 })
+  @ApiQuery({ name: 'limit', required: false, example: 15 })
+  @ApiResponse({ status: 200, description: 'Paginated day reports' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findAll(@Query('page') page?: string, @Query('limit') limit?: string, @Request() req?: any) {
+    const pageNum = page ? parseInt(page, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 15;
+    const shelterId = req?.user?.shelterId;
+    return this.dayReportsService.findAll(pageNum, limitNum, shelterId);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get a single day report by numeric ID' })
+  @ApiParam({ name: 'id', description: 'Day report numeric ID', example: '1001' })
+  @ApiResponse({ status: 200, description: 'Day report object' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findById(@Param('id') id: string) {
+    return this.dayReportsService.findById(parseInt(id, 10));
   }
 }
-

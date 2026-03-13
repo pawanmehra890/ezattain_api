@@ -13,29 +13,44 @@ import {
   HttpStatus,
   BadRequestException,
 } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { EmployeesService } from './employees.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { UpdateEmployeeProfileDto } from './dto/update-employee-profile.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
 
+@ApiTags('Employees')
+@ApiBearerAuth()
 @Controller('employees')
 export class EmployeesController {
   constructor(private readonly employeesService: EmployeesService) { }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Create a new employee (shelter role only – shelterId taken from token)' })
+  @ApiBody({ type: CreateEmployeeDto })
+  @ApiResponse({ status: 201, description: 'Employee created successfully' })
+  @ApiResponse({ status: 400, description: 'Shelter ID missing from token or validation error' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async create(@Body() createEmployeeDto: CreateEmployeeDto, @Request() req: any) {
-    // Get shelterId from authenticated user token (from Authorization header)
     const shelterId = req.user?.shelterId;
     if (!shelterId) {
       throw new BadRequestException('Shelter ID not found in token. Only shelter users can create employees. Please ensure you are authenticated with a shelter token.');
     }
-    // Pass shelterId separately to service (not in DTO to avoid validation issues)
     return this.employeesService.create(createEmployeeDto, shelterId);
   }
 
   @Get()
+  @ApiOperation({ summary: 'List employees – shelter/staff see their own shelter; admin can filter by shelterId' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin only)' })
+  @ApiQuery({ name: 'departmentId', required: false, description: 'Filter by department ID' })
+  @ApiQuery({ name: 'search', required: false, description: 'Search by name, email, or phone' })
+  @ApiQuery({ name: 'isDeleted', required: false, example: 'false', description: 'Show only soft-deleted employees (admin only)' })
+  @ApiQuery({ name: 'page', required: false, example: 1, description: 'Page number (default: 1)' })
+  @ApiQuery({ name: 'limit', required: false, example: 10, description: 'Results per page (default: 10)' })
+  @ApiResponse({ status: 200, description: 'Paginated list of employees' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findAll(
     @Request() req: any,
     @Query('shelterId') shelterIdParam?: string,
@@ -60,10 +75,12 @@ export class EmployeesController {
     return this.employeesService.findAll(shelterIdParam, departmentIdParam, onlyDeleted, search, page, limit);
   }
 
-  // Get employee data (employee only - using token)
-  // IMPORTANT: This must be defined BEFORE @Get(':id') to avoid route conflicts
   @Get('me')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get own employee profile (staff/employee role only)' })
+  @ApiResponse({ status: 200, description: 'Employee profile data' })
+  @ApiResponse({ status: 400, description: 'Only employee users can access this endpoint' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getEmployeeData(@Request() req: any) {
     const userRole = req.user?.role;
     const userEmail = req.user?.email;
@@ -79,12 +96,13 @@ export class EmployeesController {
     return this.employeesService.getEmployeeData(userEmail);
   }
 
-  /**
-   * Get all active employee emails (admin only).
-   * IMPORTANT: Must be defined BEFORE @Get(':id') so "active-emails" is not captured as id.
-   */
   @Get('active-emails')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get all active employee emails (admin only)' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID' })
+  @ApiResponse({ status: 200, description: 'Array of active employee email addresses' })
+  @ApiResponse({ status: 400, description: 'Only admin can access active employee emails' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getActiveEmployeeEmails(@Request() req: any, @Query('shelterId') shelterId?: string) {
     const userRole = req.user?.role;
     if (userRole !== 'admin') {
@@ -94,6 +112,10 @@ export class EmployeesController {
   }
 
   @Get('email/:email')
+  @ApiOperation({ summary: 'Find an employee by email address' })
+  @ApiParam({ name: 'email', description: 'Employee email address', example: 'john.doe@shelter.org' })
+  @ApiResponse({ status: 200, description: 'Employee object' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findByEmail(@Param('email') email: string, @Request() req: any) {
     const shelterId = req.user?.shelterId;
     const userRole = req.user?.role;
@@ -102,6 +124,10 @@ export class EmployeesController {
   }
 
   @Get('phone/:phone')
+  @ApiOperation({ summary: 'Find an employee by phone number' })
+  @ApiParam({ name: 'phone', description: 'Employee phone number', example: '+1-555-0100' })
+  @ApiResponse({ status: 200, description: 'Employee object' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findByPhone(@Param('phone') phone: string, @Request() req: any) {
     const shelterId = req.user?.shelterId;
     const userRole = req.user?.role;
@@ -110,6 +136,10 @@ export class EmployeesController {
   }
 
   @Get(':id')
+  @ApiOperation({ summary: 'Get an employee by ID' })
+  @ApiParam({ name: 'id', description: 'Employee UUID' })
+  @ApiResponse({ status: 200, description: 'Employee object' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findOne(@Param('id') id: string, @Request() req: any) {
     const shelterId = req.user?.shelterId;
     const userRole = req.user?.role;
@@ -119,6 +149,11 @@ export class EmployeesController {
 
   @Post('bulk-upload')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Bulk-create employees from a Base64-encoded Excel file (shelter role only)' })
+  @ApiBody({ type: UploadExcelDto })
+  @ApiResponse({ status: 200, description: 'Bulk upload result with created/skipped counts' })
+  @ApiResponse({ status: 400, description: 'Shelter ID missing from token or invalid file' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async bulkUpload(@Body() uploadExcelDto: UploadExcelDto, @Request() req: any) {
     const shelterId = req.user?.shelterId;
     if (!shelterId) {
@@ -127,10 +162,13 @@ export class EmployeesController {
     return this.employeesService.bulkUpload(uploadExcelDto, shelterId);
   }
 
-  // Update employee profile (employee only - using token)
-  // IMPORTANT: This must be defined BEFORE @Put(':id') to avoid route conflicts
   @Patch('me')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Update own employee profile (staff/employee role only)' })
+  @ApiBody({ type: UpdateEmployeeProfileDto })
+  @ApiResponse({ status: 200, description: 'Employee profile updated successfully' })
+  @ApiResponse({ status: 400, description: 'Validation error or not an employee user' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async updateEmployeeProfile(@Request() req: any, @Body() updateProfileDto: UpdateEmployeeProfileDto) {
     const userRole = req.user?.role;
     const userEmail = req.user?.email;
@@ -148,24 +186,29 @@ export class EmployeesController {
 
   @Put(':id')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Update an employee by ID (shelter updates own; admin updates any)' })
+  @ApiParam({ name: 'id', description: 'Employee UUID' })
+  @ApiBody({ type: UpdateEmployeeDto })
+  @ApiResponse({ status: 200, description: 'Employee updated successfully' })
+  @ApiResponse({ status: 400, description: 'Validation error' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async update(
     @Param('id') id: string,
     @Body() updateEmployeeDto: UpdateEmployeeDto,
     @Request() req: any,
   ) {
     const shelterId = req.user?.shelterId;
-    // Shelter users can only update their own employees
-    // Admin can update any employee
     return this.employeesService.update(id, updateEmployeeDto, shelterId);
   }
 
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Soft-delete an employee (shelter deletes own; admin deletes any)' })
+  @ApiParam({ name: 'id', description: 'Employee UUID' })
+  @ApiResponse({ status: 200, description: 'Employee soft-deleted successfully' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async softDelete(@Param('id') id: string, @Request() req: any) {
     const shelterId = req.user?.shelterId;
-    // Shelter users can only delete their own employees
-    // Admin can delete any employee
     return this.employeesService.softDelete(id, shelterId);
   }
 }
-

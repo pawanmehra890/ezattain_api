@@ -10,123 +10,106 @@ import {
   BadRequestException,
   UseGuards,
 } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam } from '@nestjs/swagger';
 import { LogoService } from './logo.service';
 import { UploadLogoDto } from './dto/upload-logo.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 
+@ApiTags('Logo')
+@ApiBearerAuth()
 @Controller('logo')
 @UseGuards(JwtAuthGuard)
 export class LogoController {
   constructor(private readonly logoService: LogoService) { }
 
-  // Admin: Upload/Update Admin Logo (Accessible by both Admin and Shelter users)
   @Post('admin')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Upload or replace the admin/platform logo (admin or shelter users)' })
+  @ApiBody({ type: UploadLogoDto })
+  @ApiResponse({ status: 200, description: 'Admin logo uploaded' })
+  @ApiResponse({ status: 400, description: 'Role not permitted' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async uploadAdminLogo(@Body() uploadLogoDto: UploadLogoDto, @Request() req: any) {
     const userRole = req.user?.role;
-    
-    // Allow both admin and shelter users to upload admin logo
     if (userRole !== 'admin' && userRole !== 'shelter') {
       throw new BadRequestException('Only admin and shelter users can upload admin logo');
     }
-    
     return this.logoService.uploadAdminLogo(uploadLogoDto.file);
   }
 
-  // Get Admin Logo (Accessible by both Admin and Shelter users)
   @Get('admin')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get the admin/platform logo' })
+  @ApiResponse({ status: 200, description: 'Admin logo object' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getAdminLogo() {
-    // Both admin and shelter users can access admin logo
     return this.logoService.getAdminLogo();
   }
 
-  // Shelter: Upload/Update Own Logo (Token-based - uses shelterId from token)
   @Post('shelter')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Upload or replace the logo for the current shelter (shelterId from token)' })
+  @ApiBody({ type: UploadLogoDto })
+  @ApiResponse({ status: 200, description: 'Shelter logo uploaded' })
+  @ApiResponse({ status: 400, description: 'Not a shelter user or shelter ID missing' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async uploadShelterLogoByToken(@Body() uploadLogoDto: UploadLogoDto, @Request() req: any) {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
-
-    if (userRole !== 'shelter') {
-      throw new BadRequestException('Only shelter users can upload their own logo');
-    }
-
-    if (!shelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
-    }
-
+    if (userRole !== 'shelter') throw new BadRequestException('Only shelter users can upload their own logo');
+    if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
     return this.logoService.uploadShelterLogo(shelterId, uploadLogoDto.file);
   }
 
-  // Upload/Update Shelter Logo by ID (Admin can update any, Shelter can update their own)
-  @Post('shelter/:shelterId')
-  @HttpCode(HttpStatus.OK)
-  async uploadShelterLogo(
-    @Param('shelterId') shelterId: string,
-    @Body() uploadLogoDto: UploadLogoDto,
-    @Request() req: any,
-  ) {
-    const userRole = req.user?.role;
-    const tokenShelterId = req.user?.shelterId;
-
-    // Admin can update any shelter's logo
-    if (userRole === 'admin') {
-      return this.logoService.uploadShelterLogo(shelterId, uploadLogoDto.file);
-    }
-
-    // Shelter users can only update their own logo
-    if (userRole === 'shelter') {
-      if (!tokenShelterId) {
-        throw new BadRequestException('Shelter ID not found in token');
-      }
-      if (tokenShelterId !== shelterId) {
-        throw new BadRequestException('You can only update your own shelter logo');
-      }
-      return this.logoService.uploadShelterLogo(shelterId, uploadLogoDto.file);
-    }
-
-    throw new BadRequestException('Unauthorized to upload shelter logo');
-  }
-
-  // Get Shelter Logo by ID (Admin can get any, Shelter can get their own)
-  @Get('shelter/:shelterId')
-  @HttpCode(HttpStatus.OK)
-  async getShelterLogo(@Param('shelterId') shelterId: string, @Request() req: any) {
-    const userRole = req.user?.role;
-    const tokenShelterId = req.user?.shelterId;
-
-    // Admin can get any shelter's logo
-    if (userRole === 'admin') {
-      return this.logoService.getShelterLogo(shelterId);
-    }
-
-    // Shelter users can get their own logo or any (if you want to allow viewing others)
-    // For now, allowing shelter users to get any shelter's logo
-    // If you want to restrict, uncomment the check below:
-    // if (userRole === 'shelter' && tokenShelterId !== shelterId) {
-    //   throw new BadRequestException('You can only view your own shelter logo');
-    // }
-
-    return this.logoService.getShelterLogo(shelterId);
-  }
-
-  // Get Shelter Logo (Token-based - uses shelterId from token) - Optional convenience endpoint
   @Get('shelter')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get the logo for the current shelter (shelterId from token)' })
+  @ApiResponse({ status: 200, description: 'Shelter logo object' })
+  @ApiResponse({ status: 400, description: 'Shelter ID missing from token' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getShelterLogoByToken(@Request() req: any) {
     const shelterId = req.user?.shelterId;
-    if (!shelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
-    }
+    if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
     return this.logoService.getShelterLogo(shelterId);
   }
 
-  // Get All Logos (Admin + Shelter)
   @Get('all')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get all logos (admin + shelter) accessible to the current user' })
+  @ApiResponse({ status: 200, description: 'All logo objects' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getAllLogos(@Request() req: any) {
     const shelterId = req.user?.shelterId;
     return this.logoService.getAllLogos(shelterId);
+  }
+
+  @Post('shelter/:shelterId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Upload or replace a specific shelter logo by shelter ID (admin can update any; shelter can update own)' })
+  @ApiParam({ name: 'shelterId', description: 'Shelter UUID' })
+  @ApiBody({ type: UploadLogoDto })
+  @ApiResponse({ status: 200, description: 'Shelter logo uploaded' })
+  @ApiResponse({ status: 400, description: 'Permission denied or shelter ID missing' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async uploadShelterLogo(@Param('shelterId') shelterId: string, @Body() uploadLogoDto: UploadLogoDto, @Request() req: any) {
+    const userRole = req.user?.role;
+    const tokenShelterId = req.user?.shelterId;
+    if (userRole === 'admin') return this.logoService.uploadShelterLogo(shelterId, uploadLogoDto.file);
+    if (userRole === 'shelter') {
+      if (!tokenShelterId) throw new BadRequestException('Shelter ID not found in token');
+      if (tokenShelterId !== shelterId) throw new BadRequestException('You can only update your own shelter logo');
+      return this.logoService.uploadShelterLogo(shelterId, uploadLogoDto.file);
+    }
+    throw new BadRequestException('Unauthorized to upload shelter logo');
+  }
+
+  @Get('shelter/:shelterId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get a shelter logo by shelter ID' })
+  @ApiParam({ name: 'shelterId', description: 'Shelter UUID' })
+  @ApiResponse({ status: 200, description: 'Shelter logo object' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async getShelterLogo(@Param('shelterId') shelterId: string, @Request() req: any) {
+    return this.logoService.getShelterLogo(shelterId);
   }
 }

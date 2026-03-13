@@ -1,97 +1,106 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
-export type MonthReportDocument = MonthReport & Document;
-
-@Schema({ timestamps: true, collection: 'month_reports' })
+@Entity('month_reports')
 export class MonthReport {
-  @Prop({ required: true })
-  id: number;
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-  @Prop()
+  @Column({ type: 'int' })
+  reportId: number; // original 'id' from YUNATT
+
+  @Column({ nullable: true, type: 'int' })
   staffId?: number;
 
-  @Prop()
+  @Column({ nullable: true })
   staffName?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   staffNumber?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   departmentName?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   month?: string;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalShould?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalOnTime?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalLeave?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalLeaveHour?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalHoliday?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalHolidayHour?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalVacation?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalVacationHour?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalAbsent?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalLate?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalLateMinute?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalLv?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalLvMinute?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalNormalOvertimeHour?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalWeekendOvertimeHour?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalHolidayOvertimeHour?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalTrip?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalTripHour?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalAbsentHour?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalWorkHour?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   totalOvertimeHour?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'int' })
   customerId?: number;
 
-  @Prop()
+  @Column({ nullable: true })
   remark?: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const MonthReportSchema = SchemaFactory.createForClass(MonthReport);
-

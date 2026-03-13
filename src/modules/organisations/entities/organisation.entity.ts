@@ -1,27 +1,37 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
-export type OrganisationDocument = Organisation & Document;
-
-@Schema({ timestamps: true, collection: 'organisations' })
+@Entity('organisations')
 export class Organisation {
-    @Prop({ required: true })
-    name: string;
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-    @Prop()
-    country?: string;
+  @Column()
+  name: string;
 
-    @Prop()
-    state?: string;
+  @Column({ nullable: true })
+  country?: string;
 
-    @Prop()
-    logo?: string;
+  @Column({ nullable: true })
+  state?: string;
 
-    @Prop({ default: true })
-    isActive: boolean;
+  @Column({ nullable: true })
+  logo?: string;
 
-    @Prop({ default: false })
-    isDeleted: boolean;
+  @Column({ default: true })
+  isActive: boolean;
+
+  @Column({ default: false })
+  isDeleted: boolean;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const OrganisationSchema = SchemaFactory.createForClass(Organisation);

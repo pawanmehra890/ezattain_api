@@ -1,135 +1,137 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+  Index,
+} from 'typeorm';
 
-export type StaffUserDocument = StaffUser & Document;
-
-@Schema({ timestamps: true, collection: 'staff_users' })
+@Entity('staff_users')
+@Index(['email', 'shelterId'], { unique: true })
+@Index(['phone', 'shelterId'], { unique: true })
+@Index(['icCard'], { unique: true })
 export class StaffUser {
-  @Prop({ required: true })
-  id: number;
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-  @Prop()
+  @Column({ type: 'int' })
+  staffUserId: number; // original 'id' field from YUNATT
+
+  @Column({ nullable: true })
   enrollId?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   staffNumber?: string;
 
-  @Prop({ required: true })
+  @Column()
   name: string;
 
-  @Prop()
+  @Column({ nullable: true })
   idNumber?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   icCard?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   mobile?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   punchPwd?: string;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'int' })
   departmentId?: number;
 
-  @Prop()
+  @Column({ nullable: true })
   staffTypeId?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   staffType?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   staffDate?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   staffDateStr?: string;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'int' })
   staffStatus?: number;
 
-  @Prop()
+  @Column({ nullable: true })
   sex?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   stationId?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   station?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   address?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   degreeId?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   degree?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   email?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   phone?: string;
 
-  @Prop({ type: Boolean, required: false })
+  @Column({ nullable: true })
   appLogin?: boolean;
 
-  @Prop({ type: Boolean, required: false })
+  @Column({ nullable: true })
   punch?: boolean;
 
-  @Prop({ type: Boolean, required: false })
+  @Column({ nullable: true })
   senior?: boolean;
 
-  @Prop({ type: Boolean, required: false })
+  @Column({ nullable: true })
   admin?: boolean;
 
-  @Prop({ type: Boolean, required: false })
+  @Column({ nullable: true })
   superAdmin?: boolean;
 
-  @Prop()
+  @Column({ nullable: true })
   adminRemark?: string;
 
-  @Prop({ type: Boolean, required: false })
+  @Column({ nullable: true })
   leave?: boolean;
 
-  @Prop()
+  @Column({ nullable: true })
   leaveType?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   leaveDate?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   leaveDateStr?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   leaveReason?: string;
 
-  @Prop()
+  @Column({ nullable: true, type: 'text' })
   photo?: string;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'int' })
   customerId?: number;
 
-  @Prop()
+  @Column({ nullable: true })
   remark?: string;
 
-  // Multi-tenant: Connect user/client to shelter (for synced users from external API)
-  @Prop({ type: String, required: false })
-  shelterId?: string; // Can be ObjectId or string depending on sync source
+  @Column({ nullable: true })
+  shelterId?: string;
 
-  // Track which employee created this user (for manual additions)
-  @Prop({ type: String, required: false })
-  createdByEmployeeId?: string; // Employee ID who created this user
+  @Column({ nullable: true })
+  createdByEmployeeId?: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const StaffUserSchema = SchemaFactory.createForClass(StaffUser);
-
-// Create compound unique indexes on email + shelterId and phone + shelterId
-// This ensures email and phone are unique per shelter (not globally)
-// Same email/phone can exist in different shelters
-StaffUserSchema.index({ email: 1, shelterId: 1 }, { unique: true, sparse: true });
-StaffUserSchema.index({ phone: 1, shelterId: 1 }, { unique: true, sparse: true });
-
-// Create unique index on icCard (caresId) - must be globally unique
-// Sparse index allows multiple null/undefined values
-StaffUserSchema.index({ icCard: 1 }, { unique: true, sparse: true });

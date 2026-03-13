@@ -1,46 +1,52 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
-export type LoginOtpLogDocument = LoginOtpLog & Document;
-
-/**
- * Logs OTP-verified logins with the same user/session info returned at login
- * (shelter, admin, employee - same structure as login response user object).
- */
-@Schema({ timestamps: true, collection: 'login_otp_logs' })
+@Entity('login_otp_logs')
 export class LoginOtpLog {
-  @Prop({ required: true })
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column()
   email: string;
 
-  @Prop({ required: true })
-  role: string; // 'admin' | 'shelter' | 'staff'
+  @Column()
+  role: string;
 
-  @Prop()
+  @Column({ nullable: true })
   userId?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   shelterId?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   employeeId?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   shelterCode?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   shelterName?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   logo?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   profileLogo?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   profilePicture?: string;
 
-  @Prop({ default: Date.now })
+  @Column({ type: 'timestamptz', default: () => 'CURRENT_TIMESTAMP' })
   verifiedAt: Date;
-}
 
-export const LoginOtpLogSchema = SchemaFactory.createForClass(LoginOtpLog);
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}

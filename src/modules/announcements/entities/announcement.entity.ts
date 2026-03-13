@@ -1,27 +1,34 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
-export type AnnouncementDocument = Announcement & Document;
-
-@Schema({ timestamps: true, collection: 'announcements' })
+@Entity('announcements')
 export class Announcement {
-    @Prop({ required: true })
-    subject: string;
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-    @Prop({ required: true })
-    message: string;
+  @Column()
+  subject: string;
 
-    @Prop({ type: [String], required: true })
-    emails: string[];
+  @Column({ type: 'text' })
+  message: string;
 
-    @Prop({ type: Types.ObjectId, ref: 'Shelter' })
-    shelterId?: Types.ObjectId;
+  @Column({ type: 'jsonb', default: [] })
+  emails: string[];
 
-    @Prop({ type: Types.ObjectId, ref: 'StaffUser' })
-    createdBy?: Types.ObjectId;
+  @Column({ nullable: true })
+  shelterId?: string;
 
-    createdAt?: Date;
-    updatedAt?: Date;
+  @Column({ nullable: true })
+  createdBy?: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const AnnouncementSchema = SchemaFactory.createForClass(Announcement);

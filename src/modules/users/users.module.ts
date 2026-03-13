@@ -1,36 +1,24 @@
 import { Module } from '@nestjs/common';
-import { MongooseModule } from '@nestjs/mongoose';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { HttpModule } from '@nestjs/axios';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 import { UsersCronService } from './users-cron.service';
-import { StaffUser, StaffUserSchema } from './entities/user.entity';
-import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
-import { Room, RoomSchema } from '../rooms/entities/room.entity';
-import { CheckInCheckOut, CheckInCheckOutSchema } from '../check-in-check-out/entities/check-in-check-out.entity';
-import { Client, ClientSchema } from '../clients/entities/client.entity';
-import { Attendance, AttendanceSchema } from '../attendance/entities/attendance.entity';
-import { ApiSyncLog, ApiSyncLogSchema } from '../../common/entities/api-sync-log.entity';
+import { StaffUser } from './entities/user.entity';
+import { Shelter } from '../shelters/entities/shelter.entity';
+import { Room } from '../rooms/entities/room.entity';
+import { CheckInCheckOut } from '../check-in-check-out/entities/check-in-check-out.entity';
+import { Client } from '../clients/entities/client.entity';
+import { Attendance } from '../attendance/entities/attendance.entity';
+import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
 
 @Module({
   imports: [
-    MongooseModule.forFeature([
-      { name: StaffUser.name, schema: StaffUserSchema },
-      { name: Shelter.name, schema: ShelterSchema },
-      { name: Room.name, schema: RoomSchema },
-      { name: CheckInCheckOut.name, schema: CheckInCheckOutSchema },
-      { name: Client.name, schema: ClientSchema },
-      { name: Attendance.name, schema: AttendanceSchema },
-      { name: ApiSyncLog.name, schema: ApiSyncLogSchema },
-    ]),
-    HttpModule.register({
-      timeout: 5000,
-      maxRedirects: 5,
-    }),
+    TypeOrmModule.forFeature([StaffUser, Shelter, Room, CheckInCheckOut, Client, Attendance, ApiSyncLog]),
+    HttpModule.register({ timeout: 5000, maxRedirects: 5 }),
   ],
   controllers: [UsersController],
   providers: [UsersService, UsersCronService],
   exports: [UsersService],
 })
 export class UsersModule { }
-

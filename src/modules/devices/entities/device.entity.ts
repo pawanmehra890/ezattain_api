@@ -1,56 +1,63 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+  Index,
+} from 'typeorm';
 
-export type DeviceDocument = Device & Document;
-
-@Schema({ timestamps: true, collection: 'devices' })
+@Entity('devices')
+@Index(['series', 'shelterId'], { unique: true })
 export class Device {
-  @Prop({ required: true })
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column()
   series: string;
 
-  @Prop({ required: true })
+  @Column({ type: 'int' })
   type: number;
 
-  @Prop({ required: true })
+  @Column()
   name: string;
 
-  @Prop({ type: [Number], required: true })
+  @Column({ type: 'jsonb', default: [] })
   departmentIds: number[];
 
-  @Prop({ type: [Number], required: false })
+  @Column({ type: 'jsonb', nullable: true })
   staffIds?: number[];
 
-  @Prop({ type: [Number], required: false })
+  @Column({ type: 'jsonb', nullable: true })
   spstaffIds?: number[];
 
-  @Prop()
+  @Column({ nullable: true })
   modelname?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   ip?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   remark?: string;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'int' })
   customerId?: number;
 
-  @Prop()
+  @Column({ nullable: true })
   location?: string;
 
-  @Prop()
-  machineType?: string; // Type/category of machine (e.g., "entry", "exit", "main")
+  @Column({ nullable: true })
+  machineType?: string;
 
-  @Prop()
-  machineFor?: string; // What the machine is used for (e.g., "client", "staff", "visitor")
+  @Column({ nullable: true })
+  machineFor?: string;
 
-  // Multi-tenant: Connect device to shelter
-  @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })
-  shelterId: Types.ObjectId;
+  @Column()
+  shelterId: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const DeviceSchema = SchemaFactory.createForClass(Device);
-
-// Compound unique index: series must be unique per shelter
-DeviceSchema.index({ series: 1, shelterId: 1 }, { unique: true });
-

@@ -9,6 +9,7 @@ import {
   HttpStatus,
   Body,
 } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { AttendanceService } from './attendance.service';
 import { AttendanceCronService } from './attendance-cron.service';
 import { RoomsService } from '../rooms/rooms.service';
@@ -16,6 +17,8 @@ import { CreateAttendanceDto } from './dto/create-attendance.dto';
 import { BulkCreateAttendanceDto } from './dto/bulk-create-attendance.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
+@ApiTags('Attendance')
+@ApiBearerAuth()
 @Controller('attendance')
 export class AttendanceController {
   constructor(
@@ -26,145 +29,61 @@ export class AttendanceController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Create a single attendance record (device sync use)' })
+  @ApiBody({ type: CreateAttendanceDto })
+  @ApiResponse({ status: 201, description: 'Attendance record created' })
+  @ApiResponse({ status: 400, description: 'Validation error' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async create(@Body() createAttendanceDto: CreateAttendanceDto) {
     return this.attendanceService.create(createAttendanceDto);
   }
 
   @Post('bulk')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Bulk-create attendance records (device sync use)' })
+  @ApiBody({ type: BulkCreateAttendanceDto })
+  @ApiResponse({ status: 200, description: 'Attendance records created' })
+  @ApiResponse({ status: 400, description: 'Validation error' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async bulkCreate(@Body() bulkCreateDto: BulkCreateAttendanceDto) {
     return this.attendanceService.bulkCreate(bulkCreateDto);
   }
 
   @Post('sync')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Receive attendance payload in the native device API format and persist rows' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        result:  { type: 'number', example: 1 },
+        errCode: { type: 'number', example: 0 },
+        msg:     { type: 'string', example: 'success' },
+        data: {
+          type: 'object',
+          properties: {
+            total: { type: 'number', example: 5 },
+            rows:  { type: 'array', items: { $ref: '#/components/schemas/CreateAttendanceDto' } },
+          },
+        },
+      },
+    },
+  })
+  @ApiResponse({ status: 200, description: 'Rows synced or invalid format message' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async sync(@Body() data: { result: number; errCode: number; msg: string; data: { total: number; rows: CreateAttendanceDto[] } }) {
-    // Handle the exact format from the API response
     if (data.data && data.data.rows) {
-      const bulkCreateDto: BulkCreateAttendanceDto = {
-        rows: data.data.rows,
-      };
+      const bulkCreateDto: BulkCreateAttendanceDto = { rows: data.data.rows };
       return this.attendanceService.bulkCreate(bulkCreateDto);
     }
     return { message: 'Invalid data format' };
   }
 
-  @Get()
-  // Get attendance records - automatically filtered by shelter and optionally by machineType
-  // Flow: Shelter creates Machine (device) -> Machine has series + shelterId + machineType
-  //       -> Attendance comes with series -> system checks if series belongs to shelter's devices
-  //       -> When shelter queries, only sees attendance from their machines (by series match)
-  //       -> If machineType provided, only shows attendance from machines of that type
-  // Supports all filters: enrollId, clientName, machineType, checkIn, series, startdate, enddate, machineFor, bedNumber, shelterId
-  // When no shelterId is provided (admin), shows all shelters' attendance data
-  async findAll(
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
-    @Query('startdate') startDate?: string,
-    @Query('enddate') endDate?: string,
-    @Query('machinetype') machineType?: string,
-    @Query('machinefor') machineFor?: string,
-    @Query('enrollId') enrollId?: string,
-    @Query('clientName') clientName?: string,
-    @Query('checkIn') checkIn?: string, // "true" for arrival (inout=0), "false" for departure (inout=1)
-    @Query('series') series?: string,
-    @Query('bedNumber') bedNumber?: string,
-    @Query('roomNumber') roomNumber?: string,
-    @Query('shelterId') shelterIdParam?: string, // For admin to filter by shelter (if not provided, shows all shelters)
-    @Query('atten') atten?: string, // Filter: exclude meal-related remarks (Breakfast, Lunch, Dinner)
-    @Query('meals') meals?: string, // Filter: only show meal-related remarks (Breakfast, Lunch, Dinner)
-    @Query('remark') remark?: string, // Filter by specific remark: Breakfast, Lunch, or Dinner
-    @Query('source') source?: string, // Filter by source: 'manual' or 'automatic'
-    @Request() req?: any,
-  ) {
-    const pageNum = page ? parseInt(page, 10) : 1;
-    const limitNum = limit ? parseInt(limit, 10) : 10;
-    // Get shelterId from token - only attendance from this shelter's machines will be shown
-    // For admin (no token shelterId), use query param if provided
-    // If no shelterId is provided (neither from token nor query param), show all shelters' data
-    const tokenShelterId = req?.user?.shelterId;
-    const userRole = req?.user?.role;
-    const employeeId = req?.user?.employeeId;
-
-    // For shelter users and staff/employee users, always use token shelterId
-    // For admin users, use query param if provided, otherwise undefined (shows all shelters)
-    let shelterId: string | undefined;
-    console.log("userRole", userRole);
-    console.log("tokenShelterId", tokenShelterId);
-    console.log("shelterIdParam", shelterIdParam);
-    if (userRole === 'admin') {
-      // Admin user - use query param if provided, otherwise undefined (shows all shelters)
-      shelterId = shelterIdParam || undefined;
-    } else if (tokenShelterId) {
-      // Shelter user or Staff/Employee user - always filter by their shelter (from token)
-      // Employee token already contains shelterId of the shelter they belong to
-      shelterId = tokenShelterId;
-    } else {
-      // Other users - use query param if provided
-      shelterId = shelterIdParam;
-    }
-    console.log("shelterId", shelterId);
-
-    // Resolve roomNumber to roomId (same as /manual endpoint)
-    let roomId: string | undefined;
-    if (roomNumber) {
-      const room = await this.roomService.findByRoomNumber(roomNumber, shelterId);
-      if (room) {
-        roomId = room._id.toString();
-      }
-    }
-
-    return this.attendanceService.findAll({
-      page: pageNum,
-      limit: limitNum,
-      shelterId,
-      startDate,
-      endDate,
-      machineType,
-      machineFor,
-      enrollId: enrollId ? parseInt(enrollId, 10) : undefined,
-      clientName,
-      checkIn: checkIn === 'true' ? 0 : checkIn === 'false' ? 1 : undefined, // 0 = arrival, 1 = departure
-      series,
-      bedNumber,
-      atten: atten !== undefined, // Exclude meal-related remarks
-      meals: meals !== undefined, // Only show meal-related remarks
-      remark,
-      roomId,
-      source, // Filter by source: 'manual' or 'automatic'
-    });
-  }
-
-  @Get('staff/:staffId')
-  async findByStaffId(@Param('staffId') staffId: string, @Request() req?: any) {
-    const shelterId = req?.user?.shelterId;
-    return this.attendanceService.findByStaffId(parseInt(staffId, 10), shelterId);
-  }
-
-  @Get('staff-number/:staffNumber')
-  async findByStaffNumber(@Param('staffNumber') staffNumber: string, @Request() req?: any) {
-    const shelterId = req?.user?.shelterId;
-    return this.attendanceService.findByStaffNumber(staffNumber, shelterId);
-  }
-
-  @Get('customer/:customerId')
-  async findByCustomerId(@Param('customerId') customerId: string, @Request() req?: any) {
-    const shelterId = req?.user?.shelterId;
-    return this.attendanceService.findByCustomerId(parseInt(customerId, 10), shelterId);
-  }
-
-  @Get('date-range')
-  async findByDateRange(
-    @Query('startDate') startDate: string,
-    @Query('endDate') endDate: string,
-    @Request() req?: any,
-  ) {
-    const shelterId = req?.user?.shelterId;
-    return this.attendanceService.findByDateRange(startDate, endDate, shelterId);
-  }
-
   @Post('sync-now')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Manually trigger attendance sync from external device API' })
+  @ApiResponse({ status: 200, description: 'Sync triggered successfully' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async syncNow() {
     try {
       await this.attendanceCronService.triggerSync();
@@ -176,20 +95,119 @@ export class AttendanceController {
 
   @Post('backfill-shelter-ids')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Backfill shelterId on existing attendance records that are missing it (admin maintenance)' })
+  @ApiResponse({ status: 200, description: 'Backfill result with updated count' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async backfillShelterIds() {
     return this.attendanceService.backfillShelterIds();
   }
 
-  @Get('debug/check-series/:series')
-  @HttpCode(HttpStatus.OK)
-  async checkSeries(@Param('series') series: string, @Request() req?: any) {
-    const shelterId = req?.user?.shelterId;
-    return this.attendanceService.checkDeviceSeriesMapping(series, shelterId);
+  @Get()
+  @ApiOperation({ summary: 'List attendance records with rich filtering – shelter/staff scoped; admin sees all or filters by shelterId' })
+  @ApiQuery({ name: 'page',         required: false, example: 1,            description: 'Page number (default: 1)' })
+  @ApiQuery({ name: 'limit',        required: false, example: 10,           description: 'Results per page (default: 10)' })
+  @ApiQuery({ name: 'startdate',    required: false, example: '2024-01-01', description: 'Start date filter (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'enddate',      required: false, example: '2024-12-31', description: 'End date filter (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'machinetype',  required: false,                        description: 'Filter by machine/device type' })
+  @ApiQuery({ name: 'machinefor',   required: false,                        description: 'Filter by machine purpose' })
+  @ApiQuery({ name: 'enrollId',     required: false, example: '1001',       description: 'Filter by client enroll ID' })
+  @ApiQuery({ name: 'clientName',   required: false,                        description: 'Search by client name' })
+  @ApiQuery({ name: 'checkIn',      required: false, enum: ['true', 'false'], description: 'true = arrival (inout=0); false = departure (inout=1)' })
+  @ApiQuery({ name: 'series',       required: false,                        description: 'Filter by device series number' })
+  @ApiQuery({ name: 'bedNumber',    required: false,                        description: 'Filter by bed number' })
+  @ApiQuery({ name: 'roomNumber',   required: false, example: '101',        description: 'Filter by room number (resolved to roomId internally)' })
+  @ApiQuery({ name: 'shelterId',    required: false,                        description: 'Filter by shelter ID (admin only)' })
+  @ApiQuery({ name: 'atten',        required: false,                        description: 'Exclude meal-related records (Breakfast, Lunch, Dinner) when present' })
+  @ApiQuery({ name: 'meals',        required: false,                        description: 'Show only meal-related records when present' })
+  @ApiQuery({ name: 'remark',       required: false, example: 'Breakfast',  description: 'Filter by specific remark value' })
+  @ApiQuery({ name: 'source',       required: false, enum: ['manual', 'automatic'], description: 'Filter by record source' })
+  @ApiResponse({ status: 200, description: 'Paginated attendance records' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findAll(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('startdate') startDate?: string,
+    @Query('enddate') endDate?: string,
+    @Query('machinetype') machineType?: string,
+    @Query('machinefor') machineFor?: string,
+    @Query('enrollId') enrollId?: string,
+    @Query('clientName') clientName?: string,
+    @Query('checkIn') checkIn?: string,
+    @Query('series') series?: string,
+    @Query('bedNumber') bedNumber?: string,
+    @Query('roomNumber') roomNumber?: string,
+    @Query('shelterId') shelterIdParam?: string,
+    @Query('atten') atten?: string,
+    @Query('meals') meals?: string,
+    @Query('remark') remark?: string,
+    @Query('source') source?: string,
+    @Request() req?: any,
+  ) {
+    const pageNum = page ? parseInt(page, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 10;
+    const tokenShelterId = req?.user?.shelterId;
+    const userRole = req?.user?.role;
+
+    let shelterId: string | undefined;
+    console.log("userRole", userRole);
+    console.log("tokenShelterId", tokenShelterId);
+    console.log("shelterIdParam", shelterIdParam);
+    if (userRole === 'admin') {
+      shelterId = shelterIdParam || undefined;
+    } else if (tokenShelterId) {
+      shelterId = tokenShelterId;
+    } else {
+      shelterId = shelterIdParam;
+    }
+    console.log("shelterId", shelterId);
+
+    let roomId: string | undefined;
+    if (roomNumber) {
+      const room = await this.roomService.findByRoomNumber(roomNumber, shelterId);
+      if (room) { roomId = room.id.toString(); }
+    }
+
+    return this.attendanceService.findAll({
+      page: pageNum,
+      limit: limitNum,
+      shelterId,
+      startDate,
+      endDate,
+      machineType,
+      machineFor,
+      enrollId: enrollId ? parseInt(enrollId, 10) : undefined,
+      clientName,
+      checkIn: checkIn === 'true' ? 0 : checkIn === 'false' ? 1 : undefined,
+      series,
+      bedNumber,
+      atten: atten !== undefined,
+      meals: meals !== undefined,
+      remark,
+      roomId,
+      source,
+    });
   }
 
   @Get('manual')
   @HttpCode(HttpStatus.OK)
-  // Get only manual attendance records (from check-in/check-out API)
+  @ApiOperation({ summary: 'List only manually-entered attendance records (source=manual)' })
+  @ApiQuery({ name: 'page',        required: false, example: 1,            description: 'Page number (default: 1)' })
+  @ApiQuery({ name: 'limit',       required: false, example: 50,           description: 'Results per page (default: 50)' })
+  @ApiQuery({ name: 'startdate',   required: false, example: '2024-01-01', description: 'Start date filter (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'enddate',     required: false, example: '2024-12-31', description: 'End date filter (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'enrollId',    required: false, example: '1001',       description: 'Filter by client enroll ID' })
+  @ApiQuery({ name: 'clientName',  required: false,                        description: 'Search by client name' })
+  @ApiQuery({ name: 'bedNumber',   required: false,                        description: 'Filter by bed number' })
+  @ApiQuery({ name: 'machinetype', required: false,                        description: 'Filter by machine type' })
+  @ApiQuery({ name: 'machinefor',  required: false,                        description: 'Filter by machine purpose' })
+  @ApiQuery({ name: 'checkIn',     required: false, enum: ['true', 'false'], description: 'true = arrival; false = departure' })
+  @ApiQuery({ name: 'shelterId',   required: false,                        description: 'Filter by shelter ID (admin only)' })
+  @ApiQuery({ name: 'atten',       required: false,                        description: 'Exclude meal-related records when present' })
+  @ApiQuery({ name: 'meals',       required: false,                        description: 'Show only meal-related records when present' })
+  @ApiQuery({ name: 'remark',      required: false, example: 'Lunch',      description: 'Filter by specific remark value' })
+  @ApiQuery({ name: 'roomNumber',  required: false, example: '101',        description: 'Filter by room number' })
+  @ApiResponse({ status: 200, description: 'Paginated manual attendance records' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getManualAttendance(
     @Query('page') page?: string,
     @Query('limit') limit?: string,
@@ -200,40 +218,32 @@ export class AttendanceController {
     @Query('bedNumber') bedNumber?: string,
     @Query('machinetype') machineType?: string,
     @Query('machinefor') machineFor?: string,
-    @Query('checkIn') checkIn?: string, // "true" for arrival (inout=0), "false" for departure (inout=1)
+    @Query('checkIn') checkIn?: string,
     @Query('shelterId') shelterIdParam?: string,
-    @Query('atten') atten?: string, // Filter: exclude meal-related remarks (Breakfast, Lunch, Dinner)
-    @Query('meals') meals?: string, // Filter: only show meal-related remarks (Breakfast, Lunch, Dinner)
-    @Query('remark') remark?: string, // Filter by specific remark: Breakfast, Lunch, or Dinner
-    @Query('roomNumber') roomNumber?: string, // Filter by room number
+    @Query('atten') atten?: string,
+    @Query('meals') meals?: string,
+    @Query('remark') remark?: string,
+    @Query('roomNumber') roomNumber?: string,
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 50;
-
-    // Get shelterId: for admin, use query param if provided; for shelter users, always use token shelterId
     const userRole = req?.user?.role;
     const tokenShelterId = req?.user?.shelterId;
     let shelterId: string | undefined;
 
     if (userRole === 'admin') {
-      // Admin can use query param to filter by specific shelter, or see all if not provided
       shelterId = shelterIdParam;
     } else if (tokenShelterId) {
-      // Shelter users: always use their token shelterId (ignore query param for security)
       shelterId = tokenShelterId;
     } else {
-      // Fallback: use query param if provided
       shelterId = shelterIdParam;
     }
 
-    // Get Room ID if roomNumber is provided
     let roomId: string | undefined;
     if (roomNumber) {
       const room = await this.roomService.findByRoomNumber(roomNumber, shelterId);
-      if (room) {
-        roomId = room._id.toString();
-      }
+      if (room) { roomId = room.id.toString(); }
     }
 
     return this.attendanceService.findAll({
@@ -247,26 +257,36 @@ export class AttendanceController {
       bedNumber,
       machineType,
       machineFor,
-      checkIn: checkIn === 'true' ? 0 : checkIn === 'false' ? 1 : undefined, // 0 = arrival, 1 = departure
-      source: 'manual', // Filter only manual records
+      checkIn: checkIn === 'true' ? 0 : checkIn === 'false' ? 1 : undefined,
+      source: 'manual',
       atten: atten !== undefined,
       meals: meals !== undefined,
       remark,
-      roomId
+      roomId,
     });
   }
 
   @Get('report')
   @HttpCode(HttpStatus.OK)
-  // Attendance report with multiple filters
-  // Filters: enrollId, clientName (staffName), machineType, checkIn/checkOut (inout), series, date
+  @ApiOperation({ summary: 'Get a filtered attendance report (shelter-scoped)' })
+  @ApiQuery({ name: 'page',        required: false, example: 1,            description: 'Page number (default: 1)' })
+  @ApiQuery({ name: 'limit',       required: false, example: 50,           description: 'Results per page (default: 50)' })
+  @ApiQuery({ name: 'enrollId',    required: false, example: '1001',       description: 'Filter by enroll ID' })
+  @ApiQuery({ name: 'clientName',  required: false,                        description: 'Search by client name' })
+  @ApiQuery({ name: 'machineType', required: false,                        description: 'Filter by machine type' })
+  @ApiQuery({ name: 'checkIn',     required: false, enum: ['true', 'false'], description: 'true = arrival; false = departure' })
+  @ApiQuery({ name: 'series',      required: false,                        description: 'Filter by device series' })
+  @ApiQuery({ name: 'startdate',   required: false, example: '2024-01-01', description: 'Start date (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'enddate',     required: false, example: '2024-12-31', description: 'End date (YYYY-MM-DD)' })
+  @ApiResponse({ status: 200, description: 'Paginated attendance report' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getAttendanceReport(
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('enrollId') enrollId?: string,
     @Query('clientName') clientName?: string,
     @Query('machineType') machineType?: string,
-    @Query('checkIn') checkIn?: string, // "true" for arrival (inout=0), "false" for departure (inout=1)
+    @Query('checkIn') checkIn?: string,
     @Query('series') series?: string,
     @Query('startdate') startDate?: string,
     @Query('enddate') endDate?: string,
@@ -281,13 +301,68 @@ export class AttendanceController {
       limit: limitNum,
       shelterId,
       enrollId: enrollId ? parseInt(enrollId, 10) : undefined,
-      clientName: clientName,
-      machineType: machineType,
-      checkIn: checkIn === 'true' ? 0 : checkIn === 'false' ? 1 : undefined, // 0 = arrival, 1 = departure
-      series: series,
-      startDate: startDate,
-      endDate: endDate,
+      clientName,
+      machineType,
+      checkIn: checkIn === 'true' ? 0 : checkIn === 'false' ? 1 : undefined,
+      series,
+      startDate,
+      endDate,
     });
   }
-}
 
+  @Get('date-range')
+  @ApiOperation({ summary: 'Get attendance records within a date range (shelter-scoped)' })
+  @ApiQuery({ name: 'startDate', required: true,  example: '2024-01-01', description: 'Start date (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'endDate',   required: true,  example: '2024-01-31', description: 'End date (YYYY-MM-DD)' })
+  @ApiResponse({ status: 200, description: 'Attendance records within the date range' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findByDateRange(
+    @Query('startDate') startDate: string,
+    @Query('endDate') endDate: string,
+    @Request() req?: any,
+  ) {
+    const shelterId = req?.user?.shelterId;
+    return this.attendanceService.findByDateRange(startDate, endDate, shelterId);
+  }
+
+  @Get('staff/:staffId')
+  @ApiOperation({ summary: 'Get attendance records for a client by numeric staff ID' })
+  @ApiParam({ name: 'staffId', description: 'Numeric staff/client ID', example: '42' })
+  @ApiResponse({ status: 200, description: 'Attendance records for the client' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findByStaffId(@Param('staffId') staffId: string, @Request() req?: any) {
+    const shelterId = req?.user?.shelterId;
+    return this.attendanceService.findByStaffId(parseInt(staffId, 10), shelterId);
+  }
+
+  @Get('staff-number/:staffNumber')
+  @ApiOperation({ summary: 'Get attendance records for a client by staff number' })
+  @ApiParam({ name: 'staffNumber', description: 'Staff number string', example: 'STF-0042' })
+  @ApiResponse({ status: 200, description: 'Attendance records for the client' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findByStaffNumber(@Param('staffNumber') staffNumber: string, @Request() req?: any) {
+    const shelterId = req?.user?.shelterId;
+    return this.attendanceService.findByStaffNumber(staffNumber, shelterId);
+  }
+
+  @Get('customer/:customerId')
+  @ApiOperation({ summary: 'Get attendance records for a client by customer ID' })
+  @ApiParam({ name: 'customerId', description: 'Numeric customer ID', example: '99' })
+  @ApiResponse({ status: 200, description: 'Attendance records for the client' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findByCustomerId(@Param('customerId') customerId: string, @Request() req?: any) {
+    const shelterId = req?.user?.shelterId;
+    return this.attendanceService.findByCustomerId(parseInt(customerId, 10), shelterId);
+  }
+
+  @Get('debug/check-series/:series')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Debug – check whether a device series is mapped to the current shelter' })
+  @ApiParam({ name: 'series', description: 'Device series number', example: 'ABC123' })
+  @ApiResponse({ status: 200, description: 'Series mapping debug info' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async checkSeries(@Param('series') series: string, @Request() req?: any) {
+    const shelterId = req?.user?.shelterId;
+    return this.attendanceService.checkDeviceSeriesMapping(series, shelterId);
+  }
+}

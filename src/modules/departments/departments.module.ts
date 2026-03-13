@@ -1,27 +1,20 @@
 import { Module } from '@nestjs/common';
-import { MongooseModule } from '@nestjs/mongoose';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { HttpModule } from '@nestjs/axios';
 import { DepartmentsController } from './departments.controller';
 import { DepartmentsService } from './departments.service';
 import { DepartmentCronService } from './departments-cron.service';
-import { Department, DepartmentSchema } from './entities/department.entity';
-import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
-import { ApiSyncLog, ApiSyncLogSchema } from '../../common/entities/api-sync-log.entity';
+import { Department } from './entities/department.entity';
+import { Shelter } from '../shelters/entities/shelter.entity';
+import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
 
 @Module({
-    imports: [
-        MongooseModule.forFeature([
-            { name: Department.name, schema: DepartmentSchema },
-            { name: Shelter.name, schema: ShelterSchema },
-            { name: ApiSyncLog.name, schema: ApiSyncLogSchema },
-        ]),
-        HttpModule.register({
-            timeout: 5000,
-            maxRedirects: 5,
-        }),
-    ],
-    controllers: [DepartmentsController],
-    providers: [DepartmentsService, DepartmentCronService],
-    exports: [DepartmentsService],
+  imports: [
+    TypeOrmModule.forFeature([Department, Shelter, ApiSyncLog]),
+    HttpModule.register({ timeout: 5000, maxRedirects: 5 }),
+  ],
+  controllers: [DepartmentsController],
+  providers: [DepartmentsService, DepartmentCronService],
+  exports: [DepartmentsService],
 })
 export class DepartmentsModule { }

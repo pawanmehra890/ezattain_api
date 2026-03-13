@@ -1,30 +1,37 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
-export type WorkOrderHistoryDocument = WorkOrderHistory & Document;
-
-@Schema({ timestamps: true, collection: 'work_order_histories' })
+@Entity('work_order_histories')
 export class WorkOrderHistory {
-  @Prop({ type: Types.ObjectId, ref: 'WorkOrder', required: true })
-  workOrderId: Types.ObjectId;
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-  @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })
-  shelterId: Types.ObjectId;
+  @Column()
+  workOrderId: string;
 
-  @Prop()
+  @Column()
+  shelterId: string;
+
+  @Column({ nullable: true })
   fromStatus?: string;
 
-  @Prop({ required: true })
+  @Column()
   toStatus: string;
 
-  @Prop()
+  @Column({ nullable: true, type: 'text' })
   note?: string;
 
-  // The time the change happened (defaults to createdAt from timestamps,
-  // but we keep a separate field to query easily if needed)
-  @Prop({ default: () => new Date() })
+  @Column({ type: 'timestamptz', default: () => 'CURRENT_TIMESTAMP' })
   changedAt: Date;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const WorkOrderHistorySchema = SchemaFactory.createForClass(WorkOrderHistory);
-

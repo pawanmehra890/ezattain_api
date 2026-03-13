@@ -13,41 +13,43 @@ import {
     UseGuards,
     BadRequestException,
 } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { AnnouncementsService } from './announcements.service';
 import { CreateAnnouncementDto } from './dto/create-announcement.dto';
 import { UpdateAnnouncementDto } from './dto/update-announcement.dto';
 
+@ApiTags('Announcements')
+@ApiBearerAuth()
 @Controller('announcements')
 @UseGuards(JwtAuthGuard)
 export class AnnouncementsController {
     constructor(private readonly announcementsService: AnnouncementsService) { }
 
-    /**
-     * Create a new announcement and send emails
-     */
     @Post()
     @HttpCode(HttpStatus.CREATED)
-    async create(
-        @Body() createAnnouncementDto: CreateAnnouncementDto,
-        @Request() req: any,
-    ) {
+    @ApiOperation({ summary: 'Create an announcement and send emails to recipients' })
+    @ApiBody({ type: CreateAnnouncementDto })
+    @ApiResponse({ status: 201, description: 'Announcement created and emails sent' })
+    @ApiResponse({ status: 400, description: 'Validation error' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async create(@Body() createAnnouncementDto: CreateAnnouncementDto, @Request() req: any) {
         const shelterId = req.user?.shelterId;
         const userId = req.user?.userId;
-
-        return this.announcementsService.create(
-            createAnnouncementDto,
-            shelterId,
-            userId,
-        );
+        return this.announcementsService.create(createAnnouncementDto, shelterId, userId);
     }
 
-    /**
-     * Get all announcements with pagination and date filters
-     * Query params: page, limit, startDate, endDate, shelterId (admin only)
-     */
     @Get()
     @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'List announcements – admin can filter by shelterId; shelter users see their own' })
+    @ApiQuery({ name: 'page',      required: false, example: 1 })
+    @ApiQuery({ name: 'limit',     required: false, example: 10 })
+    @ApiQuery({ name: 'startDate', required: false, example: '2024-01-01', description: 'Filter from date (YYYY-MM-DD)' })
+    @ApiQuery({ name: 'endDate',   required: false, example: '2024-12-31', description: 'Filter to date (YYYY-MM-DD)' })
+    @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin only)' })
+    @ApiResponse({ status: 200, description: 'Paginated announcements list' })
+    @ApiResponse({ status: 400, description: 'Invalid pagination params' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
     async findAll(
         @Request() req: any,
         @Query('page') page?: string,
@@ -58,83 +60,52 @@ export class AnnouncementsController {
     ) {
         const userRole = req.user?.role;
         const tokenShelterId = req.user?.shelterId;
-
         const pageNum = page ? parseInt(page, 10) : 1;
         const limitNum = limit ? parseInt(limit, 10) : 10;
-
-        // Validate pagination parameters
         if (pageNum < 1 || limitNum < 1) {
             throw new BadRequestException('Page and limit must be positive numbers');
         }
-
-        // Admin can filter by shelterId query param, or see all if not provided
-        // Shelter users always see only their own announcements (from token)
-        let filterShelterId: string | undefined;
-        if (userRole === 'admin') {
-            filterShelterId = shelterIdParam;
-        } else {
-            filterShelterId = tokenShelterId;
-        }
-
-        return this.announcementsService.findAll(
-            filterShelterId,
-            pageNum,
-            limitNum,
-            startDate,
-            endDate,
-        );
+        const filterShelterId = userRole === 'admin' ? shelterIdParam : tokenShelterId;
+        return this.announcementsService.findAll(filterShelterId, pageNum, limitNum, startDate, endDate);
     }
 
-    /**
-     * Get a single announcement by ID
-     */
     @Get(':id')
     @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Get a single announcement by ID' })
+    @ApiParam({ name: 'id', description: 'Announcement UUID' })
+    @ApiResponse({ status: 200, description: 'Announcement object' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
     async findOne(@Param('id') id: string, @Request() req: any) {
         const userRole = req.user?.role;
         const shelterId = req.user?.shelterId;
-
-        // Admin can see any announcement, shelter users see only their own
         const filterShelterId = userRole === 'admin' ? undefined : shelterId;
-
         return this.announcementsService.findOne(id, filterShelterId);
     }
 
-    /**
-     * Update an announcement and send emails
-     */
     @Put(':id')
     @HttpCode(HttpStatus.OK)
-    async update(
-        @Param('id') id: string,
-        @Body() updateAnnouncementDto: UpdateAnnouncementDto,
-        @Request() req: any,
-    ) {
+    @ApiOperation({ summary: 'Update an announcement and re-send notification emails' })
+    @ApiParam({ name: 'id', description: 'Announcement UUID' })
+    @ApiBody({ type: UpdateAnnouncementDto })
+    @ApiResponse({ status: 200, description: 'Announcement updated' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async update(@Param('id') id: string, @Body() updateAnnouncementDto: UpdateAnnouncementDto, @Request() req: any) {
         const userRole = req.user?.role;
         const shelterId = req.user?.shelterId;
-
-        // Admin can update any announcement, shelter users can update only their own
         const filterShelterId = userRole === 'admin' ? undefined : shelterId;
-
-        return this.announcementsService.update(
-            id,
-            updateAnnouncementDto,
-            filterShelterId,
-        );
+        return this.announcementsService.update(id, updateAnnouncementDto, filterShelterId);
     }
 
-    /**
-     * Delete an announcement
-     */
     @Delete(':id')
     @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Delete an announcement' })
+    @ApiParam({ name: 'id', description: 'Announcement UUID' })
+    @ApiResponse({ status: 200, description: 'Announcement deleted' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
     async remove(@Param('id') id: string, @Request() req: any) {
         const userRole = req.user?.role;
         const shelterId = req.user?.shelterId;
-
-        // Admin can delete any announcement, shelter users can delete only their own
         const filterShelterId = userRole === 'admin' ? undefined : shelterId;
-
         return this.announcementsService.remove(id, filterShelterId);
     }
 }

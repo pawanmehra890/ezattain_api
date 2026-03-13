@@ -9,12 +9,15 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { LeaveRecordsService } from './leave-records.service';
 import { LeaveRecordsCronService } from './leave-records-cron.service';
 import { CreateLeaveRecordDto } from './dto/create-leave-record.dto';
 import { BulkCreateLeaveRecordDto } from './dto/bulk-create-leave-record.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
+@ApiTags('Leave Records')
+@ApiBearerAuth()
 @Controller('leave-records')
 export class LeaveRecordsController {
   constructor(
@@ -22,51 +25,48 @@ export class LeaveRecordsController {
     private readonly leaveRecordsCronService: LeaveRecordsCronService,
   ) { }
 
-  @Post()
-  @HttpCode(HttpStatus.CREATED)
-  async create(@Body() createLeaveRecordDto: CreateLeaveRecordDto) {
-    return this.leaveRecordsService.create(createLeaveRecordDto);
+  @Post('sync-now')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Manually trigger leave-records sync from external device API' })
+  @ApiResponse({ status: 200, description: 'Sync triggered successfully' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async syncNow() {
+    try {
+      await this.leaveRecordsCronService.triggerSync();
+      return { message: 'Sync triggered successfully' };
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
   }
 
   @Post('bulk')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Bulk-create leave records (device sync use)' })
+  @ApiBody({ type: BulkCreateLeaveRecordDto })
+  @ApiResponse({ status: 200, description: 'Leave records created' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async bulkCreate(@Body() bulkCreateDto: BulkCreateLeaveRecordDto) {
     return this.leaveRecordsService.bulkCreate(bulkCreateDto);
   }
 
-  @Get()
-  async findAll(
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
-    @Request() req?: any,
-  ) {
-    const pageNum = page ? parseInt(page, 10) : 1;
-    const limitNum = limit ? parseInt(limit, 10) : 15;
-    const shelterId = req?.user?.shelterId;
-    return this.leaveRecordsService.findAll(pageNum, limitNum, shelterId);
-  }
-
-  @Get(':id')
-  async findById(@Param('id') id: string) {
-    return this.leaveRecordsService.findById(parseInt(id, 10));
-  }
-
-  @Get('customer/:customerId')
-  async findByCustomerId(@Param('customerId') customerId: string) {
-    return this.leaveRecordsService.findByCustomerId(parseInt(customerId, 10));
-  }
-
-  @Get('staff/:staffId')
-  async findByStaffId(@Param('staffId') staffId: string) {
-    return this.leaveRecordsService.findByStaffId(parseInt(staffId, 10));
-  }
-
-  @Get('passed/:passed')
-  async findByPassedStatus(@Param('passed') passed: string) {
-    return this.leaveRecordsService.findByPassedStatus(parseInt(passed, 10));
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Create a single leave record' })
+  @ApiBody({ type: CreateLeaveRecordDto })
+  @ApiResponse({ status: 201, description: 'Leave record created' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async create(@Body() createLeaveRecordDto: CreateLeaveRecordDto) {
+    return this.leaveRecordsService.create(createLeaveRecordDto);
   }
 
   @Get('date-range')
+  @ApiOperation({ summary: 'Get leave records within a date range (shelter-scoped)' })
+  @ApiQuery({ name: 'startDate', required: true,  example: '2024-01-01' })
+  @ApiQuery({ name: 'endDate',   required: true,  example: '2024-01-31' })
+  @ApiQuery({ name: 'page',      required: false, example: 1 })
+  @ApiQuery({ name: 'limit',     required: false, example: 15 })
+  @ApiResponse({ status: 200, description: 'Paginated leave records in range' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findByDateRange(
     @Query('startDate') startDate: string,
     @Query('endDate') endDate: string,
@@ -80,15 +80,52 @@ export class LeaveRecordsController {
     return this.leaveRecordsService.findByDateRange(startDate, endDate, pageNum, limitNum, shelterId);
   }
 
-  @Post('sync-now')
-  @HttpCode(HttpStatus.OK)
-  async syncNow() {
-    try {
-      await this.leaveRecordsCronService.triggerSync();
-      return { message: 'Sync triggered successfully' };
-    } catch (error) {
-      throw ApiErrorHandler.handleSyncError(error);
-    }
+  @Get('customer/:customerId')
+  @ApiOperation({ summary: 'Get leave records for a specific customer ID' })
+  @ApiParam({ name: 'customerId', description: 'Numeric customer ID', example: '99' })
+  @ApiResponse({ status: 200, description: 'Leave records for customer' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findByCustomerId(@Param('customerId') customerId: string) {
+    return this.leaveRecordsService.findByCustomerId(parseInt(customerId, 10));
+  }
+
+  @Get('staff/:staffId')
+  @ApiOperation({ summary: 'Get leave records for a specific staff member' })
+  @ApiParam({ name: 'staffId', description: 'Numeric staff ID', example: '42' })
+  @ApiResponse({ status: 200, description: 'Leave records for staff member' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findByStaffId(@Param('staffId') staffId: string) {
+    return this.leaveRecordsService.findByStaffId(parseInt(staffId, 10));
+  }
+
+  @Get('passed/:passed')
+  @ApiOperation({ summary: 'Get leave records filtered by approval status' })
+  @ApiParam({ name: 'passed', description: 'Approval status code (0 = pending, 1 = approved, 2 = rejected)', example: '1' })
+  @ApiResponse({ status: 200, description: 'Leave records with matching approval status' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findByPassedStatus(@Param('passed') passed: string) {
+    return this.leaveRecordsService.findByPassedStatus(parseInt(passed, 10));
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'List all leave records with pagination (shelter-scoped)' })
+  @ApiQuery({ name: 'page',  required: false, example: 1 })
+  @ApiQuery({ name: 'limit', required: false, example: 15 })
+  @ApiResponse({ status: 200, description: 'Paginated leave records' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findAll(@Query('page') page?: string, @Query('limit') limit?: string, @Request() req?: any) {
+    const pageNum = page ? parseInt(page, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 15;
+    const shelterId = req?.user?.shelterId;
+    return this.leaveRecordsService.findAll(pageNum, limitNum, shelterId);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get a single leave record by numeric ID' })
+  @ApiParam({ name: 'id', description: 'Numeric leave record ID', example: '2001' })
+  @ApiResponse({ status: 200, description: 'Leave record object' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findById(@Param('id') id: string) {
+    return this.leaveRecordsService.findById(parseInt(id, 10));
   }
 }
-

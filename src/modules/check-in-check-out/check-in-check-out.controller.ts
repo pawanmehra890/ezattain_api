@@ -9,31 +9,41 @@ import {
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { CheckInCheckOutService } from './check-in-check-out.service';
 import { CheckInDto } from './dto/check-in.dto';
 import { CheckOutDto } from './dto/check-out.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
+@ApiTags('Check-in / Check-out')
+@ApiBearerAuth()
 @Controller('check-in-check-out')
 export class CheckInCheckOutController {
   constructor(private readonly checkInCheckOutService: CheckInCheckOutService) { }
 
-  // Get all beds by room number
   @Get('rooms/:roomNumber/beds')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get all beds in a room (used to populate bed selection UI)' })
+  @ApiParam({ name: 'roomNumber', description: 'Room number string', example: '101' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Override shelter ID for admin users' })
+  @ApiResponse({ status: 200, description: 'Array of beds in the specified room' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getBedsByRoomNumber(
     @Param('roomNumber') roomNumber: string,
     @Request() req: any,
     @Query('shelterId') shelterIdParam?: string,
   ) {
-    // Admin users have no shelterId in JWT — allow passing it as a query param
     const shelterId = req.user?.shelterId || shelterIdParam;
     return this.checkInCheckOutService.getBedsByRoomNumber(roomNumber, shelterId);
   }
 
-  // Get user details by bed (when bed is selected)
   @Get('rooms/:roomNumber/beds/:bedNumber/user')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get the client currently assigned to a specific bed (for pre-fill on check-out)' })
+  @ApiParam({ name: 'roomNumber', description: 'Room number string', example: '101' })
+  @ApiParam({ name: 'bedNumber',  description: 'Bed number string',  example: 'A1' })
+  @ApiResponse({ status: 200, description: 'Client details for the bed occupant' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getUserDetailsByBed(
     @Param('roomNumber') roomNumber: string,
     @Param('bedNumber') bedNumber: string,
@@ -43,9 +53,13 @@ export class CheckInCheckOutController {
     return this.checkInCheckOutService.getUserDetailsByBed(roomNumber, bedNumber, shelterId);
   }
 
-  // Check-in API
   @Post('check-in')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Manually check a client into a bed and create an attendance record' })
+  @ApiBody({ type: CheckInDto })
+  @ApiResponse({ status: 200, description: 'Client checked in successfully; attendance record created' })
+  @ApiResponse({ status: 400, description: 'Bed already occupied or client not found' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async checkIn(@Body() checkInDto: CheckInDto, @Request() req: any) {
     try {
       return await this.checkInCheckOutService.checkIn(checkInDto, req.user);
@@ -54,9 +68,13 @@ export class CheckInCheckOutController {
     }
   }
 
-  // Check-out API
   @Post('check-out')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Manually check a client out of a bed and create a departure attendance record' })
+  @ApiBody({ type: CheckOutDto })
+  @ApiResponse({ status: 200, description: 'Client checked out successfully; attendance record created' })
+  @ApiResponse({ status: 400, description: 'Bed is not occupied by the specified client' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async checkOut(@Body() checkOutDto: CheckOutDto, @Request() req: any) {
     try {
       return await this.checkInCheckOutService.checkOut(checkOutDto, req.user);
@@ -65,11 +83,12 @@ export class CheckInCheckOutController {
     }
   }
 
-  // Get all check-in/check-out history
   @Get('history')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get full check-in/check-out event history' })
+  @ApiResponse({ status: 200, description: 'Array of check-in/check-out history records' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getAllCheckInCheckOutHistory() {
     return this.checkInCheckOutService.getAllCheckInCheckOutHistory();
   }
 }
-

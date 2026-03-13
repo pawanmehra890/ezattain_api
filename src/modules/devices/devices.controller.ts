@@ -13,76 +13,40 @@ import {
     BadRequestException,
     UnauthorizedException,
 } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { DevicesService } from './devices.service';
 import { AddDeviceDto } from './dto/add-device.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
-import { CheckDeviceStatusDto } from './dto/check-device-status.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
+@ApiTags('Devices')
+@ApiBearerAuth()
 @Controller('devices')
 export class DevicesController {
-    constructor(
-        private readonly devicesService: DevicesService,
-    ) { }
+    constructor(private readonly devicesService: DevicesService) { }
 
     @Post('add')
     @HttpCode(HttpStatus.CREATED)
+    @ApiOperation({ summary: 'Register a new device/machine for the current shelter (shelter only)' })
+    @ApiBody({ type: AddDeviceDto })
+    @ApiResponse({ status: 201, description: 'Device registered successfully' })
+    @ApiResponse({ status: 400, description: 'Shelter ID missing from token' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
     async addDevice(@Body() addDeviceDto: AddDeviceDto, @Request() req: any) {
         try {
-            // Get shelterId from authenticated user token (from Authorization header)
             const shelterId = req.user?.shelterId;
-            if (!shelterId) {
-                throw new BadRequestException('Shelter ID not found in token. Only shelter users can create devices.');
-            }
-            // Pass shelterId separately to service (not in DTO to avoid validation issues)
+            if (!shelterId) throw new BadRequestException('Shelter ID not found in token. Only shelter users can create devices.');
             return await this.devicesService.addDevice(addDeviceDto, shelterId);
         } catch (error) {
             throw ApiErrorHandler.handleSyncError(error);
         }
     }
 
-    @Get()
-    async findAll(
-        @Request() req: any,
-        @Query('shelterId') shelterIdParam?: string,
-        @Query('page') page?: string,
-        @Query('limit') limit?: string,
-    ) {
-        // Get shelterId from authenticated user token
-        const tokenShelterId = req.user?.shelterId;
-        const userRole = req.user?.role;
-        const isAdmin = userRole === 'admin';
-
-        // Determine which shelterId to use
-        let targetShelterId: string | undefined;
-
-        if (shelterIdParam) {
-            // Query param provided - use it
-            // But for shelter users, validate it matches their token
-            if (tokenShelterId && !isAdmin) {
-                if (shelterIdParam !== tokenShelterId) {
-                    throw new BadRequestException('You can only view devices for your own shelter');
-                }
-            }
-            targetShelterId = shelterIdParam;
-        } else if (tokenShelterId) {
-            // No query param but token has shelterId - use token's shelterId
-            targetShelterId = tokenShelterId;
-        }
-
-        const pageNum = parseInt(page || '1', 10) || 1;
-        const limitNum = parseInt(limit || '15', 10) || 15;
-
-        // If we have a target shelterId, filter by it
-        if (targetShelterId) {
-            return this.devicesService.findByShelter(targetShelterId, pageNum, limitNum);
-        }
-
-        // Admin / non-shelter without query param: get all devices
-        return this.devicesService.findAll(undefined, pageNum, limitNum);
-    }
-
     @Get('series/:series')
+    @ApiOperation({ summary: 'Get a device by its series number' })
+    @ApiParam({ name: 'series', description: 'Device series number', example: 'ABC123' })
+    @ApiResponse({ status: 200, description: 'Device object' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
     async findBySeries(@Param('series') series: string, @Request() req: any) {
         const shelterId = req.user?.shelterId;
         return this.devicesService.findBySeries(series, shelterId);
@@ -90,12 +54,13 @@ export class DevicesController {
 
     @Get('status')
     @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Check the online/offline status of a device by series number' })
+    @ApiQuery({ name: 'series', required: true, description: 'Device series number', example: 'ABC123' })
+    @ApiResponse({ status: 200, description: 'Device status object' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
     async checkDeviceStatus(@Query('series') series: string, @Request() req: any) {
         try {
-            if (!series) {
-                throw new Error('Series parameter is required');
-            }
-            // Get shelterId from token if available
+            if (!series) throw new Error('Series parameter is required');
             const shelterId = req.user?.shelterId;
             return await this.devicesService.checkDeviceStatus(series, shelterId);
         } catch (error) {
@@ -103,76 +68,79 @@ export class DevicesController {
         }
     }
 
+    @Get()
+    @ApiOperation({ summary: 'List all devices – shelter users see only their own; admin sees all or filters by shelterId' })
+    @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin only)' })
+    @ApiQuery({ name: 'page',      required: false, example: 1 })
+    @ApiQuery({ name: 'limit',     required: false, example: 15 })
+    @ApiResponse({ status: 200, description: 'Paginated list of devices' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async findAll(@Request() req: any, @Query('shelterId') shelterIdParam?: string, @Query('page') page?: string, @Query('limit') limit?: string) {
+        const tokenShelterId = req.user?.shelterId;
+        const isAdmin = req.user?.role === 'admin';
+        let targetShelterId: string | undefined;
+        if (shelterIdParam) {
+            if (tokenShelterId && !isAdmin && shelterIdParam !== tokenShelterId) throw new BadRequestException('You can only view devices for your own shelter');
+            targetShelterId = shelterIdParam;
+        } else if (tokenShelterId) {
+            targetShelterId = tokenShelterId;
+        }
+        const pageNum = parseInt(page || '1', 10) || 1;
+        const limitNum = parseInt(limit || '15', 10) || 15;
+        if (targetShelterId) return this.devicesService.findByShelter(targetShelterId, pageNum, limitNum);
+        return this.devicesService.findAll(undefined, pageNum, limitNum);
+    }
+
     @Put('update/:series')
     @HttpCode(HttpStatus.OK)
-    async updateDevice(
-        @Param('series') series: string,
-        @Body() updateDeviceDto: UpdateDeviceDto,
-        @Request() req: any,
-    ) {
+    @ApiOperation({ summary: 'Update a device by series number (admin only)' })
+    @ApiParam({ name: 'series', description: 'Device series number', example: 'ABC123' })
+    @ApiBody({ type: UpdateDeviceDto })
+    @ApiResponse({ status: 200, description: 'Device updated' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    @ApiResponse({ status: 403, description: 'Only admin users can update devices' })
+    async updateDevice(@Param('series') series: string, @Body() updateDeviceDto: UpdateDeviceDto, @Request() req: any) {
         try {
-            // Only admin can update devices
-            const userRole = req.user?.role;
-            if (userRole !== 'admin') {
-                throw new UnauthorizedException('Only admin users can update devices');
-            }
-
-            if (!series) {
-                throw new BadRequestException('Series parameter is required');
-            }
-
+            if (req.user?.role !== 'admin') throw new UnauthorizedException('Only admin users can update devices');
+            if (!series) throw new BadRequestException('Series parameter is required');
             return await this.devicesService.updateDevice(series, updateDeviceDto);
         } catch (error) {
             throw ApiErrorHandler.handleSyncError(error);
         }
     }
 
-    // Admin only: Hard delete a device from the database
-    @Delete(':series')
-    @HttpCode(HttpStatus.OK)
-    async hardDeleteDevice(
-        @Param('series') series: string,
-        @Request() req: any,
-    ) {
-        try {
-            const userRole = req.user?.role;
-            if (userRole !== 'admin') {
-                throw new UnauthorizedException('Only admin users can delete devices');
-            }
-
-            if (!series) {
-                throw new BadRequestException('Series parameter is required');
-            }
-
-            return await this.devicesService.hardDeleteDevice(series);
-        } catch (error) {
-            throw ApiErrorHandler.handleSyncError(error);
-        }
-    }
-
-    // Shelter users: Request to delete a device (sends email to support)
     @Post(':series/delete-request')
     @HttpCode(HttpStatus.OK)
-    async requestDeleteDevice(
-        @Param('series') series: string,
-        @Request() req: any,
-    ) {
+    @ApiOperation({ summary: 'Request deletion of a device (shelter only – sends email to support)' })
+    @ApiParam({ name: 'series', description: 'Device series number', example: 'ABC123' })
+    @ApiResponse({ status: 200, description: 'Deletion request submitted' })
+    @ApiResponse({ status: 400, description: 'Shelter ID missing' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async requestDeleteDevice(@Param('series') series: string, @Request() req: any) {
         try {
             const shelterId = req.user?.shelterId;
-            const userRole = req.user?.role;
-
-            if (!shelterId) {
-                throw new BadRequestException('Shelter ID not found in token. Only shelter users can request device deletion.');
-            }
-
-            if (!series) {
-                throw new BadRequestException('Series parameter is required');
-            }
-
+            if (!shelterId) throw new BadRequestException('Shelter ID not found in token. Only shelter users can request device deletion.');
+            if (!series) throw new BadRequestException('Series parameter is required');
             return await this.devicesService.requestDeleteDevice(series, shelterId);
         } catch (error) {
             throw ApiErrorHandler.handleSyncError(error);
         }
     }
-}
 
+    @Delete(':series')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Hard-delete a device from the database (admin only)' })
+    @ApiParam({ name: 'series', description: 'Device series number', example: 'ABC123' })
+    @ApiResponse({ status: 200, description: 'Device deleted' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    @ApiResponse({ status: 403, description: 'Only admin users can delete devices' })
+    async hardDeleteDevice(@Param('series') series: string, @Request() req: any) {
+        try {
+            if (req.user?.role !== 'admin') throw new UnauthorizedException('Only admin users can delete devices');
+            if (!series) throw new BadRequestException('Series parameter is required');
+            return await this.devicesService.hardDeleteDevice(series);
+        } catch (error) {
+            throw ApiErrorHandler.handleSyncError(error);
+        }
+    }
+}

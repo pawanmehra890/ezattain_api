@@ -13,30 +13,45 @@ import {
   ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { WorkOrdersService } from './work-orders.service';
 import { CreateWorkOrderDto } from './dto/create-work-order.dto';
 import { UpdateWorkOrderDto } from './dto/update-work-order.dto';
 import { SendWorkOrderEmailDto } from './dto/send-work-order-email.dto';
 
+@ApiTags('Work Orders')
+@ApiBearerAuth()
 @Controller('work-orders')
 export class WorkOrdersController {
   constructor(private readonly workOrdersService: WorkOrdersService) { }
 
-  /**
-   * Create a new work order (shelter and staff/employee)
-   */
+  @Post('send-email')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Send work order details to one or more email addresses' })
+  @ApiBody({ type: SendWorkOrderEmailDto })
+  @ApiResponse({ status: 200, description: 'Email sent successfully' })
+  @ApiResponse({ status: 400, description: 'Validation error' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async sendWorkOrderEmail(@Body() sendWorkOrderEmailDto: SendWorkOrderEmailDto) {
+    return this.workOrdersService.sendWorkOrderEmail(sendWorkOrderEmailDto);
+  }
+
   @Post()
   @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Create a new work order (shelter and staff only)' })
+  @ApiBody({ type: CreateWorkOrderDto })
+  @ApiResponse({ status: 201, description: 'Work order created' })
+  @ApiResponse({ status: 400, description: 'Shelter ID missing or validation error' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 403, description: 'Only shelter and staff users can create work orders' })
   async create(@Body() createWorkOrderDto: CreateWorkOrderDto, @Request() req: any) {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
-    const employeeId = req.user?.employeeId; // For staff/employee users
+    const employeeId = req.user?.employeeId;
 
-    // Shelter and staff/employee users can create work orders
     if (userRole !== 'shelter' && userRole !== 'staff') {
       throw new ForbiddenException('Only shelter and staff users can create work orders');
     }
-
     if (!shelterId) {
       throw new BadRequestException('Shelter ID not found in token');
     }
@@ -44,14 +59,56 @@ export class WorkOrdersController {
     return this.workOrdersService.create(createWorkOrderDto, shelterId, employeeId);
   }
 
-  /**
-   * Get all work orders
-   * - Admin: sees all work orders (can filter by shelterId query param)
-   * - Shelter: sees only their own work orders (shelterId query param is ignored)
-   * - Staff/Employee: sees only their shelter's work orders (shelterId query param is ignored)
-   */
+  @Get('history/all')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get all work orders with their complete status history' })
+  @ApiQuery({ name: 'page',      required: false, example: 1  })
+  @ApiQuery({ name: 'limit',     required: false, example: 10 })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter (admin only)' })
+  @ApiResponse({ status: 200, description: 'Paginated work orders with history' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findAllWithHistory(
+    @Request() req: any,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('shelterId') shelterIdParam?: string,
+  ) {
+    const userRole = req.user?.role;
+    const shelterId = req.user?.shelterId;
+    const pageNum = page ? parseInt(page, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 10;
+    let filterShelterId: string | undefined;
+    let employeeId = req.user?.employeeId;
+
+    if (userRole === 'admin') {
+      filterShelterId = shelterIdParam || undefined;
+    } else if (userRole === 'shelter') {
+      if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
+      filterShelterId = shelterId;
+    } else if (userRole === 'staff') {
+      if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
+      filterShelterId = shelterId;
+      employeeId = undefined;
+    } else {
+      throw new ForbiddenException('Unauthorized access');
+    }
+
+    return this.workOrdersService.findAllWithHistory(filterShelterId, pageNum, limitNum, employeeId);
+  }
+
   @Get()
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'List work orders – admin sees all/filter by shelterId; shelter/staff scoped to their shelter' })
+  @ApiQuery({ name: 'page',      required: false, example: 1 })
+  @ApiQuery({ name: 'limit',     required: false, example: 10 })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin only)' })
+  @ApiQuery({ name: 'startDate', required: false, example: '2024-01-01', description: 'Start date filter (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'endDate',   required: false, example: '2024-12-31', description: 'End date filter (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'status',    required: false, enum: ['pending', 'in_progress', 'completed', 'cancelled'] })
+  @ApiQuery({ name: 'priority',  required: false, enum: ['low', 'medium', 'high', 'urgent'] })
+  @ApiQuery({ name: 'search',    required: false, description: 'Search by title, name, or description' })
+  @ApiResponse({ status: 200, description: 'Paginated list of work orders' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findAll(
     @Request() req: any,
     @Query('page') page?: string,
@@ -65,30 +122,19 @@ export class WorkOrdersController {
   ) {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
-
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 10;
-
-    let employeeId = req.user?.employeeId; // For staff/employee users
+    let employeeId = req.user?.employeeId;
     let filterShelterId: string | undefined;
 
     if (userRole === 'admin') {
-      // Admin can filter by shelterId query parameter, or see all if not provided
       filterShelterId = shelterIdParam || undefined;
     } else if (userRole === 'shelter') {
-      // Shelter users can see all work orders from their shelter
-      if (!shelterId) {
-        throw new BadRequestException('Shelter ID not found in token');
-      }
+      if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
       filterShelterId = shelterId;
     } else if (userRole === 'staff') {
-      // Staff/employee users can see all work orders from their shelter
-      // Changed: Employees now see all shelter work orders, not just the ones they created
-      if (!shelterId) {
-        throw new BadRequestException('Shelter ID not found in token');
-      }
+      if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
       filterShelterId = shelterId;
-      // Don't pass employeeId so they see all shelter work orders
       employeeId = undefined;
     } else {
       throw new ForbiddenException('Unauthorized access');
@@ -97,99 +143,46 @@ export class WorkOrdersController {
     return this.workOrdersService.findAll(filterShelterId, pageNum, limitNum, startDate, endDate, employeeId, status, priority, search);
   }
 
-  /**
-   * Get all work orders with their complete history
-   * - Admin: sees all work orders (can filter by shelterId query param)
-   * - Shelter: sees all work orders from their shelter
-   * - Staff/Employee: sees only their own created work orders
-   */
-  @Get('history/all')
+  @Get(':id/history')
   @HttpCode(HttpStatus.OK)
-  async findAllWithHistory(
-    @Request() req: any,
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
-    @Query('shelterId') shelterIdParam?: string,
-  ) {
-    const userRole = req.user?.role;
-    const shelterId = req.user?.shelterId;
-
-    const pageNum = page ? parseInt(page, 10) : 1;
-    const limitNum = limit ? parseInt(limit, 10) : 10;
-
-    let filterShelterId: string | undefined;
-
-    let employeeId = req.user?.employeeId; // For staff/employee users
-
-    if (userRole === 'admin') {
-      // Admin can filter by shelterId query parameter, or see all if not provided
-      filterShelterId = shelterIdParam || undefined;
-    } else if (userRole === 'shelter') {
-      // Shelter users can see all work orders from their shelter
-      if (!shelterId) {
-        throw new BadRequestException('Shelter ID not found in token');
-      }
-      filterShelterId = shelterId;
-    } else if (userRole === 'staff') {
-      // Staff/employee users can see all work orders from their shelter
-      // Changed: Employees now see all shelter work orders, not just the ones they created
-      if (!shelterId) {
-        throw new BadRequestException('Shelter ID not found in token');
-      }
-      filterShelterId = shelterId;
-      // Don't pass employeeId so they see all shelter work orders
-      employeeId = undefined;
-    } else {
-      throw new ForbiddenException('Unauthorized access');
-    }
-
-    return this.workOrdersService.findAllWithHistory(filterShelterId, pageNum, limitNum, employeeId);
-  }
-
-  /**
-   * Get work order history (supports /:id/history and /:id/histories)
-   */
-  @Get([':id/history', ':id/histories'])
-  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get status change history for a single work order' })
+  @ApiParam({ name: 'id', description: 'Work order UUID' })
+  @ApiResponse({ status: 200, description: 'Array of history entries' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getHistory(@Param('id') id: string, @Request() req: any) {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
-    const employeeId = req.user?.employeeId; // For staff/employee users
-
-    // Admin can see any work order history, shelter and staff can only see their own
+    const employeeId = req.user?.employeeId;
     const filterShelterId = userRole === 'admin' ? undefined : shelterId;
-
     return this.workOrdersService.getHistory(id, filterShelterId, employeeId);
   }
 
-  /**
-   * Get a single work order by ID
-   */
   @Get(':id')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Get a single work order by ID' })
+  @ApiParam({ name: 'id', description: 'Work order UUID' })
+  @ApiResponse({ status: 200, description: 'Work order object' })
+  @ApiResponse({ status: 400, description: 'Invalid ID' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findOne(@Param('id') id: string, @Request() req: any) {
-    // Exclude reserved routes
     if (id === 'emails' || id === 'send-email' || id === 'history') {
       throw new BadRequestException('Invalid work order ID');
     }
-
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
-    const employeeId = req.user?.employeeId; // For staff/employee users
-
-    // Admin can see any work order, shelter and staff can only see their own
+    const employeeId = req.user?.employeeId;
     const filterShelterId = userRole === 'admin' ? undefined : shelterId;
-
     return this.workOrdersService.findOne(id, filterShelterId, employeeId);
   }
 
-  /**
-   * Update a work order
-   * - Admin can update any work order
-   * - Shelter and staff can update only their own shelter's work orders
-   */
   @Put(':id')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Update a work order (admin can update any; shelter/staff scoped)' })
+  @ApiParam({ name: 'id', description: 'Work order UUID' })
+  @ApiBody({ type: UpdateWorkOrderDto })
+  @ApiResponse({ status: 200, description: 'Work order updated' })
+  @ApiResponse({ status: 400, description: 'Validation error' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async update(
     @Param('id') id: string,
     @Body() updateWorkOrderDto: UpdateWorkOrderDto,
@@ -197,39 +190,22 @@ export class WorkOrdersController {
   ) {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
-    const employeeId = req.user?.employeeId; // For staff/employee users
-
-    // Admin can update any work order, shelter and staff can only update their own
+    const employeeId = req.user?.employeeId;
     const filterShelterId = userRole === 'admin' ? undefined : shelterId;
-
     return this.workOrdersService.update(id, updateWorkOrderDto, filterShelterId, employeeId);
   }
 
-  /**
-   * Delete a work order
-   * - Admin can delete any work order
-   * - Shelter and staff can delete only their own shelter's work orders
-   */
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Delete a work order (admin can delete any; shelter/staff scoped)' })
+  @ApiParam({ name: 'id', description: 'Work order UUID' })
+  @ApiResponse({ status: 200, description: 'Work order deleted' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async remove(@Param('id') id: string, @Request() req: any) {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
-    const employeeId = req.user?.employeeId; // For staff/employee users
-
-    // Admin can delete any work order, shelter and staff can only delete their own
+    const employeeId = req.user?.employeeId;
     const filterShelterId = userRole === 'admin' ? undefined : shelterId;
-
     return this.workOrdersService.remove(id, filterShelterId, employeeId);
-  }
-
-  /**
-   * Send work order details via email
-   * - Admin and shelter users can send work order details
-   */
-  @Post('send-email')
-  @HttpCode(HttpStatus.OK)
-  async sendWorkOrderEmail(@Body() sendWorkOrderEmailDto: SendWorkOrderEmailDto) {
-    return this.workOrdersService.sendWorkOrderEmail(sendWorkOrderEmailDto);
   }
 }

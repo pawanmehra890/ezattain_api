@@ -1,61 +1,67 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+  Index,
+} from 'typeorm';
 
-export type EmployeeDocument = Employee & Document;
-
-@Schema({ timestamps: true, collection: 'employees' })
+@Entity('employees')
+@Index(['phone', 'shelterId'], { unique: true })
 export class Employee {
-  @Prop({ required: true })
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column()
   fullName: string;
 
-  @Prop({ required: true, unique: true })
+  @Index({ unique: true })
+  @Column({ unique: true })
   email: string;
 
-  @Prop({ required: true })
+  @Column()
   phone: string;
 
-  @Prop()
+  @Column({ nullable: true })
   department?: string;
 
-  // Base64 profile picture (stored as string)
-  @Prop()
+  @Column({ nullable: true, type: 'text' })
   profilePicture?: string;
 
-  @Prop({ type: Number })
-  sex?: number; // 0 for male, 1 for female (same format as live server)
+  @Column({ nullable: true, type: 'int' })
+  sex?: number;
 
-  @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })
-  shelterId: Types.ObjectId;
+  @Column()
+  shelterId: string;
 
-  @Prop({ default: 'active' })
-  status: string; // 'active' or 'inactive'
+  @Column({ default: 'active' })
+  status: string;
 
-  @Prop()
-  password?: string; // Hashed password
+  @Column({ nullable: true })
+  password?: string;
 
-  @Prop({ default: 'staff' })
-  role: string; // 'staff'
+  @Column({ default: 'staff' })
+  role: string;
 
-  @Prop({ default: true })
+  @Column({ default: true })
   isActive: boolean;
 
-  @Prop({ default: false })
-  isDeleted: boolean; // For soft delete
+  @Column({ default: false })
+  isDeleted: boolean;
 
-  // Name split fields
-  @Prop()
+  @Column({ nullable: true })
   firstName?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   lastName?: string;
 
-  // Separate mobile number (personal), distinct from work phone
-  @Prop()
+  @Column({ nullable: true })
   mobileNumber?: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const EmployeeSchema = SchemaFactory.createForClass(Employee);
-
-// Create compound unique index on phone + shelterId (phone should be unique per shelter, not globally)
-// This allows the same phone number in different shelters
-EmployeeSchema.index({ phone: 1, shelterId: 1 }, { unique: true });

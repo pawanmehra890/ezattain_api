@@ -1,42 +1,52 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
-export type ApiSyncLogDocument = ApiSyncLog & Document;
-
-@Schema({ timestamps: true, collection: 'api_sync_logs' })
+@Entity('api_sync_logs')
 export class ApiSyncLog {
-    @Prop({ type: Types.ObjectId, ref: 'Shelter', required: false })
-    shelterId?: Types.ObjectId;
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-    @Prop({ required: true, enum: ['ATTENDANCE', 'DEPARTMENTS', 'CLIENTS', 'DEVICES'] })
-    module: string;
+  @Column({ nullable: true })
+  shelterId?: string;
 
-    @Prop({ required: true })
-    url: string;
+  @Column()
+  module: string; // 'ATTENDANCE' | 'DEPARTMENTS' | 'CLIENTS' | 'DEVICES'
 
-    @Prop({ required: true })
-    startTime: Date;
+  @Column()
+  url: string;
 
-    @Prop({ required: true })
-    endTime: Date;
+  @Column({ type: 'timestamptz' })
+  startTime: Date;
 
-    @Prop({ required: true })
-    durationMs: number;
+  @Column({ type: 'timestamptz' })
+  endTime: Date;
 
-    @Prop({ required: true, enum: ['SUCCESS', 'FAILURE'] })
-    status: string;
+  @Column({ type: 'int' })
+  durationMs: number;
 
-    @Prop()
-    statusCode?: number;
+  @Column()
+  status: string; // 'SUCCESS' | 'FAILURE'
 
-    @Prop()
-    recordsCount?: number;
+  @Column({ nullable: true, type: 'int' })
+  statusCode?: number;
 
-    @Prop()
-    errorMessage?: string;
+  @Column({ nullable: true, type: 'int' })
+  recordsCount?: number;
 
-    @Prop({ type: Object })
-    metadata?: Record<string, any>;
+  @Column({ nullable: true, type: 'text' })
+  errorMessage?: string;
+
+  @Column({ nullable: true, type: 'jsonb' })
+  metadata?: Record<string, any>;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const ApiSyncLogSchema = SchemaFactory.createForClass(ApiSyncLog);

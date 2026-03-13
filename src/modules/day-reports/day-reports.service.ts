@@ -1,132 +1,68 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-import { DayReport, DayReportDocument } from './entities/day-report.entity';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { DayReport } from './entities/day-report.entity';
 import { CreateDayReportDto } from './dto/create-day-report.dto';
 import { BulkCreateDayReportDto } from './dto/bulk-create-day-report.dto';
 
 @Injectable()
 export class DayReportsService {
   constructor(
-    @InjectModel(DayReport.name) private dayReportModel: Model<DayReportDocument>,
+    @InjectRepository(DayReport) private dayReportRepo: Repository<DayReport>,
   ) {}
 
-  // Create single day report record
   async create(createDayReportDto: CreateDayReportDto): Promise<DayReport> {
-    const existing = await this.dayReportModel.findOne({ id: createDayReportDto.id });
-    if (existing) {
-      const updated = await this.dayReportModel.findByIdAndUpdate(existing._id, createDayReportDto, {
-        new: true,
-      });
-      if (!updated) {
-        throw new Error('Failed to update day report record');
-      }
-      return updated;
-    }
-    return this.dayReportModel.create(createDayReportDto);
+    const existing = createDayReportDto.id != null
+      ? await this.dayReportRepo.findOne({ where: { reportId: Number(createDayReportDto.id) } })
+      : null;
+    if (existing) { Object.assign(existing, createDayReportDto); return this.dayReportRepo.save(existing); }
+    return this.dayReportRepo.save(this.dayReportRepo.create(createDayReportDto as any)) as unknown as Promise<DayReport>;
   }
 
-  // Bulk create day report records
   async bulkCreate(bulkCreateDto: BulkCreateDayReportDto) {
-    const results = {
-      created: 0,
-      updated: 0,
-      errors: [] as string[],
-    };
-
-    for (const dayReportData of bulkCreateDto.rows) {
+    const results = { created: 0, updated: 0, errors: [] as string[] };
+    for (const data of bulkCreateDto.rows) {
       try {
-        // Check if record with same ID already exists (duplicate check)
-        const existing = await this.dayReportModel.findOne({ id: dayReportData.id });
-        if (existing) {
-          // Duplicate found - UPDATE existing record instead of creating new one
-          await this.dayReportModel.findByIdAndUpdate(existing._id, dayReportData, {
-            new: true,
-          });
-          results.updated++;
-        } else {
-          // New record - CREATE it
-          await this.dayReportModel.create(dayReportData);
-          results.created++;
-        }
-      } catch (error) {
-        results.errors.push(`Error processing record ID ${dayReportData.id}: ${error.message}`);
-      }
+        const existing = data.id != null
+          ? await this.dayReportRepo.findOne({ where: { reportId: Number(data.id) } })
+          : null;
+        if (existing) { Object.assign(existing, data); await this.dayReportRepo.save(existing); results.updated++; }
+        else { await this.dayReportRepo.save(this.dayReportRepo.create(data as any)); results.created++; }
+      } catch (error) { results.errors.push(`Error processing record ID ${data.id}: ${error.message}`); }
     }
-
-    return {
-      message: 'Day report records processed successfully',
-      results,
-    };
+    return { message: 'Day report records processed successfully', results };
   }
 
-  // Get all day reports with pagination and shelter filtering
   async findAll(page: number = 1, limit: number = 15, shelterId?: string) {
-    const skip = (page - 1) * limit;
-    const query: any = {};
-    
-    if (shelterId) {
-      query.shelterId = shelterId;
-    }
-
-    const [rows, total] = await Promise.all([
-      this.dayReportModel.find(query).sort({ dateStr: -1 }).skip(skip).limit(limit).exec(),
-      this.dayReportModel.countDocuments(query).exec(),
-    ]);
-
-    return {
-      total,
-      page,
-      limit,
-      rows,
-    };
+    const where: any = {};
+    if (shelterId) where.shelterId = shelterId;
+    const [rows, total] = await this.dayReportRepo.findAndCount({ where, order: { dateStr: 'DESC' }, skip: (page - 1) * limit, take: limit });
+    return { total, page, limit, rows };
   }
 
-  // Get day report by ID
   async findById(id: number) {
-    return this.dayReportModel.findOne({ id }).exec();
+    return this.dayReportRepo.findOne({ where: { reportId: id } });
   }
 
-  // Get day reports by customer ID
   async findByCustomerId(customerId: number) {
-    return this.dayReportModel.find({ customerId }).sort({ dateStr: -1 }).exec();
+    return this.dayReportRepo.find({ where: { customerId }, order: { dateStr: 'DESC' } });
   }
 
-  // Get day reports by staff ID
   async findByStaffId(staffId: number) {
-    return this.dayReportModel.find({ staffId }).sort({ dateStr: -1 }).exec();
+    return this.dayReportRepo.find({ where: { staffId }, order: { dateStr: 'DESC' } });
   }
 
-  // Get day reports by date range with pagination and shelter filtering
   async findByDateRange(startDate: string, endDate: string, page: number = 1, limit: number = 15, shelterId?: string) {
-    const skip = (page - 1) * limit;
-    const query: any = {
-      dateStr: {
-        $gte: startDate,
-        $lte: endDate,
-      },
-    };
-
-    if (shelterId) {
-      query.shelterId = shelterId;
-    }
-
-    const [rows, total] = await Promise.all([
-      this.dayReportModel.find(query).sort({ dateStr: -1 }).skip(skip).limit(limit).exec(),
-      this.dayReportModel.countDocuments(query).exec(),
-    ]);
-
-    return {
-      total,
-      page,
-      limit,
-      rows,
-    };
+    const qb = this.dayReportRepo.createQueryBuilder('dr')
+      .where('dr.dateStr >= :start AND dr.dateStr <= :end', { start: startDate, end: endDate })
+      .orderBy('dr.dateStr', 'DESC')
+      .skip((page - 1) * limit).take(limit);
+    if (shelterId) qb.andWhere('dr.shelterId = :shelterId', { shelterId });
+    const [rows, total] = await qb.getManyAndCount();
+    return { total, page, limit, rows };
   }
 
-  // Get day reports by department ID
   async findByDepartmentId(departmentId: number) {
-    return this.dayReportModel.find({ departmentId }).sort({ dateStr: -1 }).exec();
+    return this.dayReportRepo.find({ where: { departmentId }, order: { dateStr: 'DESC' } });
   }
 }
-

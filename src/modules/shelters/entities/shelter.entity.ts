@@ -1,89 +1,95 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+  Index,
+} from 'typeorm';
 
-export type ShelterDocument = Shelter & Document;
-
-@Schema({ timestamps: true, collection: 'shelters' })
+@Entity('shelters')
 export class Shelter {
-  @Prop({ required: true })
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column()
   name: string;
 
-  @Prop({ required: true, unique: true })
+  @Index({ unique: true })
+  @Column({ unique: true })
   code: string;
 
-  @Prop()
+  @Column({ nullable: true })
   address?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   city?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   phone?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   state?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   token?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   customerId?: string;
 
-  @Prop({ unique: true, sparse: true })
+  @Index({ unique: true })
+  @Column({ unique: true, nullable: true })
   email?: string;
 
-  @Prop()
-  password?: string; // Hashed password
+  @Column({ nullable: true })
+  password?: string;
 
-  @Prop({ default: 'shelter' })
-  role: string; // 'admin', 'shelter', or 'staff'
+  @Column({ default: 'shelter' })
+  role: string;
 
-  @Prop({ default: true })
+  @Column({ default: true })
   isActive: boolean;
 
-  // Soft delete flag - when true, shelter is considered deleted and should not appear in lists
-  @Prop({ default: false })
+  @Column({ default: false })
   isDeleted: boolean;
 
-  // Logo URL (stored in Cloudinary)
-  @Prop()
+  @Column({ nullable: true })
   logo?: string;
 
-  // Profile Logo (base64 encoded image)
-  @Prop()
+  @Column({ nullable: true })
   profileLogo?: string;
 
-  // Custom email sender settings (if set, emails from this shelter will use these)
-  @Prop()
-  fromEmail?: string; // Custom "from" email address
+  @Column({ nullable: true })
+  fromEmail?: string;
 
-  @Prop()
-  fromName?: string; // Custom "from" name
+  @Column({ nullable: true })
+  fromName?: string;
 
-  @Prop({ unique: true, sparse: true })
+  @Index({ unique: true })
+  @Column({ unique: true, nullable: true })
   dhsid?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   zipCode?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   billingEmail?: string;
 
-  @Prop({ type: 'ObjectId', ref: 'Organisation' })
+  @Column({ nullable: true })
   organisationId?: string;
 
-  // Contact person name fields
-  @Prop()
+  @Column({ nullable: true })
   firstName?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   lastName?: string;
 
-  // Separate mobile number for contact person
-  @Prop()
+  @Column({ nullable: true })
   mobileNumber?: string;
-}
 
-export const ShelterSchema = SchemaFactory.createForClass(Shelter);
-// NOTE: email and dhsid indexes are already defined via @Prop({ unique: true, sparse: true }).
-// Do NOT add ShelterSchema.index() calls for them here — that causes duplicate index warnings.
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}

@@ -12,6 +12,7 @@ import {
     HttpStatus,
     BadRequestException,
 } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { RoomsService } from './rooms.service';
 import { CreateRoomDto } from './dto/create-room.dto';
 import { CreateRoomWithBedDto } from './dto/create-room-with-bed.dto';
@@ -21,36 +22,38 @@ import { UploadExcelDto } from './dto/upload-excel.dto';
 import { UploadExcelAdminDto } from './dto/upload-excel-admin.dto';
 import { AssignUserToBedDto } from './dto/assign-user-to-bed.dto';
 
+@ApiTags('Rooms & Beds')
+@ApiBearerAuth()
 @Controller('rooms')
 export class RoomsController {
     constructor(private readonly roomsService: RoomsService) { }
 
-    // Admin endpoint: Upload Excel with shelterId parameter
-    // IMPORTANT: This must be defined BEFORE @Post('upload-excel') to avoid route conflicts
     @Post('admin/upload-excel')
     @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Upload rooms Excel with explicit shelterId (admin only)' })
+    @ApiBody({ type: UploadExcelAdminDto })
+    @ApiResponse({ status: 200, description: 'Rooms imported successfully' })
+    @ApiResponse({ status: 400, description: 'Not admin or missing shelterId' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
     async uploadExcelAdmin(@Body() uploadExcelAdminDto: UploadExcelAdminDto, @Request() req: any) {
         const userRole = req.user?.role;
-        
-        // Only admin users can access this endpoint
         if (userRole !== 'admin') {
             throw new BadRequestException('Only admin users can access this endpoint');
         }
-
         if (!uploadExcelAdminDto.shelterId) {
             throw new BadRequestException('Shelter ID is required');
         }
-
-        // Create a DTO with just the file for the service method
-        const uploadExcelDto: UploadExcelDto = {
-            file: uploadExcelAdminDto.file,
-        };
-
+        const uploadExcelDto: UploadExcelDto = { file: uploadExcelAdminDto.file };
         return this.roomsService.uploadExcel(uploadExcelDto, uploadExcelAdminDto.shelterId);
     }
 
     @Post('upload-excel')
     @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Upload rooms Excel (shelter role only – shelterId taken from token)' })
+    @ApiBody({ type: UploadExcelDto })
+    @ApiResponse({ status: 200, description: 'Rooms imported successfully' })
+    @ApiResponse({ status: 400, description: 'Shelter ID missing from token' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
     async uploadExcel(@Body() uploadExcelDto: UploadExcelDto, @Request() req: any) {
         const shelterId = req.user?.shelterId;
         if (!shelterId) {
@@ -59,8 +62,28 @@ export class RoomsController {
         return this.roomsService.uploadExcel(uploadExcelDto, shelterId);
     }
 
+    @Post('with-bed')
+    @HttpCode(HttpStatus.CREATED)
+    @ApiOperation({ summary: 'Create a room together with one or more beds in a single request (shelter only)' })
+    @ApiBody({ type: CreateRoomWithBedDto })
+    @ApiResponse({ status: 201, description: 'Room with beds created successfully' })
+    @ApiResponse({ status: 400, description: 'Shelter ID missing from token or validation error' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async createRoomWithBed(@Body() createRoomWithBedDto: CreateRoomWithBedDto, @Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        if (!shelterId) {
+            throw new BadRequestException('Shelter ID not found in token. Only shelter users can create rooms.');
+        }
+        return this.roomsService.createRoomWithBed(createRoomWithBedDto, shelterId);
+    }
+
     @Post()
     @HttpCode(HttpStatus.CREATED)
+    @ApiOperation({ summary: 'Create an empty room (shelter only – add beds separately)' })
+    @ApiBody({ type: CreateRoomDto })
+    @ApiResponse({ status: 201, description: 'Room created successfully' })
+    @ApiResponse({ status: 400, description: 'Shelter ID missing from token or validation error' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
     async create(@Body() createRoomDto: CreateRoomDto, @Request() req: any) {
         const shelterId = req.user?.shelterId;
         if (!shelterId) {
@@ -69,7 +92,106 @@ export class RoomsController {
         return this.roomsService.create(createRoomDto, shelterId);
     }
 
+    @Get('assignments')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Get all current bed assignments with client details (scoped to shelter from token)' })
+    @ApiResponse({ status: 200, description: 'Array of bed assignment records with client info' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async getAllBedAssignments(@Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.getAllBedAssignments(shelterId);
+    }
+
+    @Get('rooms-with-assignments')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Get all rooms including their beds and current client assignments' })
+    @ApiResponse({ status: 200, description: 'Array of rooms with nested bed and assignment data' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async getAllRoomsWithBedAssignments(@Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.getAllRoomsWithBedAssignments(shelterId);
+    }
+
+    @Get('complete-data')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Get complete room–bed–client data for a shelter' })
+    @ApiQuery({ name: 'shelterId', required: false, description: 'Override shelter ID (admin); defaults to token shelter' })
+    @ApiResponse({ status: 200, description: 'Full room, bed, and client assignment dataset' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async getCompleteRoomBedUserData(
+        @Request() req: any,
+        @Query('shelterId') shelterIdParam?: string,
+    ) {
+        const shelterId = shelterIdParam || req.user?.shelterId;
+        return this.roomsService.getCompleteRoomBedUserData(shelterId);
+    }
+
+    @Get('beds')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Get all beds with their parent room info for a shelter' })
+    @ApiQuery({ name: 'shelterId', required: false, description: 'Override shelter ID (admin); defaults to token shelter' })
+    @ApiResponse({ status: 200, description: 'Array of bed objects with room details' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async getAllBedrooms(
+        @Request() req: any,
+        @Query('shelterId') shelterIdParam?: string,
+    ) {
+        const shelterId = shelterIdParam || req.user?.shelterId;
+        return this.roomsService.getAllBedrooms(shelterId);
+    }
+
+    @Get('unassigned-clients')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Get all clients not currently assigned to any bed (admin sees all; shelter/staff scoped)' })
+    @ApiResponse({ status: 200, description: 'Array of unassigned client records' })
+    @ApiResponse({ status: 400, description: 'Shelter ID missing from token' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async getUnassignedClients(@Request() req: any) {
+        const tokenShelterId = req.user?.shelterId;
+        const userRole = req.user?.role;
+        if (userRole === 'admin') {
+            return this.roomsService.getUnassignedClients();
+        } else if (tokenShelterId) {
+            return this.roomsService.getUnassignedClients(tokenShelterId);
+        } else {
+            throw new BadRequestException('Shelter ID not found in token');
+        }
+    }
+
+    @Get('room-number/:roomNumber')
+    @ApiOperation({ summary: 'Find a room by its room number (scoped to token shelter)' })
+    @ApiParam({ name: 'roomNumber', description: 'Room number string', example: '101' })
+    @ApiResponse({ status: 200, description: 'Room object' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async findByRoomNumber(@Param('roomNumber') roomNumber: string, @Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.findByRoomNumber(roomNumber, shelterId);
+    }
+
+    @Get('shelter/:shelterId/beds')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Get all beds for a specific shelter by shelter ID (path param)' })
+    @ApiParam({ name: 'shelterId', description: 'Shelter UUID', example: 'shelter-uuid-1234' })
+    @ApiResponse({ status: 200, description: 'Array of bed objects with room details' })
+    @ApiResponse({ status: 400, description: 'Shelter ID is required' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async getAllBedsByShelterId(@Param('shelterId') shelterId: string) {
+        if (!shelterId) {
+            throw new BadRequestException('Shelter ID is required');
+        }
+        return this.roomsService.getAllBedrooms(shelterId);
+    }
+
     @Get()
+    @ApiOperation({ summary: 'List rooms – shelter/staff see own shelter; admin can filter by shelterId' })
+    @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin only)' })
+    @ApiQuery({ name: 'room', required: false, description: 'Filter by room number', example: '101' })
+    @ApiQuery({ name: 'status', required: false, description: 'Filter by bed status', enum: ['vacant', 'occupied', 'out of order'] })
+    @ApiQuery({ name: 'page', required: false, example: 1, description: 'Page number (default: 1)' })
+    @ApiQuery({ name: 'limit', required: false, example: 10, description: 'Results per page (default: 10)' })
+    @ApiQuery({ name: 'noPagination', required: false, example: false, description: 'Return all records without pagination' })
+    @ApiResponse({ status: 200, description: 'Paginated list of rooms with bed info' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
     async findAll(
         @Request() req: any,
         @Query('shelterId') shelterIdParam?: string,
@@ -85,83 +207,22 @@ export class RoomsController {
         const limit = limitParam ? parseInt(limitParam, 10) : 10;
         const noPagination = noPaginationParam === 'true';
 
-        // If user is a shelter (has shelterId in token), always restrict to that shelter
         if (tokenShelterId) {
-            // Shelter users can only see their own rooms (ignore query param if provided)
             return this.roomsService.findByShelter(tokenShelterId, roomNumber, status, page, limit, noPagination);
         }
 
-        // Admin / non-shelter: can filter by shelterId from query param, or get all
-        // Include shelter name for admin users
         const includeShelterName = userRole === 'admin';
         return this.roomsService.findAll(shelterIdParam, roomNumber, status, includeShelterName, page, limit, noPagination);
     }
 
-    @Get('room-number/:roomNumber')
-    async findByRoomNumber(@Param('roomNumber') roomNumber: string, @Request() req: any) {
-        const shelterId = req.user?.shelterId;
-        return this.roomsService.findByRoomNumber(roomNumber, shelterId);
-    }
-
-    @Patch(':id')
-    async update(@Param('id') id: string, @Body() updateData: Partial<CreateRoomDto>, @Request() req: any) {
-        const shelterId = req.user?.shelterId;
-        return this.roomsService.update(id, updateData, shelterId);
-    }
-
-    @Delete(':id')
-    @HttpCode(HttpStatus.OK)
-    async remove(@Param('id') id: string, @Request() req: any) {
-        const shelterId = req.user?.shelterId;
-        return this.roomsService.remove(id, shelterId);
-    }
-
-    // Delete individual bed - Check if active first
-    @Delete(':roomId/beds/:bedNumber')
-    @HttpCode(HttpStatus.OK)
-    async deleteBed(
-        @Param('roomId') roomId: string,
-        @Param('bedNumber') bedNumber: string,
-        @Request() req: any,
-    ) {
-        const shelterId = req.user?.shelterId;
-        return this.roomsService.deleteBed(roomId, bedNumber, shelterId);
-    }
-
-    // Delete room (group delete) - Check if any bed is active first
-    @Delete(':roomId/room')
-    @HttpCode(HttpStatus.OK)
-    async deleteRoom(@Param('roomId') roomId: string, @Request() req: any) {
-        const shelterId = req.user?.shelterId;
-        return this.roomsService.deleteRoom(roomId, shelterId);
-    }
-
-    // API 1: Create room with bed(s)
-    @Post('with-bed')
-    @HttpCode(HttpStatus.CREATED)
-    async createRoomWithBed(@Body() createRoomWithBedDto: CreateRoomWithBedDto, @Request() req: any) {
-        const shelterId = req.user?.shelterId;
-        if (!shelterId) {
-            throw new BadRequestException('Shelter ID not found in token. Only shelter users can create rooms.');
-        }
-        return this.roomsService.createRoomWithBed(createRoomWithBedDto, shelterId);
-    }
-
-    // API 2: Add bed to existing room
-    @Post(':id/beds')
-    @HttpCode(HttpStatus.OK)
-    async addBedToRoom(
-        @Param('id') id: string,
-        @Body() addBedToRoomDto: AddBedToRoomDto,
-        @Request() req: any,
-    ) {
-        const shelterId = req.user?.shelterId;
-        return this.roomsService.addBedToRoom(id, addBedToRoomDto, shelterId);
-    }
-
-    // API 3: Update bed status (vacant/out of order)
     @Patch(':id/beds/status')
     @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Update the status of a specific bed in a room (vacant / out of order)' })
+    @ApiParam({ name: 'id', description: 'Room UUID' })
+    @ApiBody({ type: UpdateBedStatusDto })
+    @ApiResponse({ status: 200, description: 'Bed status updated successfully' })
+    @ApiResponse({ status: 400, description: 'Validation error or invalid status value' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
     async updateBedStatus(
         @Param('id') id: string,
         @Body() updateBedStatusDto: UpdateBedStatusDto,
@@ -171,9 +232,43 @@ export class RoomsController {
         return this.roomsService.updateBedStatus(id, updateBedStatusDto, shelterId);
     }
 
-    // API 4: Assign user to bed
+    @Patch(':id')
+    @ApiOperation({ summary: 'Update room details (roomNumber, floor) by room ID' })
+    @ApiParam({ name: 'id', description: 'Room UUID' })
+    @ApiBody({ type: CreateRoomDto })
+    @ApiResponse({ status: 200, description: 'Room updated successfully' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async update(@Param('id') id: string, @Body() updateData: Partial<CreateRoomDto>, @Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.update(id, updateData, shelterId);
+    }
+
+    @Post(':id/beds')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Add a new bed to an existing room' })
+    @ApiParam({ name: 'id', description: 'Room UUID' })
+    @ApiBody({ type: AddBedToRoomDto })
+    @ApiResponse({ status: 200, description: 'Bed added to room successfully' })
+    @ApiResponse({ status: 400, description: 'Validation error' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async addBedToRoom(
+        @Param('id') id: string,
+        @Body() addBedToRoomDto: AddBedToRoomDto,
+        @Request() req: any,
+    ) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.addBedToRoom(id, addBedToRoomDto, shelterId);
+    }
+
     @Post(':roomId/beds/:bedNumber/assign')
     @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Assign a client to a specific bed by enroll ID' })
+    @ApiParam({ name: 'roomId', description: 'Room UUID' })
+    @ApiParam({ name: 'bedNumber', description: 'Bed number string', example: 'A1' })
+    @ApiBody({ type: AssignUserToBedDto })
+    @ApiResponse({ status: 200, description: 'Client assigned to bed successfully' })
+    @ApiResponse({ status: 400, description: 'Bed already occupied or client not found' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
     async assignUserToBed(
         @Param('roomId') roomId: string,
         @Param('bedNumber') bedNumber: string,
@@ -184,9 +279,13 @@ export class RoomsController {
         return this.roomsService.assignUserToBed(roomId, bedNumber, assignUserToBedDto, shelterId);
     }
 
-    // API 5: Unassign user from bed
     @Delete(':roomId/beds/:bedNumber/assign')
     @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Unassign / vacate a client from a specific bed' })
+    @ApiParam({ name: 'roomId', description: 'Room UUID' })
+    @ApiParam({ name: 'bedNumber', description: 'Bed number string', example: 'A1' })
+    @ApiResponse({ status: 200, description: 'Client unassigned from bed successfully' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
     async unassignUserFromBed(
         @Param('roomId') roomId: string,
         @Param('bedNumber') bedNumber: string,
@@ -196,71 +295,43 @@ export class RoomsController {
         return this.roomsService.unassignUserFromBed(roomId, bedNumber, shelterId);
     }
 
-    // API 6: Get all bed assignments with user details
-    @Get('assignments')
+    @Delete(':roomId/beds/:bedNumber')
     @HttpCode(HttpStatus.OK)
-    async getAllBedAssignments(@Request() req: any) {
-        const shelterId = req.user?.shelterId;
-        return this.roomsService.getAllBedAssignments(shelterId);
-    }
-
-    // API 7: Get all rooms with beds and their user assignments
-    @Get('rooms-with-assignments')
-    @HttpCode(HttpStatus.OK)
-    async getAllRoomsWithBedAssignments(@Request() req: any) {
-        const shelterId = req.user?.shelterId;
-        return this.roomsService.getAllRoomsWithBedAssignments(shelterId);
-    }
-
-    // API 8: Get complete data - all rooms, all beds, and all user connections
-    @Get('complete-data')
-    @HttpCode(HttpStatus.OK)
-    async getCompleteRoomBedUserData(
+    @ApiOperation({ summary: 'Delete an individual bed from a room (fails if bed is occupied)' })
+    @ApiParam({ name: 'roomId', description: 'Room UUID' })
+    @ApiParam({ name: 'bedNumber', description: 'Bed number to delete', example: 'A1' })
+    @ApiResponse({ status: 200, description: 'Bed deleted successfully' })
+    @ApiResponse({ status: 400, description: 'Bed is currently occupied' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async deleteBed(
+        @Param('roomId') roomId: string,
+        @Param('bedNumber') bedNumber: string,
         @Request() req: any,
-        @Query('shelterId') shelterIdParam?: string,
     ) {
-        // If shelterId is provided in query, use it; otherwise use from token
-        const shelterId = shelterIdParam || req.user?.shelterId;
-        return this.roomsService.getCompleteRoomBedUserData(shelterId);
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.deleteBed(roomId, bedNumber, shelterId);
     }
 
-    // API 9: Get all bedrooms (beds) with room information
-    @Get('beds')
+    @Delete(':roomId/room')
     @HttpCode(HttpStatus.OK)
-    async getAllBedrooms(
-        @Request() req: any,
-        @Query('shelterId') shelterIdParam?: string,
-    ) {
-        // If shelterId is provided in query, use it; otherwise use from token
-        const shelterId = shelterIdParam || req.user?.shelterId;
-        return this.roomsService.getAllBedrooms(shelterId);
+    @ApiOperation({ summary: 'Delete an entire room and all its beds (fails if any bed is occupied)' })
+    @ApiParam({ name: 'roomId', description: 'Room UUID' })
+    @ApiResponse({ status: 200, description: 'Room deleted successfully' })
+    @ApiResponse({ status: 400, description: 'One or more beds are currently occupied' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async deleteRoom(@Param('roomId') roomId: string, @Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.deleteRoom(roomId, shelterId);
     }
 
-    // API 10: Get all beds by shelter ID (new endpoint)
-    @Get('shelter/:shelterId/beds')
+    @Delete(':id')
     @HttpCode(HttpStatus.OK)
-    async getAllBedsByShelterId(@Param('shelterId') shelterId: string) {
-        if (!shelterId) {
-            throw new BadRequestException('Shelter ID is required');
-        }
-        return this.roomsService.getAllBedrooms(shelterId);
-    }
-
-    // API 11: Get all clients that are NOT assigned to any bed
-    @Get('unassigned-clients')
-    @HttpCode(HttpStatus.OK)
-    async getUnassignedClients(@Request() req: any) {
-        const tokenShelterId = req.user?.shelterId;
-        const userRole = req.user?.role;
-
-        // Admin can see all unassigned clients, shelter/staff see only their shelter's
-        if (userRole === 'admin') {
-            return this.roomsService.getUnassignedClients();
-        } else if (tokenShelterId) {
-            return this.roomsService.getUnassignedClients(tokenShelterId);
-        } else {
-            throw new BadRequestException('Shelter ID not found in token');
-        }
+    @ApiOperation({ summary: 'Delete a room record by ID' })
+    @ApiParam({ name: 'id', description: 'Room UUID' })
+    @ApiResponse({ status: 200, description: 'Room deleted successfully' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async remove(@Param('id') id: string, @Request() req: any) {
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.remove(id, shelterId);
     }
 }
-

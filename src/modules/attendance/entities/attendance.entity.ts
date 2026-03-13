@@ -1,107 +1,112 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
-export type AttendanceDocument = Attendance & Document;
-
-@Schema({ timestamps: true, collection: 'attendance' })
+@Entity('attendance')
 export class Attendance {
-  @Prop({ required: true })
-  id: number;
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-  @Prop({ required: true })
+  @Column({ type: 'int' })
+  attendanceId: number; // renamed from 'id' to avoid PK conflict
+
+  @Column({ type: 'int' })
   staffId: number;
 
-  @Prop({ required: true })
+  @Column()
   staffNumber: string;
 
-  @Prop({ required: true })
+  @Column({ type: 'int' })
   enrollId: number;
 
-  @Prop({ required: true })
+  @Column()
   staffName: string;
 
-  @Prop({ default: 0 })
+  @Column({ type: 'int', default: 0 })
   type: number;
 
-  @Prop()
+  @Column({ nullable: true })
   supplementId?: string;
 
-  @Prop()
+  @Column({ nullable: true, type: 'bigint' })
   arriveTime?: number;
 
-  @Prop()
+  @Column({ nullable: true })
   arriveTimeStr?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   series?: string;
 
-  @Prop({ default: 1 })
+  @Column({ type: 'int', default: 1 })
   mode: number;
 
-  @Prop({ default: 0 })
+  @Column({ type: 'int', default: 0 })
   inout: number;
 
-  @Prop({ default: 0 })
+  @Column({ type: 'int', default: 0 })
   event: number;
 
-  @Prop()
+  @Column({ nullable: true })
   checkpointId?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   longitude?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   latitude?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   address?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   remark?: string;
 
-  @Prop()
+  @Column({ nullable: true, type: 'int' })
   customerId?: number;
 
-  @Prop()
+  @Column({ nullable: true, type: 'text' })
   logimage?: string;
 
-  @Prop({ default: 0 })
+  @Column({ type: 'float', default: 0 })
   temperature: number;
 
-  @Prop()
+  @Column({ nullable: true })
   temperatureFah?: string;
 
-  @Prop()
+  @Column({ nullable: true, type: 'int' })
   deptId?: number;
 
-  @Prop()
+  @Column({ nullable: true })
   deptName?: string;
 
-  // Multi-tenant: Connect attendance to shelter via device series
-  @Prop({ type: Types.ObjectId, ref: 'Shelter', required: false })
-  shelterId?: Types.ObjectId;
+  @Column({ nullable: true })
+  shelterId?: string;
 
-  // Source of attendance: 'manual' (from check-in API) or 'automatic' (from machine)
-  @Prop({ enum: ['manual', 'automatic'], default: 'automatic' })
+  @Column({ nullable: true, default: 'automatic' })
   source?: string;
 
-  // For manual attendance: room and bed information
-  @Prop()
+  @Column({ nullable: true })
   roomNumber?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   bedNumber?: string;
 
-  // Creator information for manual attendance records
-  @Prop()
-  createdByType?: string; // 'employee' or 'shelter'
+  @Column({ nullable: true })
+  createdByType?: string;
 
-  @Prop()
-  createdById?: string; // Employee ID or Shelter ID
+  @Column({ nullable: true })
+  createdById?: string;
 
-  @Prop()
-  createdByName?: string; // Employee name or Shelter name
+  @Column({ nullable: true })
+  createdByName?: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const AttendanceSchema = SchemaFactory.createForClass(Attendance);
-

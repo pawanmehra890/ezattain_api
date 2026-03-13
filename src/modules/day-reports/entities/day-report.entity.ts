@@ -1,107 +1,115 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
-export type DayReportDocument = DayReport & Document;
-
-@Schema({ timestamps: true, collection: 'day_reports' })
+@Entity('day_reports')
 export class DayReport {
-    @Prop({ required: true })
-    id: number;
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-    @Prop()
-    staffId?: number;
+  @Column({ type: 'int' })
+  reportId: number; // original 'id' from YUNATT
 
-    @Prop()
-    staffName?: string;
+  @Column({ nullable: true, type: 'int' })
+  staffId?: number;
 
-    @Prop()
-    staffNumber?: string;
+  @Column({ nullable: true })
+  staffName?: string;
 
-    @Prop({ type: Number, required: false })
-    departmentId?: number;
+  @Column({ nullable: true })
+  staffNumber?: string;
 
-    @Prop()
-    departmentName?: string;
+  @Column({ nullable: true, type: 'int' })
+  departmentId?: number;
 
-    @Prop()
-    date?: string;
+  @Column({ nullable: true })
+  departmentName?: string;
 
-    @Prop()
-    dateStr?: string;
+  @Column({ nullable: true })
+  date?: string;
 
-    @Prop({ type: Number, required: false })
-    totalShould?: number;
+  @Column({ nullable: true })
+  dateStr?: string;
 
-    @Prop({ type: Number, required: false })
-    totalOnTime?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalShould?: number;
 
-    @Prop({ type: Number, required: false })
-    totalLeave?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalOnTime?: number;
 
-    @Prop({ type: Number, required: false })
-    totalLeaveHour?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalLeave?: number;
 
-    @Prop({ type: Number, required: false })
-    totalHoliday?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalLeaveHour?: number;
 
-    @Prop({ type: Number, required: false })
-    totalHolidayHour?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalHoliday?: number;
 
-    @Prop({ type: Number, required: false })
-    totalVacation?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalHolidayHour?: number;
 
-    @Prop({ type: Number, required: false })
-    totalVacationHour?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalVacation?: number;
 
-    @Prop({ type: Number, required: false })
-    totalAbsent?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalVacationHour?: number;
 
-    @Prop({ type: Number, required: false })
-    totalLate?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalAbsent?: number;
 
-    @Prop({ type: Number, required: false })
-    totalLateMinute?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalLate?: number;
 
-    @Prop({ type: Number, required: false })
-    totalLv?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalLateMinute?: number;
 
-    @Prop({ type: Number, required: false })
-    totalLvMinute?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalLv?: number;
 
-    @Prop({ type: Number, required: false })
-    totalNormalOvertimeHour?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalLvMinute?: number;
 
-    @Prop({ type: Number, required: false })
-    totalWeekendOvertimeHour?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalNormalOvertimeHour?: number;
 
-    @Prop({ type: Number, required: false })
-    totalHolidayOvertimeHour?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalWeekendOvertimeHour?: number;
 
-    @Prop({ type: Number, required: false })
-    totalTrip?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalHolidayOvertimeHour?: number;
 
-    @Prop({ type: Number, required: false })
-    totalTripHour?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalTrip?: number;
 
-    @Prop({ type: Number, required: false })
-    totalAbsentHour?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalTripHour?: number;
 
-    @Prop({ type: Number, required: false })
-    totalWorkHour?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalAbsentHour?: number;
 
-    @Prop({ type: Number, required: false })
-    totalOvertimeHour?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalWorkHour?: number;
 
-    @Prop({ type: Number, required: false })
-    customerId?: number;
+  @Column({ nullable: true, type: 'float' })
+  totalOvertimeHour?: number;
 
-    @Prop()
-    remark?: string;
+  @Column({ nullable: true, type: 'int' })
+  customerId?: number;
 
-    // Multi-tenant: Connect day report to shelter via staffId -> user -> shelterId
-    @Prop({ type: Types.ObjectId, ref: 'Shelter', required: false })
-    shelterId?: Types.ObjectId;
+  @Column({ nullable: true })
+  remark?: string;
+
+  @Column({ nullable: true })
+  shelterId?: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const DayReportSchema = SchemaFactory.createForClass(DayReport);
-

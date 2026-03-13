@@ -1,20 +1,24 @@
 import { IsString, IsNotEmpty, IsNumber, IsOptional, IsDateString } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CheckOutDto {
+  @ApiProperty({ example: '101', description: 'Room number for check-out' })
   @IsString()
   @IsNotEmpty()
   roomNumber: string;
 
+  @ApiProperty({ example: 'A1', description: 'Bed number for check-out' })
   @IsString()
   @IsNotEmpty()
   bedNumber: string;
 
+  @ApiProperty({ example: 1001, description: 'Enroll ID of the client checking out' })
   @IsNumber()
   @IsNotEmpty()
   enrollId: number;
 
+  @ApiPropertyOptional({ example: '2026-01-05T18:00:00Z', description: 'Optional manual departure timestamp (ISO 8601). Defaults to current time.' })
   @IsOptional()
   @IsDateString()
-  attendanceTime?: string; // Optional: Manual date and time (ISO 8601 format, e.g., "2026-01-05T15:30:00Z")
+  attendanceTime?: string;
 }
-

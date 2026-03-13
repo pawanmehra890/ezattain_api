@@ -1,119 +1,127 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
-export type LeaveRecordDocument = LeaveRecord & Document;
-
-@Schema({ timestamps: true, collection: 'leave_records' })
+@Entity('leave_records')
 export class LeaveRecord {
-  @Prop({ required: true })
-  id: number;
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-  @Prop({ type: Number, required: false })
+  @Column({ type: 'int' })
+  recordId: number; // original 'id' from YUNATT
+
+  @Column({ nullable: true, type: 'int' })
   staffId?: number;
 
-  @Prop()
+  @Column({ nullable: true })
   oddNumbers?: string;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'int' })
   genre?: number;
 
-  @Prop()
+  @Column({ nullable: true })
   typeId?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   typeName?: string;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'bigint' })
   startTime?: number;
 
-  @Prop()
+  @Column({ nullable: true })
   startTimeStr?: string;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'bigint' })
   endTime?: number;
 
-  @Prop()
+  @Column({ nullable: true })
   endTimeStr?: string;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   day?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   hour?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'float' })
   minute?: number;
 
-  @Prop()
+  @Column({ nullable: true })
   reason?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   remark?: string;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'int' })
   passed?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'int' })
   approveId?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'bigint' })
   approveTime?: number;
 
-  @Prop()
+  @Column({ nullable: true })
   inLongitude?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   inLatitude?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   inAddress?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   outLongitude?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   outLatitude?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   outAddress?: string;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'bigint' })
   gmtCreate?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'bigint' })
   gmtModified?: number;
 
-  @Prop({ type: Number, required: false })
+  @Column({ nullable: true, type: 'int' })
   customerId?: number;
 
-  @Prop()
+  @Column({ nullable: true })
   staffIds?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   staffName?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   staffNumber?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   approveName?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   approveTimeStr?: string;
 
-  @Prop({ type: Array, required: false })
+  @Column({ nullable: true, type: 'jsonb' })
   processDtos?: any[];
 
-    @Prop({ type: Boolean, required: false })
-    rightGenre?: boolean;
+  @Column({ nullable: true })
+  rightGenre?: boolean;
 
-    @Prop({ type: Boolean, required: false })
-    rightTime?: boolean;
+  @Column({ nullable: true })
+  rightTime?: boolean;
 
-    // Multi-tenant: Connect leave record to shelter via staffId -> user -> shelterId
-    @Prop({ type: Types.ObjectId, ref: 'Shelter', required: false })
-    shelterId?: Types.ObjectId;
+  @Column({ nullable: true })
+  shelterId?: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const LeaveRecordSchema = SchemaFactory.createForClass(LeaveRecord);
-

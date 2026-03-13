@@ -1,7 +1,7 @@
 import { Injectable, CanActivate, ExecutionContext, HttpException, HttpStatus } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-import { ApiSyncLog, ApiSyncLogDocument } from '../entities/api-sync-log.entity';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { ApiSyncLog } from '../entities/api-sync-log.entity';
 import { Reflector } from '@nestjs/core';
 
 // Decorator to mark routes that need rate limiting
@@ -15,19 +15,16 @@ export const ApiRateLimit = (module: string) => {
 
 @Injectable()
 export class ApiRateLimitGuard implements CanActivate {
-  // Rate limit: 2 minutes (in milliseconds)
   private readonly RATE_LIMIT_MS = 5 * 60 * 1000; // 5 minutes
 
   constructor(
-    @InjectModel(ApiSyncLog.name) private apiSyncLogModel: Model<ApiSyncLogDocument>,
+    @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
     private reflector: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    // Get the module from decorator metadata
     const module = this.reflector.get<string>(API_RATE_LIMIT_KEY, context.getHandler());
-    
-    // If no @ApiRateLimit decorator, allow the request
+
     if (!module) {
       return true;
     }
@@ -35,17 +32,15 @@ export class ApiRateLimitGuard implements CanActivate {
     const request = context.switchToHttp().getRequest();
     const shelterId = request.user?.shelterId || request.query?.shelterId || request.body?.shelterId;
 
-    // Check last API call for this module
     const query: any = { module };
     if (shelterId) {
       query.shelterId = shelterId;
     }
 
-    const lastLog = await this.apiSyncLogModel
-      .findOne(query)
-      .sort({ createdAt: -1 })
-      .lean()
-      .exec() as any;
+    const lastLog = await this.apiSyncLogRepo.findOne({
+      where: query,
+      order: { createdAt: 'DESC' },
+    });
 
     if (lastLog) {
       const lastCallTime = new Date(lastLog.createdAt).getTime();

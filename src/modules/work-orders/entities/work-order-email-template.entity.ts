@@ -1,25 +1,34 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
-export type WorkOrderEmailDocument = WorkOrderEmail & Document;
-
-@Schema({ timestamps: true, collection: 'work_order_emails' })
+@Entity('work_order_emails')
 export class WorkOrderEmail {
-  @Prop({ required: true })
-  email: string; // Email address
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-  @Prop({ default: false })
-  isActive: boolean; // Active/inactive status
+  @Column()
+  email: string;
 
-  @Prop()
-  name?: string; // Optional name/description for the email
+  @Column({ default: false })
+  isActive: boolean;
 
-  // Relationships
-  @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })
-  shelterId: Types.ObjectId; // Always required - each shelter manages their own emails
+  @Column({ nullable: true })
+  name?: string;
 
-  @Prop({ type: Types.ObjectId, ref: 'WorkOrderCategory' })
-  categoryId?: Types.ObjectId; // Optional - filter emails by category
+  @Column()
+  shelterId: string;
+
+  @Column({ nullable: true })
+  categoryId?: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const WorkOrderEmailSchema = SchemaFactory.createForClass(WorkOrderEmail);

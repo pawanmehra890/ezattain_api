@@ -1,37 +1,27 @@
 import { Module } from '@nestjs/common';
-import { MongooseModule } from '@nestjs/mongoose';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { DashboardController } from './dashboard.controller';
 import { DashboardService } from './dashboard.service';
-import { Shelter, ShelterSchema } from '../shelters/entities/shelter.entity';
-import { Employee, EmployeeSchema } from '../employees/entities/employee.entity';
-import { Client, ClientSchema } from '../clients/entities/client.entity';
-import { Device, DeviceSchema } from '../devices/entities/device.entity';
-import { Room, RoomSchema } from '../rooms/entities/room.entity';
-import { Attendance, AttendanceSchema } from '../attendance/entities/attendance.entity';
-import { CheckInCheckOut, CheckInCheckOutSchema } from '../check-in-check-out/entities/check-in-check-out.entity';
-import { StaffUser, StaffUserSchema } from '../users/entities/user.entity';
-import { Department, DepartmentSchema } from '../departments/entities/department.entity';
-import { LeaveRecord, LeaveRecordSchema } from '../leave-records/entities/leave-record.entity';
-import { DayReport, DayReportSchema } from '../day-reports/entities/day-report.entity';
-import { MonthReport, MonthReportSchema } from '../month-reports/entities/month-report.entity';
-import { WorkOrder, WorkOrderSchema } from '../work-orders/entities/work-order.entity';
+import { Shelter } from '../shelters/entities/shelter.entity';
+import { Employee } from '../employees/entities/employee.entity';
+import { Client } from '../clients/entities/client.entity';
+import { Device } from '../devices/entities/device.entity';
+import { Room } from '../rooms/entities/room.entity';
+import { Attendance } from '../attendance/entities/attendance.entity';
+import { CheckInCheckOut } from '../check-in-check-out/entities/check-in-check-out.entity';
+import { StaffUser } from '../users/entities/user.entity';
+import { Department } from '../departments/entities/department.entity';
+import { LeaveRecord } from '../leave-records/entities/leave-record.entity';
+import { DayReport } from '../day-reports/entities/day-report.entity';
+import { MonthReport } from '../month-reports/entities/month-report.entity';
+import { WorkOrder } from '../work-orders/entities/work-order.entity';
 
 @Module({
   imports: [
-    MongooseModule.forFeature([
-      { name: Shelter.name, schema: ShelterSchema },
-      { name: Employee.name, schema: EmployeeSchema },
-      { name: Client.name, schema: ClientSchema },
-      { name: Device.name, schema: DeviceSchema },
-      { name: Room.name, schema: RoomSchema },
-      { name: Attendance.name, schema: AttendanceSchema },
-      { name: CheckInCheckOut.name, schema: CheckInCheckOutSchema },
-      { name: StaffUser.name, schema: StaffUserSchema },
-      { name: Department.name, schema: DepartmentSchema },
-      { name: LeaveRecord.name, schema: LeaveRecordSchema },
-      { name: DayReport.name, schema: DayReportSchema },
-      { name: MonthReport.name, schema: MonthReportSchema },
-      { name: WorkOrder.name, schema: WorkOrderSchema },
+    TypeOrmModule.forFeature([
+      Shelter, Employee, Client, Device, Room, Attendance,
+      CheckInCheckOut, StaffUser, Department, LeaveRecord,
+      DayReport, MonthReport, WorkOrder,
     ]),
   ],
   controllers: [DashboardController],
@@ -39,4 +29,3 @@ import { WorkOrder, WorkOrderSchema } from '../work-orders/entities/work-order.e
   exports: [DashboardService],
 })
 export class DashboardModule {}
-

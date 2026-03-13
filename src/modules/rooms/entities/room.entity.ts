@@ -1,47 +1,42 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
 
-export type RoomDocument = Room & Document;
-
-// Bed subdocument schema
-@Schema({ _id: false })
+// Bed is now a plain sub-object stored as JSONB in the Room entity
 export class Bed {
-    @Prop({ required: true })
-    bedNumber: string;
-
-    @Prop({ default: 'vacant', enum: ['vacant', 'occupied', 'out of order'] })
-    status: string; // 'vacant', 'occupied', or 'out of order'
-
-    @Prop({ required: false })
-    assignedUserId?: number; // enrollId of the assigned user/client
-
-    @Prop({ required: false })
-    assignedClientName?: string; // Client name (optional)
+  bedNumber: string;
+  status: string; // 'vacant' | 'occupied' | 'out of order'
+  assignedUserId?: number;
+  assignedClientName?: string;
 }
 
-export const BedSchema = SchemaFactory.createForClass(Bed);
-
-@Schema({ timestamps: true, collection: 'rooms' })
+@Entity('rooms')
 export class Room {
-    @Prop({ required: true })
-    roomNumber: string; // Unique per shelter (not globally unique)
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
 
-    @Prop({ required: true })
-    floor: number;
+  @Column()
+  roomNumber: string;
 
-    @Prop({ type: [BedSchema], default: [] })
-    beds: Bed[];
+  @Column({ type: 'int' })
+  floor: number;
 
-    // Multi-tenant: Connect room to shelter
-    @Prop({ type: Types.ObjectId, ref: 'Shelter', required: true })
-    shelterId: Types.ObjectId;
+  @Column({ type: 'jsonb', default: [] })
+  beds: Bed[];
 
-    // Soft delete: Track when room was deleted
-    @Prop({ required: false })
-    deletedAt?: Date;
+  @Column()
+  shelterId: string;
+
+  @Column({ nullable: true, type: 'timestamptz' })
+  deletedAt?: Date;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const RoomSchema = SchemaFactory.createForClass(Room);
-
-// Create compound index for roomNumber + shelterId uniqueness (after schema creation)
-RoomSchema.index({ roomNumber: 1, shelterId: 1 }, { unique: true });

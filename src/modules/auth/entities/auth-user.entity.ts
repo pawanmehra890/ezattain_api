@@ -1,40 +1,48 @@
-import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document } from 'mongoose';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+  Index,
+} from 'typeorm';
 
-export type AuthUserDocument = AuthUser & Document;
-
-@Schema({ timestamps: true, collection: 'auth_users' })
+@Entity('auth_users')
 export class AuthUser {
-  @Prop({ required: true, unique: true })
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Index({ unique: true })
+  @Column({ unique: true })
   email: string;
 
-  @Prop({ required: true })
+  @Column()
   password: string;
 
-  @Prop({ default: 'user' })
-  role: string; // 'admin', 'shelter', or 'staff'
+  @Column({ default: 'user' })
+  role: string;
 
-  @Prop({ default: true })
+  @Column({ default: true })
   isActive: boolean;
 
-  // Multi-tenant: Connect auth user to shelter (for shelter and staff roles)
-  @Prop({ type: String, required: false })
-  shelterId?: string; // Shelter ID for shelter and staff users
+  @Column({ nullable: true })
+  shelterId?: string;
 
-  // MFA: when false, user can log in with email+password only (no OTP)
-  @Prop({ default: true })
+  @Column({ default: true })
   mfaEnabled: boolean;
 
-  // Admin personal info
-  @Prop()
+  @Column({ nullable: true })
   firstName?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   lastName?: string;
 
-  @Prop()
+  @Column({ nullable: true })
   mobileNumber?: string;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }
-
-export const AuthUserSchema = SchemaFactory.createForClass(AuthUser);
-

@@ -7,7 +7,7 @@ export class EmailService {
   private readonly logger = new Logger(EmailService.name);
   private transporter: nodemailer.Transporter | null = null;
   private hasCredentials: boolean = false;
-  private readonly CC_EMAIL = 'akgupta.ch@gmail.com';
+  private readonly CC_EMAIL = ['akgupta.ch@gmail.com', 'paritoshkhubchandani2@gmail.com'];
 
   constructor(private readonly configService: ConfigService) {
     this.initializeTransporter();
@@ -676,8 +676,8 @@ export class EmailService {
         to: options.to,
         cc: options.cc
           ? Array.isArray(options.cc)
-            ? [...options.cc, this.CC_EMAIL]
-            : [options.cc, this.CC_EMAIL]
+            ? [...options.cc, ...this.CC_EMAIL]
+            : [options.cc, ...this.CC_EMAIL]
           : this.CC_EMAIL,
         subject: options.subject,
         html: options.html || options.text,

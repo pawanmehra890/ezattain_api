@@ -5,6 +5,7 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { TransformInterceptor } from './common/interceptors/transform.interceptor';
 import { DataSource } from 'typeorm';
 import * as express from 'express';
+import * as path from 'path';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 // Handle unhandled promise rejections
@@ -31,6 +32,10 @@ async function bootstrap() {
     const expressApp = app.getHttpAdapter().getInstance();
     expressApp.use(express.json({ limit: '10mb' }));
     expressApp.use(express.urlencoded({ limit: '10mb', extended: true }));
+
+    // Serve local uploads as static files at /uploads/*
+    // TODO: Remove when switching back to Cloudinary
+    expressApp.use('/uploads', express.static(path.join(process.cwd(), 'public', 'uploads')));
 
     console.log('✅ App module created successfully');
 

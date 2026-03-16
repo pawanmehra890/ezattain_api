@@ -18,6 +18,7 @@ import { ClientsService } from './clients.service';
 import { CreateClientDto } from './dto/create-client.dto';
 import { RemoveClientDto } from './dto/remove-client.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
+import { isAdminRole } from '../../common/utils/role.utils';
 
 @ApiTags('Clients (Local)')
 @ApiBearerAuth()
@@ -68,7 +69,7 @@ export class ClientsController {
     const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
     const userRole = req.user?.role;
-    if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
+    if (!shelterId && !isAdminRole(userRole)) throw new BadRequestException('Shelter ID not found in token');
     if (userRole === 'staff' && employeeId) return this.clientsService.findOneByEmployee(id, employeeId, shelterId);
     return this.clientsService.findOne(id, shelterId);
   }
@@ -85,7 +86,7 @@ export class ClientsController {
     const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
     const userRole = req.user?.role;
-    if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
+    if (!shelterId && !isAdminRole(userRole)) throw new BadRequestException('Shelter ID not found in token');
     if (userRole === 'staff' && employeeId) return this.clientsService.updateByEmployee(id, employeeId, shelterId, updateData);
     return this.clientsService.update(id, shelterId, updateData);
   }
@@ -101,7 +102,7 @@ export class ClientsController {
     const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
     const userRole = req.user?.role;
-    if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
+    if (!shelterId && !isAdminRole(userRole)) throw new BadRequestException('Shelter ID not found in token');
     if (userRole === 'staff' && employeeId) return this.clientsService.removeByEmployee(id, employeeId, shelterId);
     return this.clientsService.remove(id, shelterId);
   }

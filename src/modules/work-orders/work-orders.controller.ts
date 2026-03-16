@@ -80,7 +80,7 @@ export class WorkOrdersController {
     let filterShelterId: string | undefined;
     let employeeId = req.user?.employeeId;
 
-    if (userRole === 'admin') {
+    if (userRole === 'admin' || userRole === 'team_member') {
       filterShelterId = shelterIdParam || undefined;
     } else if (userRole === 'shelter') {
       if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
@@ -127,7 +127,7 @@ export class WorkOrdersController {
     let employeeId = req.user?.employeeId;
     let filterShelterId: string | undefined;
 
-    if (userRole === 'admin') {
+    if (userRole === 'admin' || userRole === 'team_member') {
       filterShelterId = shelterIdParam || undefined;
     } else if (userRole === 'shelter') {
       if (!shelterId) throw new BadRequestException('Shelter ID not found in token');

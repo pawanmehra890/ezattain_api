@@ -40,6 +40,10 @@ export class AuthUser {
   @Column({ nullable: true })
   mobileNumber?: string;
 
+  // Custom role name assigned by admin (references roles.name)
+  @Column({ nullable: true })
+  customRole?: string;
+
   @CreateDateColumn()
   createdAt: Date;
 

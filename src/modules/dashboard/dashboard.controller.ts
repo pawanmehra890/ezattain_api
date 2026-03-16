@@ -27,7 +27,7 @@ export class DashboardController {
     const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
     if (!userRole) throw new BadRequestException('User role not found in token');
-    if (userRole === 'admin') return this.dashboardService.getAdminDashboard();
+    if (userRole === 'admin' || userRole === 'team_member') return this.dashboardService.getAdminDashboard();
     if (userRole === 'shelter') {
       if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
       return this.dashboardService.getShelterDashboard(shelterId);

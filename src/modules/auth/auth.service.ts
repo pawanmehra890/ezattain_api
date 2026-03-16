@@ -1,9 +1,10 @@
-import { Injectable, UnauthorizedException, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, UnauthorizedException, BadRequestException, NotFoundException, ConflictException, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { AuthUser } from './entities/auth-user.entity';
+import { CreateTeamMemberDto, UpdateTeamMemberDto } from './dto/team-member.dto';
 import { LoginDto } from './dto/login.dto';
 import { UpdateAdminPasswordDto } from './dto/update-admin-password.dto';
 import { UpdateAdminProfileDto } from './dto/update-admin-profile.dto';
@@ -17,7 +18,7 @@ import { EmailService } from '../email/email.service';
 import { LoginOtpLog } from './entities/login-otp-log.entity';
 
 interface OtpData { otp: string; email: string; role: string; expiresAt: number; verified: boolean; }
-interface LoginUserPayload { email: string; role: string; userId: string; shelterId?: string; employeeId?: string; shelterCode?: string; shelterName?: string; logo?: string; profileLogo?: string; profilePicture?: string; }
+interface LoginUserPayload { email: string; role: string; userId: string; shelterId?: string; employeeId?: string; shelterCode?: string; shelterName?: string; logo?: string; profileLogo?: string; profilePicture?: string; customRole?: string; }
 interface LoginOtpData { otp: string; email: string; role: string; expiresAt: number; userPayload: LoginUserPayload; }
 
 @Injectable()
@@ -93,7 +94,7 @@ export class AuthService {
             try { const emp = await this.employeeRepo.findOne({ where: { id: employeeId } }); if (emp) employeeProfilePicture = emp.profilePicture; } catch { }
         }
 
-        return { email: user.email, role: user.role, userId: user.id, shelterId, employeeId, shelterCode, shelterName: shelter?.name, logo: shelter?.logo, profileLogo: shelter?.profileLogo, profilePicture: employeeProfilePicture };
+        return { email: user.email, role: user.role, userId: user.id, shelterId, employeeId, shelterCode, shelterName: shelter?.name, logo: shelter?.logo, profileLogo: shelter?.profileLogo, profilePicture: employeeProfilePicture, customRole: user.customRole };
     }
 
     async login(loginDto: LoginDto) {
@@ -102,8 +103,8 @@ export class AuthService {
         const mfaEnabled = authUser?.mfaEnabled !== false;
 
         if (!mfaEnabled) {
-            const payload = { email: user.email, role: user.role, userId: user.userId, shelterId: user.shelterId, employeeId: user.employeeId };
-            return { message: 'Login successful (MFA disabled).', email: user.email, role: user.role, expiresIn: '24h', mfaEnabled: false, access_token: this.jwtService.sign(payload), user: { email: user.email, role: user.role, shelterId: user.shelterId, shelterCode: user.shelterCode, shelterName: user.shelterName, logo: user.logo, profileLogo: user.profileLogo, profilePicture: user.profilePicture } };
+            const payload = { email: user.email, role: user.role, userId: user.userId, shelterId: user.shelterId, employeeId: user.employeeId, customRole: user.customRole };
+            return { message: 'Login successful (MFA disabled).', email: user.email, role: user.role, expiresIn: '24h', mfaEnabled: false, access_token: this.jwtService.sign(payload), user: { email: user.email, role: user.role, shelterId: user.shelterId, shelterCode: user.shelterCode, shelterName: user.shelterName, logo: user.logo, profileLogo: user.profileLogo, profilePicture: user.profilePicture, customRole: user.customRole } };
         }
 
         const otp = this.generateOtp();
@@ -123,7 +124,7 @@ export class AuthService {
         let stored = otpKey ? this.loginOtpStore.get(otpKey) : undefined;
 
         if (!stored) {
-            for (const r of ['admin', 'shelter', 'staff']) {
+            for (const r of ['admin', 'shelter', 'staff', 'team_member']) {
                 const k = `login_${email}_${r}`;
                 const data = this.loginOtpStore.get(k);
                 if (data && data.otp === otp) { stored = data; otpKey = k; break; }
@@ -139,7 +140,7 @@ export class AuthService {
         this.loginOtpStore.delete(otpKey!);
         this.logger.log(`Login OTP verified for ${email} (${userPayload.role})`);
 
-        return { access_token: this.jwtService.sign({ email: userPayload.email, role: userPayload.role, userId: userPayload.userId, shelterId: userPayload.shelterId, employeeId: userPayload.employeeId }), user: { email: userPayload.email, role: userPayload.role, shelterId: userPayload.shelterId, shelterCode: userPayload.shelterCode, shelterName: userPayload.shelterName, logo: userPayload.logo, profileLogo: userPayload.profileLogo, profilePicture: userPayload.profilePicture } };
+        return { access_token: this.jwtService.sign({ email: userPayload.email, role: userPayload.role, userId: userPayload.userId, shelterId: userPayload.shelterId, employeeId: userPayload.employeeId, customRole: userPayload.customRole }), user: { email: userPayload.email, role: userPayload.role, shelterId: userPayload.shelterId, shelterCode: userPayload.shelterCode, shelterName: userPayload.shelterName, logo: userPayload.logo, profileLogo: userPayload.profileLogo, profilePicture: userPayload.profilePicture, customRole: userPayload.customRole } };
     }
 
     async getLoginOtpLogs(limit = 50) {
@@ -299,5 +300,57 @@ export class AuthService {
     async verifyOtpAndResetPassword(verifyOtpDto: VerifyOtpResetPasswordDto) {
         await this.verifyOtp({ email: verifyOtpDto.email, otp: verifyOtpDto.otp, role: verifyOtpDto.role });
         return this.resetPassword({ email: verifyOtpDto.email, password: verifyOtpDto.password, role: verifyOtpDto.role });
+    }
+
+    // ─── Team Members ──────────────────────────────────────────────────────────
+
+    async createTeamMember(dto: CreateTeamMemberDto): Promise<Omit<AuthUser, 'password'>> {
+        const existing = await this.userRepo.findOne({ where: { email: dto.email } });
+        if (existing) throw new ConflictException(`A user with email "${dto.email}" already exists`);
+        const hashed = await bcrypt.hash(dto.password, 10);
+        const member = this.userRepo.create({
+            email: dto.email,
+            password: hashed,
+            role: 'team_member',
+            firstName: dto.firstName,
+            lastName: dto.lastName,
+            mobileNumber: dto.mobileNumber,
+            customRole: dto.customRole,
+            isActive: true,
+        });
+        const saved = await this.userRepo.save(member);
+        const { password: _, ...result } = saved;
+        return result;
+    }
+
+    async getTeamMembers(): Promise<Omit<AuthUser, 'password'>[]> {
+        const members = await this.userRepo.find({
+            where: { role: 'team_member' },
+            order: { createdAt: 'DESC' },
+        });
+        return members.map(({ password: _, ...m }) => m);
+    }
+
+    async updateTeamMember(id: string, dto: UpdateTeamMemberDto): Promise<Omit<AuthUser, 'password'>> {
+        const member = await this.userRepo.findOne({ where: { id, role: 'team_member' } });
+        if (!member) throw new NotFoundException(`Team member with id "${id}" not found`);
+        if (dto.password) {
+            member.password = await bcrypt.hash(dto.password, 10);
+        }
+        if (dto.firstName !== undefined) member.firstName = dto.firstName;
+        if (dto.lastName !== undefined) member.lastName = dto.lastName;
+        if (dto.mobileNumber !== undefined) member.mobileNumber = dto.mobileNumber;
+        if (dto.customRole !== undefined) member.customRole = dto.customRole;
+        if (dto.isActive !== undefined) member.isActive = dto.isActive;
+        const saved = await this.userRepo.save(member);
+        const { password: _, ...result } = saved;
+        return result;
+    }
+
+    async deleteTeamMember(id: string): Promise<{ message: string }> {
+        const member = await this.userRepo.findOne({ where: { id, role: 'team_member' } });
+        if (!member) throw new NotFoundException(`Team member with id "${id}" not found`);
+        await this.userRepo.remove(member);
+        return { message: `Team member deleted successfully` };
     }
 }

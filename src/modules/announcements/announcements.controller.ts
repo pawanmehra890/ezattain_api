@@ -18,6 +18,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { AnnouncementsService } from './announcements.service';
 import { CreateAnnouncementDto } from './dto/create-announcement.dto';
 import { UpdateAnnouncementDto } from './dto/update-announcement.dto';
+import { isAdminRole } from '../../common/utils/role.utils';
 
 @ApiTags('Announcements')
 @ApiBearerAuth()
@@ -65,7 +66,7 @@ export class AnnouncementsController {
         if (pageNum < 1 || limitNum < 1) {
             throw new BadRequestException('Page and limit must be positive numbers');
         }
-        const filterShelterId = userRole === 'admin' ? shelterIdParam : tokenShelterId;
+        const filterShelterId = isAdminRole(userRole) ? shelterIdParam : tokenShelterId;
         return this.announcementsService.findAll(filterShelterId, pageNum, limitNum, startDate, endDate);
     }
 
@@ -78,7 +79,7 @@ export class AnnouncementsController {
     async findOne(@Param('id') id: string, @Request() req: any) {
         const userRole = req.user?.role;
         const shelterId = req.user?.shelterId;
-        const filterShelterId = userRole === 'admin' ? undefined : shelterId;
+        const filterShelterId = isAdminRole(userRole) ? undefined : shelterId;
         return this.announcementsService.findOne(id, filterShelterId);
     }
 
@@ -92,7 +93,7 @@ export class AnnouncementsController {
     async update(@Param('id') id: string, @Body() updateAnnouncementDto: UpdateAnnouncementDto, @Request() req: any) {
         const userRole = req.user?.role;
         const shelterId = req.user?.shelterId;
-        const filterShelterId = userRole === 'admin' ? undefined : shelterId;
+        const filterShelterId = isAdminRole(userRole) ? undefined : shelterId;
         return this.announcementsService.update(id, updateAnnouncementDto, filterShelterId);
     }
 
@@ -105,7 +106,7 @@ export class AnnouncementsController {
     async remove(@Param('id') id: string, @Request() req: any) {
         const userRole = req.user?.role;
         const shelterId = req.user?.shelterId;
-        const filterShelterId = userRole === 'admin' ? undefined : shelterId;
+        const filterShelterId = isAdminRole(userRole) ? undefined : shelterId;
         return this.announcementsService.remove(id, filterShelterId);
     }
 }

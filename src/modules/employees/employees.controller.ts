@@ -19,6 +19,7 @@ import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { UpdateEmployeeProfileDto } from './dto/update-employee-profile.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
+import { isAdminRole } from '../../common/utils/role.utils';
 
 @ApiTags('Employees')
 @ApiBearerAuth()
@@ -62,7 +63,7 @@ export class EmployeesController {
   ) {
     const tokenShelterId = req.user?.shelterId;
     const userRole = req.user?.role;
-    const isAdmin = userRole === 'admin';
+    const isAdmin = isAdminRole(userRole);
 
     const page = parseInt(pageParam || '1', 10);
     const limit = parseInt(limitParam || '10', 10);
@@ -105,7 +106,7 @@ export class EmployeesController {
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getActiveEmployeeEmails(@Request() req: any, @Query('shelterId') shelterId?: string) {
     const userRole = req.user?.role;
-    if (userRole !== 'admin') {
+    if (!isAdminRole(userRole)) {
       throw new BadRequestException('Only admin can access active employee emails');
     }
     return this.employeesService.getActiveEmployeeEmails(shelterId);
@@ -119,7 +120,7 @@ export class EmployeesController {
   async findByEmail(@Param('email') email: string, @Request() req: any) {
     const shelterId = req.user?.shelterId;
     const userRole = req.user?.role;
-    const isAdmin = userRole === 'admin';
+    const isAdmin = isAdminRole(userRole);
     return this.employeesService.findByEmail(email, shelterId, isAdmin);
   }
 
@@ -131,7 +132,7 @@ export class EmployeesController {
   async findByPhone(@Param('phone') phone: string, @Request() req: any) {
     const shelterId = req.user?.shelterId;
     const userRole = req.user?.role;
-    const isAdmin = userRole === 'admin';
+    const isAdmin = isAdminRole(userRole);
     return this.employeesService.findByPhone(phone, shelterId, isAdmin);
   }
 
@@ -143,7 +144,7 @@ export class EmployeesController {
   async findOne(@Param('id') id: string, @Request() req: any) {
     const shelterId = req.user?.shelterId;
     const userRole = req.user?.role;
-    const isAdmin = userRole === 'admin';
+    const isAdmin = isAdminRole(userRole);
     return this.employeesService.findOne(id, shelterId, isAdmin);
   }
 

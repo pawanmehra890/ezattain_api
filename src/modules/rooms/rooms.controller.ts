@@ -21,6 +21,7 @@ import { UpdateBedStatusDto } from './dto/update-bed-status.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
 import { UploadExcelAdminDto } from './dto/upload-excel-admin.dto';
 import { AssignUserToBedDto } from './dto/assign-user-to-bed.dto';
+import { isAdminRole } from '../../common/utils/role.utils';
 
 @ApiTags('Rooms & Beds')
 @ApiBearerAuth()
@@ -37,7 +38,7 @@ export class RoomsController {
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     async uploadExcelAdmin(@Body() uploadExcelAdminDto: UploadExcelAdminDto, @Request() req: any) {
         const userRole = req.user?.role;
-        if (userRole !== 'admin') {
+        if (!isAdminRole(userRole)) {
             throw new BadRequestException('Only admin users can access this endpoint');
         }
         if (!uploadExcelAdminDto.shelterId) {
@@ -149,7 +150,7 @@ export class RoomsController {
     async getUnassignedClients(@Request() req: any) {
         const tokenShelterId = req.user?.shelterId;
         const userRole = req.user?.role;
-        if (userRole === 'admin') {
+        if (isAdminRole(userRole)) {
             return this.roomsService.getUnassignedClients();
         } else if (tokenShelterId) {
             return this.roomsService.getUnassignedClients(tokenShelterId);
@@ -211,7 +212,7 @@ export class RoomsController {
             return this.roomsService.findByShelter(tokenShelterId, roomNumber, status, page, limit, noPagination);
         }
 
-        const includeShelterName = userRole === 'admin';
+        const includeShelterName = isAdminRole(userRole);
         return this.roomsService.findAll(shelterIdParam, roomNumber, status, includeShelterName, page, limit, noPagination);
     }
 

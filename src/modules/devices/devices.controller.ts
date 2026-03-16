@@ -18,6 +18,7 @@ import { DevicesService } from './devices.service';
 import { AddDeviceDto } from './dto/add-device.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
+import { isAdminRole } from '../../common/utils/role.utils';
 
 @ApiTags('Devices')
 @ApiBearerAuth()
@@ -77,7 +78,7 @@ export class DevicesController {
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     async findAll(@Request() req: any, @Query('shelterId') shelterIdParam?: string, @Query('page') page?: string, @Query('limit') limit?: string) {
         const tokenShelterId = req.user?.shelterId;
-        const isAdmin = req.user?.role === 'admin';
+        const isAdmin = isAdminRole(req.user?.role);
         let targetShelterId: string | undefined;
         if (shelterIdParam) {
             if (tokenShelterId && !isAdmin && shelterIdParam !== tokenShelterId) throw new BadRequestException('You can only view devices for your own shelter');
@@ -101,7 +102,7 @@ export class DevicesController {
     @ApiResponse({ status: 403, description: 'Only admin users can update devices' })
     async updateDevice(@Param('series') series: string, @Body() updateDeviceDto: UpdateDeviceDto, @Request() req: any) {
         try {
-            if (req.user?.role !== 'admin') throw new UnauthorizedException('Only admin users can update devices');
+            if (!isAdminRole(req.user?.role)) throw new UnauthorizedException('Only admin users can update devices');
             if (!series) throw new BadRequestException('Series parameter is required');
             return await this.devicesService.updateDevice(series, updateDeviceDto);
         } catch (error) {
@@ -136,7 +137,7 @@ export class DevicesController {
     @ApiResponse({ status: 403, description: 'Only admin users can delete devices' })
     async hardDeleteDevice(@Param('series') series: string, @Request() req: any) {
         try {
-            if (req.user?.role !== 'admin') throw new UnauthorizedException('Only admin users can delete devices');
+            if (!isAdminRole(req.user?.role)) throw new UnauthorizedException('Only admin users can delete devices');
             if (!series) throw new BadRequestException('Series parameter is required');
             return await this.devicesService.hardDeleteDevice(series);
         } catch (error) {

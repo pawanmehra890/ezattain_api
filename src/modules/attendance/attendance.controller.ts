@@ -16,6 +16,7 @@ import { RoomsService } from '../rooms/rooms.service';
 import { CreateAttendanceDto } from './dto/create-attendance.dto';
 import { BulkCreateAttendanceDto } from './dto/bulk-create-attendance.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
+import { isAdminRole } from '../../common/utils/role.utils';
 
 @ApiTags('Attendance')
 @ApiBearerAuth()
@@ -152,7 +153,7 @@ export class AttendanceController {
     console.log("userRole", userRole);
     console.log("tokenShelterId", tokenShelterId);
     console.log("shelterIdParam", shelterIdParam);
-    if (userRole === 'admin') {
+    if (isAdminRole(userRole)) {
       shelterId = shelterIdParam || undefined;
     } else if (tokenShelterId) {
       shelterId = tokenShelterId;
@@ -232,7 +233,7 @@ export class AttendanceController {
     const tokenShelterId = req?.user?.shelterId;
     let shelterId: string | undefined;
 
-    if (userRole === 'admin') {
+    if (isAdminRole(userRole)) {
       shelterId = shelterIdParam;
     } else if (tokenShelterId) {
       shelterId = tokenShelterId;

@@ -1,7 +1,8 @@
-import { Controller, Post, Get, Patch, Body, HttpCode, HttpStatus, Request, BadRequestException } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody } from '@nestjs/swagger';
+import { Controller, Post, Get, Patch, Delete, Body, HttpCode, HttpStatus, Request, BadRequestException, Param } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
+import { CreateTeamMemberDto, UpdateTeamMemberDto } from './dto/team-member.dto';
 import { UpdateAdminPasswordDto } from './dto/update-admin-password.dto';
 import { UpdateAdminProfileDto } from './dto/update-admin-profile.dto';
 import { RequestOtpDto } from './dto/request-otp.dto';
@@ -170,5 +171,48 @@ export class AuthController {
         if (!email) throw new BadRequestException('Email not found in token');
         if (typeof body.mfaEnabled !== 'boolean') throw new BadRequestException('mfaEnabled must be a boolean');
         return this.authService.updateMfaStatus(email, body.mfaEnabled);
+    }
+
+    // ─── Team Members ──────────────────────────────────────────────────────────
+
+    @Post('team-members')
+    @HttpCode(HttpStatus.CREATED)
+    @ApiBearerAuth()
+    @ApiOperation({ summary: 'Create a team member (admin only)' })
+    @ApiBody({ type: CreateTeamMemberDto })
+    @ApiResponse({ status: 201, description: 'Team member created' })
+    async createTeamMember(@Body() dto: CreateTeamMemberDto, @Request() req: any) {
+        if (req.user?.role !== 'admin') throw new BadRequestException('Only admin can manage team members');
+        return this.authService.createTeamMember(dto);
+    }
+
+    @Get('team-members')
+    @ApiBearerAuth()
+    @ApiOperation({ summary: 'List all team members (admin only)' })
+    @ApiResponse({ status: 200, description: 'Array of team members' })
+    async getTeamMembers(@Request() req: any) {
+        if (req.user?.role !== 'admin') throw new BadRequestException('Only admin can view team members');
+        return this.authService.getTeamMembers();
+    }
+
+    @Patch('team-members/:id')
+    @ApiBearerAuth()
+    @ApiOperation({ summary: 'Update a team member (admin only)' })
+    @ApiParam({ name: 'id', description: 'Team member UUID' })
+    @ApiBody({ type: UpdateTeamMemberDto })
+    @ApiResponse({ status: 200, description: 'Team member updated' })
+    async updateTeamMember(@Param('id') id: string, @Body() dto: UpdateTeamMemberDto, @Request() req: any) {
+        if (req.user?.role !== 'admin') throw new BadRequestException('Only admin can manage team members');
+        return this.authService.updateTeamMember(id, dto);
+    }
+
+    @Delete('team-members/:id')
+    @ApiBearerAuth()
+    @ApiOperation({ summary: 'Delete a team member (admin only)' })
+    @ApiParam({ name: 'id', description: 'Team member UUID' })
+    @ApiResponse({ status: 200, description: 'Team member deleted' })
+    async deleteTeamMember(@Param('id') id: string, @Request() req: any) {
+        if (req.user?.role !== 'admin') throw new BadRequestException('Only admin can manage team members');
+        return this.authService.deleteTeamMember(id);
     }
 }

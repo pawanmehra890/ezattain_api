@@ -1,0 +1,43 @@
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from 'typeorm';
+
+export interface PagePermission {
+  add: boolean;
+  view: boolean;
+  edit: boolean;
+  delete: boolean;
+}
+
+export interface RolePermissions {
+  [pageKey: string]: PagePermission;
+}
+
+@Entity('roles')
+export class Role {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ unique: true })
+  name: string;
+
+  @Column({ nullable: true })
+  description?: string;
+
+  // JSON column storing { pageKey: { add, view, edit, delete } }
+  @Column({ type: 'jsonb', default: '{}' })
+  permissions: RolePermissions;
+
+  @Column({ default: true })
+  isActive: boolean;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}

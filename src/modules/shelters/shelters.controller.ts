@@ -19,6 +19,7 @@ import { SheltersService } from './shelters.service';
 import { CreateShelterDto } from './dto/create-shelter.dto';
 import { UpdateShelterCredentialsDto } from './dto/update-shelter-credentials.dto';
 import { UpdateShelterProfileDto } from './dto/update-shelter-profile.dto';
+import { isAdminRole } from '../../common/utils/role.utils';
 
 @ApiTags('Shelters')
 @ApiBearerAuth()
@@ -77,7 +78,7 @@ export class SheltersController {
     const limit = parseInt(limitParam || '10', 10);
     const noPagination = noPaginationParam === 'true';
 
-    if (userRole === 'admin') {
+    if (isAdminRole(userRole)) {
       return this.sheltersService.findAll(search, organisationId, page, limit, noPagination);
     }
 

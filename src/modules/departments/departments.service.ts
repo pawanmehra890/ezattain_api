@@ -15,14 +15,21 @@ export class DepartmentsService {
         if (createDepartmentDto.id) {
             const existing = await this.departmentRepo.findOne({ where: { departmentId: Number(createDepartmentDto.id) } });
             if (existing) {
-                Object.assign(existing, createDepartmentDto);
+                // Update existing: map DTO id → departmentId, leave PK untouched
+                const { id, ...rest } = createDepartmentDto as any;
+                Object.assign(existing, { ...rest, departmentId: Number(id) });
+                if (shelterId) (existing as any).shelterId = shelterId;
                 return this.departmentRepo.save(existing);
             }
         }
 
-        const data: any = { ...createDepartmentDto };
+        // Create new: map DTO id → departmentId, never pass id to TypeORM (auto-UUID PK)
+        const { id, ...rest } = createDepartmentDto as any;
+        const data: any = {
+            ...rest,
+            departmentId: id ? Number(id) : Math.floor(Math.random() * 1000000) + 1000000,
+        };
         if (shelterId) data.shelterId = shelterId;
-        if (!data.id) data.id = Math.floor(Math.random() * 1000000) + 1000000;
 
         return this.departmentRepo.save(this.departmentRepo.create(data));
     }
@@ -38,12 +45,19 @@ export class DepartmentsService {
                 const existing = await this.departmentRepo.findOne({ where: whereClause });
 
                 if (existing) {
-                    Object.assign(existing, departmentData);
+                    // Update: map DTO id → departmentId, never overwrite the UUID PK
+                    const { id, ...rest } = departmentData as any;
+                    Object.assign(existing, { ...rest, departmentId: Number(id) });
                     if (shelterId) (existing as any).shelterId = shelterId;
                     await this.departmentRepo.save(existing);
                     results.updated++;
                 } else {
-                    const createData: any = { ...departmentData };
+                    // Create: map DTO id → departmentId, strip id so PK stays auto-UUID
+                    const { id, ...rest } = departmentData as any;
+                    const createData: any = {
+                        ...rest,
+                        departmentId: Number(id),
+                    };
                     if (shelterId) createData.shelterId = shelterId;
                     await this.departmentRepo.save(this.departmentRepo.create(createData));
                     results.created++;

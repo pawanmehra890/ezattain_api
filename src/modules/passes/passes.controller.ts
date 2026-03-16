@@ -13,6 +13,7 @@ import {
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam } from '@nestjs/swagger';
 import { PassesService } from './passes.service';
 import { CreateClientPassDto } from './dto/create-client-pass.dto';
+import { isAdminRole } from '../../common/utils/role.utils';
 
 @ApiTags('Passes')
 @ApiBearerAuth()
@@ -46,7 +47,8 @@ export class PassesController {
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getPassHistoryByClientOrEnrollId(@Param('idOrEnrollId') idOrEnrollId: string, @Request() req: any) {
     const shelterId = req.user?.shelterId;
-    if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
+    const userRole = req.user?.role;
+    if (!shelterId && !isAdminRole(userRole)) throw new BadRequestException('Shelter ID not found in token');
     return this.passesService.findByClientIdOrEnrollId(idOrEnrollId, shelterId);
   }
 
@@ -59,7 +61,8 @@ export class PassesController {
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getPassHistoryByEnrollId(@Param('enrollId') enrollId: string, @Request() req: any) {
     const shelterId = req.user?.shelterId;
-    if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
+    const userRole = req.user?.role;
+    if (!shelterId && !isAdminRole(userRole)) throw new BadRequestException('Shelter ID not found in token');
     return this.passesService.findByEnrollId(Number(enrollId), shelterId);
   }
 
@@ -71,7 +74,8 @@ export class PassesController {
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findAll(@Request() req: any) {
     const shelterId = req.user?.shelterId;
-    if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
+    const userRole = req.user?.role;
+    if (!shelterId && !isAdminRole(userRole)) throw new BadRequestException('Shelter ID not found in token');
     return this.passesService.findAllByShelter(shelterId);
   }
 }

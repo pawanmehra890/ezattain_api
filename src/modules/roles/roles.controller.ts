@@ -23,6 +23,7 @@ import {
 import { RolesService } from './roles.service';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
+import { isAdminRole } from '../../common/utils/role.utils';
 
 @ApiTags('Roles')
 @ApiBearerAuth()
@@ -48,7 +49,7 @@ export class RolesController {
   @ApiOperation({ summary: 'List all roles (admin only)' })
   @ApiResponse({ status: 200, description: 'Array of roles' })
   async findAll(@Request() req: any) {
-    if (req.user?.role !== 'admin') {
+    if (!isAdminRole(req.user?.role)) {
       throw new BadRequestException('Only admin can view roles');
     }
     return this.rolesService.findAll();
@@ -82,7 +83,7 @@ export class RolesController {
   @ApiResponse({ status: 200, description: 'Role object' })
   @ApiResponse({ status: 404, description: 'Role not found' })
   async findOne(@Param('id') id: string, @Request() req: any) {
-    if (req.user?.role !== 'admin') {
+    if (!isAdminRole(req.user?.role)) {
       throw new BadRequestException('Only admin can view roles');
     }
     return this.rolesService.findOne(id);

@@ -14,6 +14,7 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam } 
 import { LogoService } from './logo.service';
 import { UploadLogoDto } from './dto/upload-logo.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { isAdminRole } from '../../common/utils/role.utils';
 
 @ApiTags('Logo')
 @ApiBearerAuth()
@@ -31,7 +32,7 @@ export class LogoController {
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async uploadAdminLogo(@Body() uploadLogoDto: UploadLogoDto, @Request() req: any) {
     const userRole = req.user?.role;
-    if (userRole !== 'admin' && userRole !== 'shelter') {
+    if (!isAdminRole(userRole) && userRole !== 'shelter') {
       throw new BadRequestException('Only admin and shelter users can upload admin logo');
     }
     return this.logoService.uploadAdminLogo(uploadLogoDto.file);
@@ -69,7 +70,9 @@ export class LogoController {
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getShelterLogoByToken(@Request() req: any) {
     const shelterId = req.user?.shelterId;
-    if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
+    const userRole = req.user?.role;
+    if (!shelterId && !isAdminRole(userRole)) throw new BadRequestException('Shelter ID not found in token');
+    if (!shelterId) return this.logoService.getAllLogos(undefined); // admin/team_member: return all
     return this.logoService.getShelterLogo(shelterId);
   }
 
@@ -94,7 +97,7 @@ export class LogoController {
   async uploadShelterLogo(@Param('shelterId') shelterId: string, @Body() uploadLogoDto: UploadLogoDto, @Request() req: any) {
     const userRole = req.user?.role;
     const tokenShelterId = req.user?.shelterId;
-    if (userRole === 'admin') return this.logoService.uploadShelterLogo(shelterId, uploadLogoDto.file);
+    if (isAdminRole(userRole)) return this.logoService.uploadShelterLogo(shelterId, uploadLogoDto.file);
     if (userRole === 'shelter') {
       if (!tokenShelterId) throw new BadRequestException('Shelter ID not found in token');
       if (tokenShelterId !== shelterId) throw new BadRequestException('You can only update your own shelter logo');

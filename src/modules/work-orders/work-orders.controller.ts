@@ -18,6 +18,7 @@ import { WorkOrdersService } from './work-orders.service';
 import { CreateWorkOrderDto } from './dto/create-work-order.dto';
 import { UpdateWorkOrderDto } from './dto/update-work-order.dto';
 import { SendWorkOrderEmailDto } from './dto/send-work-order-email.dto';
+import { isAdminRole } from '../../common/utils/role.utils';
 
 @ApiTags('Work Orders')
 @ApiBearerAuth()
@@ -49,10 +50,10 @@ export class WorkOrdersController {
     const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
 
-    if (userRole !== 'shelter' && userRole !== 'staff') {
+    if (userRole !== 'shelter' && userRole !== 'staff' && userRole !== 'team_member') {
       throw new ForbiddenException('Only shelter and staff users can create work orders');
     }
-    if (!shelterId) {
+    if (!shelterId && userRole !== 'team_member') {
       throw new BadRequestException('Shelter ID not found in token');
     }
 
@@ -153,7 +154,7 @@ export class WorkOrdersController {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
-    const filterShelterId = userRole === 'admin' ? undefined : shelterId;
+    const filterShelterId = isAdminRole(userRole) ? undefined : shelterId;
     return this.workOrdersService.getHistory(id, filterShelterId, employeeId);
   }
 
@@ -171,7 +172,7 @@ export class WorkOrdersController {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
-    const filterShelterId = userRole === 'admin' ? undefined : shelterId;
+    const filterShelterId = isAdminRole(userRole) ? undefined : shelterId;
     return this.workOrdersService.findOne(id, filterShelterId, employeeId);
   }
 
@@ -191,7 +192,7 @@ export class WorkOrdersController {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
-    const filterShelterId = userRole === 'admin' ? undefined : shelterId;
+    const filterShelterId = isAdminRole(userRole) ? undefined : shelterId;
     return this.workOrdersService.update(id, updateWorkOrderDto, filterShelterId, employeeId);
   }
 
@@ -205,7 +206,7 @@ export class WorkOrdersController {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
-    const filterShelterId = userRole === 'admin' ? undefined : shelterId;
+    const filterShelterId = isAdminRole(userRole) ? undefined : shelterId;
     return this.workOrdersService.remove(id, filterShelterId, employeeId);
   }
 }

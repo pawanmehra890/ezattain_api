@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { DashboardService } from './dashboard.service';
+import { isAdminRole } from '../../common/utils/role.utils';
 
 @ApiTags('Dashboard')
 @ApiBearerAuth()
@@ -59,7 +60,7 @@ export class DashboardController {
   async getClientsReport(@Request() req: any, @Query('period') period?: string, @Query('shelterId') shelterId?: string) {
     const userRole = req.user?.role;
     const userShelterId = req.user?.shelterId;
-    const filterShelterId = userRole === 'admin' ? shelterId : userShelterId;
+    const filterShelterId = isAdminRole(userRole) ? shelterId : userShelterId;
     return this.dashboardService.getClientsReport(period || 'month', filterShelterId);
   }
 }

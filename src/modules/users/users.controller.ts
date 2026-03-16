@@ -20,6 +20,7 @@ import { RemoveUserDto } from './dto/remove-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
+import { isAdminRole } from '../../common/utils/role.utils';
 
 @ApiTags('Clients (Users)')
 @ApiBearerAuth()
@@ -80,7 +81,7 @@ export class UsersController {
     const page = pageNum ? parseInt(pageNum, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 50;
 
-    if (userRole === 'admin') {
+    if (isAdminRole(userRole)) {
       return this.usersService.findAll(shelterIdParam, clientId, mobile, roomNumber, search, page, limitNum);
     }
 
@@ -146,15 +147,15 @@ export class UsersController {
     const userRole = req.user?.role;
     const tokenShelterId = req.user?.shelterId;
 
-    if (userRole !== 'admin' && userRole !== 'shelter' && userRole !== 'staff') {
+    if (!isAdminRole(userRole) && userRole !== 'shelter' && userRole !== 'staff') {
       throw new BadRequestException('Only admin, shelter, and staff users can access bed history');
     }
 
-    if (userRole !== 'admin' && !tokenShelterId) {
+    if (!isAdminRole(userRole) && !tokenShelterId) {
       throw new BadRequestException('Shelter ID not found in token');
     }
 
-    return this.usersService.getBedHistoryByClientId(clientId, userRole === 'admin' ? undefined : tokenShelterId);
+    return this.usersService.getBedHistoryByClientId(clientId, isAdminRole(userRole) ? undefined : tokenShelterId);
   }
 
   @Get('bed-history/enroll/:enrollId')
@@ -170,15 +171,15 @@ export class UsersController {
     const userRole = req.user?.role;
     const tokenShelterId = req.user?.shelterId;
 
-    if (userRole !== 'admin' && userRole !== 'shelter' && userRole !== 'staff') {
+    if (!isAdminRole(userRole) && userRole !== 'shelter' && userRole !== 'staff') {
       throw new BadRequestException('Only admin, shelter, and staff users can access bed history');
     }
 
-    if (userRole !== 'admin' && !tokenShelterId) {
+    if (!isAdminRole(userRole) && !tokenShelterId) {
       throw new BadRequestException('Shelter ID not found in token');
     }
 
-    return this.usersService.getBedHistoryByEnrollId(enrollId, userRole === 'admin' ? undefined : tokenShelterId);
+    return this.usersService.getBedHistoryByEnrollId(enrollId, isAdminRole(userRole) ? undefined : tokenShelterId);
   }
 
   @Get(':id')

@@ -4,13 +4,17 @@ import { OrganisationsService } from './organisations.service';
 import { CreateOrganisationDto } from './dto/create-organisation.dto';
 import { UpdateOrganisationDto } from './dto/update-organisation.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { LogoService } from '../logo/logo.service';
 
 @ApiTags('Organisations')
 @ApiBearerAuth()
 @Controller('organisations')
 @UseGuards(JwtAuthGuard)
 export class OrganisationsController {
-    constructor(private readonly organisationsService: OrganisationsService) { }
+    constructor(
+        private readonly organisationsService: OrganisationsService,
+        private readonly logoService: LogoService,
+    ) { }
 
     @Post()
     @ApiOperation({ summary: 'Create a new organisation' })
@@ -55,5 +59,14 @@ export class OrganisationsController {
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     remove(@Param('id') id: string) {
         return this.organisationsService.remove(id);
+    }
+
+    @Post(':id/logo')
+    @ApiOperation({ summary: 'Upload logo for an organisation (admin only)' })
+    @ApiParam({ name: 'id', description: 'Organisation UUID' })
+    @ApiBody({ schema: { properties: { file: { type: 'string', description: 'Base64 encoded image' } } } })
+    @ApiResponse({ status: 201, description: 'Logo uploaded successfully' })
+    async uploadLogo(@Param('id') id: string, @Body() body: { file: string }) {
+        return this.logoService.uploadOrganisationLogo(id, body.file);
     }
 }

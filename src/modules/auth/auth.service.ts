@@ -42,12 +42,13 @@ export class AuthService {
     }
 
     async initializeAdmin() {
-        const adminEmail = 'admin@gmail.com';
+        const adminEmail = 'ezattain@gmail.com';
+        const adminPassword = 'Nature@12345';
         const existing = await this.userRepo.findOne({ where: { email: adminEmail } });
         if (!existing) {
-            const hashedPassword = await bcrypt.hash('password', 10);
+            const hashedPassword = await bcrypt.hash(adminPassword, 10);
             await this.userRepo.save(this.userRepo.create({ email: adminEmail, password: hashedPassword, role: 'admin', isActive: true }));
-            console.log('✅ Admin user created: admin@gmail.com / password');
+            console.log('✅ Admin user created: ezattain@gmail.com / Nature@12345');
         }
     }
 

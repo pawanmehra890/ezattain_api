@@ -44,4 +44,9 @@ export class UpdateEmployeeDto {
   @IsBoolean()
   @IsOptional()
   isActive?: boolean;
+
+  @ApiPropertyOptional({ example: 'Supervisor', description: 'Custom role name assigned by the shelter (must match an existing Role name)' })
+  @IsString()
+  @IsOptional()
+  customRole?: string;
 }

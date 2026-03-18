@@ -21,6 +21,10 @@ import { UpdateEmployeeProfileDto } from './dto/update-employee-profile.dto';
 import { UploadExcelDto } from './dto/upload-excel.dto';
 import { isAdminRole } from '../../common/utils/role.utils';
 
+class AssignRoleDto {
+  customRole?: string | null;
+}
+
 @ApiTags('Employees')
 @ApiBearerAuth()
 @Controller('employees')
@@ -183,6 +187,24 @@ export class EmployeesController {
     }
 
     return this.employeesService.updateEmployeeProfile(userEmail, updateProfileDto);
+  }
+
+  @Patch(':id/assign-role')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Assign or remove a role for an employee (shelter/admin)' })
+  @ApiParam({ name: 'id', description: 'Employee UUID' })
+  @ApiBody({ schema: { properties: { customRole: { type: 'string', nullable: true, example: 'Supervisor' } } } })
+  @ApiResponse({ status: 200, description: 'Role assigned successfully' })
+  @ApiResponse({ status: 404, description: 'Employee not found' })
+  async assignRole(
+    @Param('id') id: string,
+    @Body() body: AssignRoleDto,
+    @Request() req: any,
+  ) {
+    const shelterId = req.user?.shelterId;
+    const userRole = req.user?.role;
+    const isAdmin = isAdminRole(userRole);
+    return this.employeesService.assignRole(id, body.customRole ?? null, isAdmin ? undefined : shelterId);
   }
 
   @Put(':id')

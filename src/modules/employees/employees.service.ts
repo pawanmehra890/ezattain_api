@@ -309,7 +309,7 @@ export class EmployeesService {
     }
 
     const updateData: any = {};
-    ['fullName','email','phone','department','sex','status','isActive'].forEach(f => {
+    ['fullName','email','phone','department','sex','status','isActive','customRole'].forEach(f => {
       if ((updateEmployeeDto as any)[f] !== undefined) updateData[f] = (updateEmployeeDto as any)[f];
     });
 
@@ -335,6 +335,21 @@ export class EmployeesService {
     const shelter = await this.shelterRepo.findOne({ where: { id: updated.shelterId }, select: ['id', 'name', 'code'] });
     const [enriched] = await this.enrichWithDepartmentName([{ ...updated, shelterId: shelter }]);
     return { message: 'Employee updated successfully', employee: { ...enriched, status: enriched.isDeleted ? 'deleted' : enriched.status } };
+  }
+
+  async assignRole(id: string, customRole: string | null, shelterId?: string) {
+    const qb = this.employeeRepo.createQueryBuilder('e').where('e.id = :id', { id }).andWhere('e.isDeleted = false');
+    if (shelterId) qb.andWhere('e.shelterId = :shelterId', { shelterId });
+    const employee = await qb.getOne();
+    if (!employee) throw new NotFoundException(`Employee with ID ${id} not found`);
+
+    employee.customRole = customRole ?? undefined;
+    const updated = await this.employeeRepo.save(employee);
+    const [enriched] = await this.enrichWithDepartmentName([{ ...updated }]);
+    return {
+      message: customRole ? `Role "${customRole}" assigned successfully` : 'Role removed successfully',
+      employee: enriched,
+    };
   }
 
   async softDelete(id: string, shelterId?: string) {

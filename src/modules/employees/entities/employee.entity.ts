@@ -50,6 +50,10 @@ export class Employee {
   @Column({ default: false })
   isDeleted: boolean;
 
+  // Role assigned by the shelter (maps to a Role entity name)
+  @Column({ nullable: true })
+  customRole?: string;
+
   @Column({ nullable: true })
   firstName?: string;
 

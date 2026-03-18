@@ -51,6 +51,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
         database: config.get<string>('DB_NAME'),
         entities: [__dirname + '/**/*.entity.{js,ts}'],
         synchronize: config.get('DB_SYNC') === 'true',
+        uuidExtension: 'pgcrypto',
       }),
       inject: [ConfigService],
     }),

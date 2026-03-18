@@ -4,6 +4,7 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
+  Index,
 } from 'typeorm';
 
 export interface PagePermission {
@@ -22,7 +23,11 @@ export class Role {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ unique: true })
+  @Index()
+  @Column({ nullable: true })
+  shelterId?: string;
+
+  @Column()
   name: string;
 
   @Column({ nullable: true })

@@ -33,43 +33,51 @@ export class RolesController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Create a new role with permissions (admin only)' })
+  @ApiOperation({ summary: 'Create a new role with permissions (admin or shelter)' })
   @ApiBody({ type: CreateRoleDto })
   @ApiResponse({ status: 201, description: 'Role created successfully' })
-  @ApiResponse({ status: 400, description: 'Validation error or not admin' })
+  @ApiResponse({ status: 400, description: 'Validation error or insufficient permissions' })
   @ApiResponse({ status: 409, description: 'Role name already exists' })
   async create(@Body() dto: CreateRoleDto, @Request() req: any) {
-    if (req.user?.role !== 'admin') {
-      throw new BadRequestException('Only admin can manage roles');
+    const role = req.user?.role;
+    if (!isAdminRole(role) && role !== 'shelter') {
+      throw new BadRequestException('Only admin or shelter users can manage roles');
     }
-    return this.rolesService.create(dto);
+    // shelter users scope roles to their own shelterId; admin creates global roles (no shelterId)
+    const shelterId = role === 'shelter' ? req.user?.shelterId : undefined;
+    return this.rolesService.create(dto, shelterId);
   }
 
   @Get()
-  @ApiOperation({ summary: 'List all roles (admin only)' })
+  @ApiOperation({ summary: 'List roles — shelter users see only their own; admin sees all' })
   @ApiResponse({ status: 200, description: 'Array of roles' })
   async findAll(@Request() req: any) {
-    if (!isAdminRole(req.user?.role)) {
-      throw new BadRequestException('Only admin can view roles');
+    const role = req.user?.role;
+    if (!isAdminRole(role) && role !== 'shelter') {
+      throw new BadRequestException('Only admin or shelter users can view roles');
     }
-    return this.rolesService.findAll();
+    const shelterId = role === 'shelter' ? req.user?.shelterId : undefined;
+    return this.rolesService.findAll(shelterId);
   }
 
   @Get('my-permissions')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Get permissions for the calling team_member based on their customRole' })
-  @ApiResponse({ status: 200, description: 'Permissions object for the team member role' })
-  @ApiResponse({ status: 400, description: 'Not a team_member or customRole not set' })
+  @ApiOperation({ summary: 'Get permissions for the calling team_member or staff based on their customRole' })
+  @ApiResponse({ status: 200, description: 'Permissions object for the role' })
+  @ApiResponse({ status: 400, description: 'Not a team_member/staff or customRole not set' })
   @ApiResponse({ status: 404, description: 'Role not found' })
   async getMyPermissions(@Request() req: any) {
-    if (req.user?.role !== 'team_member') {
-      throw new BadRequestException('Only team_member accounts can use this endpoint');
+    const userRole = req.user?.role;
+    if (userRole !== 'team_member' && userRole !== 'staff') {
+      throw new BadRequestException('Only team_member or staff accounts can use this endpoint');
     }
     const customRole: string | undefined = req.user?.customRole;
     if (!customRole) {
-      throw new BadRequestException('No customRole assigned to this team member');
+      throw new BadRequestException('No customRole assigned to this user');
     }
-    const roles = await this.rolesService.findAll();
+    // Scope role lookup to the shelter this team_member belongs to
+    const shelterId: string | undefined = req.user?.shelterId;
+    const roles = await this.rolesService.findAll(shelterId);
     const matched = roles.find((r) => r.name.toLowerCase() === customRole.toLowerCase());
     if (!matched) {
       throw new NotFoundException(`Role "${customRole}" not found`);
@@ -78,19 +86,21 @@ export class RolesController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Get a single role by ID (admin only)' })
+  @ApiOperation({ summary: 'Get a single role by ID' })
   @ApiParam({ name: 'id', description: 'Role UUID' })
   @ApiResponse({ status: 200, description: 'Role object' })
   @ApiResponse({ status: 404, description: 'Role not found' })
   async findOne(@Param('id') id: string, @Request() req: any) {
-    if (!isAdminRole(req.user?.role)) {
-      throw new BadRequestException('Only admin can view roles');
+    const role = req.user?.role;
+    if (!isAdminRole(role) && role !== 'shelter') {
+      throw new BadRequestException('Only admin or shelter users can view roles');
     }
-    return this.rolesService.findOne(id);
+    const shelterId = role === 'shelter' ? req.user?.shelterId : undefined;
+    return this.rolesService.findOne(id, shelterId);
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Update a role (admin only)' })
+  @ApiOperation({ summary: 'Update a role' })
   @ApiParam({ name: 'id', description: 'Role UUID' })
   @ApiBody({ type: UpdateRoleDto })
   @ApiResponse({ status: 200, description: 'Role updated successfully' })
@@ -100,21 +110,25 @@ export class RolesController {
     @Body() dto: UpdateRoleDto,
     @Request() req: any,
   ) {
-    if (req.user?.role !== 'admin') {
-      throw new BadRequestException('Only admin can update roles');
+    const role = req.user?.role;
+    if (!isAdminRole(role) && role !== 'shelter') {
+      throw new BadRequestException('Only admin or shelter users can update roles');
     }
-    return this.rolesService.update(id, dto);
+    const shelterId = role === 'shelter' ? req.user?.shelterId : undefined;
+    return this.rolesService.update(id, dto, shelterId);
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Delete a role (admin only)' })
+  @ApiOperation({ summary: 'Delete a role' })
   @ApiParam({ name: 'id', description: 'Role UUID' })
   @ApiResponse({ status: 200, description: 'Role deleted' })
   @ApiResponse({ status: 404, description: 'Role not found' })
   async remove(@Param('id') id: string, @Request() req: any) {
-    if (req.user?.role !== 'admin') {
-      throw new BadRequestException('Only admin can delete roles');
+    const role = req.user?.role;
+    if (!isAdminRole(role) && role !== 'shelter') {
+      throw new BadRequestException('Only admin or shelter users can delete roles');
     }
-    return this.rolesService.remove(id);
+    const shelterId = role === 'shelter' ? req.user?.shelterId : undefined;
+    return this.rolesService.remove(id, shelterId);
   }
 }

@@ -48,6 +48,7 @@ export class EmployeesService {
       role: 'staff',
       isActive: true,
       shelterId,
+      customRole: createEmployeeDto.customRole || undefined,
     }));
 
     const employee = await this.employeeRepo.save(this.employeeRepo.create({
@@ -61,6 +62,7 @@ export class EmployeesService {
       password: hashedPassword,
       role: 'staff',
       isActive: true,
+      customRole: createEmployeeDto.customRole || undefined,
     }));
 
     const shelterObj = await this.shelterRepo.findOne({ where: { id: shelterId } });

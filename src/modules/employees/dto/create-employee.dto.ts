@@ -38,4 +38,9 @@ export class CreateEmployeeDto {
     @IsNotEmpty()
     @MinLength(6, { message: 'Password must be at least 6 characters long' })
     password: string;
+
+    @ApiPropertyOptional({ example: 'Manager', description: 'Custom role name to assign to this employee' })
+    @IsString()
+    @IsOptional()
+    customRole?: string;
 }

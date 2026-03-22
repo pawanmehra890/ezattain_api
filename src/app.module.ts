@@ -27,6 +27,7 @@ import { ApiSyncModule } from './modules/api-sync/api-sync.module';
 import { OrganisationsModule } from './modules/organisations/organisations.module';
 import { PassesModule } from './modules/passes/passes.module';
 import { RolesModule } from './modules/roles/roles.module';
+import { MemberPlansModule } from './modules/member-plans/member-plans.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -76,6 +77,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
     OrganisationsModule,
     PassesModule,
     RolesModule,
+    MemberPlansModule,
   ],
 
   controllers: [AppController],

@@ -379,11 +379,11 @@ export class EmployeesService {
     if (deptIds.length === 0) return employees.map(e => ({ ...e, departmentId: e.department ?? null, departmentName: null }));
 
     const departments = await this.departmentRepo.createQueryBuilder('d')
-      .select(['d.id', 'd.name'])
-      .where('d.id IN (:...ids)', { ids: deptIds })
+      .select(['d.departmentId', 'd.name'])
+      .where('d.departmentId IN (:...ids)', { ids: deptIds })
       .getMany();
 
-    const deptMap = new Map<number, string>(departments.map(d => [d.id as any, d.name]));
+    const deptMap = new Map<number, string>(departments.map(d => [d.departmentId as number, d.name]));
     return employees.map(e => {
       const deptId = e.department !== undefined ? Number(e.department) : undefined;
       return { ...e, departmentId: deptId ?? null, departmentName: (deptId && !isNaN(deptId)) ? deptMap.get(deptId) ?? null : null };

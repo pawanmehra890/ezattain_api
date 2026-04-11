@@ -72,11 +72,12 @@ export class EmployeesController {
     const page = parseInt(pageParam || '1', 10);
     const limit = parseInt(limitParam || '10', 10);
 
+    const onlyDeleted = isDeletedParam === 'true';
+
     if (tokenShelterId) {
-      return this.employeesService.findByShelter(tokenShelterId, departmentIdParam, false, search, page, limit);
+      return this.employeesService.findByShelter(tokenShelterId, departmentIdParam, onlyDeleted, search, page, limit);
     }
 
-    const onlyDeleted = isAdmin && isDeletedParam === 'true';
     return this.employeesService.findAll(shelterIdParam, departmentIdParam, onlyDeleted, search, page, limit);
   }
 

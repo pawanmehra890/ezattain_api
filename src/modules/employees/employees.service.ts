@@ -1,6 +1,6 @@
 import { Injectable, Logger, ConflictException, NotFoundException, BadRequestException, UnauthorizedException, InternalServerErrorException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, In } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import * as XLSX from 'xlsx';
 import { Employee } from './entities/employee.entity';
@@ -72,7 +72,7 @@ export class EmployeesService {
     if (createEmployeeDto.department) {
       const deptId = Number(createEmployeeDto.department);
       if (!isNaN(deptId)) {
-        const dept = await this.departmentRepo.findOne({ where: { id: deptId as any } });
+        const dept = await this.departmentRepo.findOne({ where: { departmentId: deptId as any } });
         if (dept) departmentName = dept.name;
       }
     }
@@ -111,7 +111,20 @@ export class EmployeesService {
     const [employees, total] = await qb.getManyAndCount();
 
     const enriched = await this.enrichWithDepartmentName(employees.map(e => ({ ...e })));
-    const data = enriched.map(emp => ({ ...emp, status: emp.isDeleted ? 'deleted' : emp.status }));
+
+    // Batch-resolve shelter names so the admin Facility column is populated
+    const uniqueShelterIds = [...new Set(enriched.map(e => e.shelterId).filter((id): id is string => typeof id === 'string' && !!id))];
+    const shelterMap = new Map<string, { id: string; name: string; code: string }>();
+    if (uniqueShelterIds.length > 0) {
+      const shelterEntities = await this.shelterRepo.findBy({ id: In(uniqueShelterIds) });
+      for (const s of shelterEntities) shelterMap.set(s.id, { id: s.id, name: s.name, code: s.code });
+    }
+
+    const data = enriched.map(emp => ({
+      ...emp,
+      shelterId: typeof emp.shelterId === 'string' ? (shelterMap.get(emp.shelterId) ?? emp.shelterId) : emp.shelterId,
+      status: emp.isDeleted ? 'deleted' : emp.status,
+    }));
     return { data, total, page, limit };
   }
 

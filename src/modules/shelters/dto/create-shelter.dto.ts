@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsOptional, IsBoolean, IsEmail } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsBoolean, IsEmail, Matches, MaxLength } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateShelterDto {
@@ -37,6 +37,11 @@ export class CreateShelterDto {
     @IsOptional()
     state?: string;
 
+    @ApiPropertyOptional({ example: 'United States', description: 'Country name' })
+    @IsString()
+    @IsOptional()
+    country?: string;
+
     @ApiPropertyOptional({ example: 'api-token-xyz', description: 'Integration API token' })
     @IsString()
     @IsOptional()
@@ -57,9 +62,11 @@ export class CreateShelterDto {
     @IsOptional()
     dhsid?: string;
 
-    @ApiPropertyOptional({ example: '10001', description: 'ZIP code' })
+    @ApiPropertyOptional({ example: '10001 / 400001 / K1A 0B1', description: 'ZIP code or Pincode (3–10 alphanumeric characters)' })
     @IsString()
     @IsOptional()
+    @MaxLength(10)
+    @Matches(/^[A-Za-z0-9\s-]{3,10}$/, { message: 'Zip Code / Pincode must be 3–10 alphanumeric characters' })
     zipCode?: string;
 
     @ApiPropertyOptional({ example: 'billing@shelter.org', description: 'Billing contact email' })

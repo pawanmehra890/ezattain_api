@@ -53,10 +53,15 @@ export class RolesController {
   @ApiResponse({ status: 200, description: 'Array of roles' })
   async findAll(@Request() req: any) {
     const role = req.user?.role;
-    if (!isAdminRole(role) && role !== 'shelter') {
-      throw new BadRequestException('Only admin or shelter users can view roles');
+    // Shelter-scoped roles: shelter, team_member, staff all see only their own shelter's roles
+    // Admin sees all roles (no shelterId filter)
+    if (isAdminRole(role)) {
+      return this.rolesService.findAll(undefined);
     }
-    const shelterId = role === 'shelter' ? req.user?.shelterId : undefined;
+    const shelterId: string | undefined = req.user?.shelterId;
+    if (!shelterId) {
+      throw new BadRequestException('Unable to determine shelter context for this user');
+    }
     return this.rolesService.findAll(shelterId);
   }
 

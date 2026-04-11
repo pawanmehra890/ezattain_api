@@ -14,6 +14,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { Roles } from '../../common/decorators/roles.decorator';
 import { DepartmentsService } from './departments.service';
 import { DepartmentCronService } from './departments-cron.service';
 import { CreateDepartmentDto } from './dto/create-department.dto';
@@ -33,6 +35,8 @@ export class DepartmentsController {
     ) { }
 
     @Post('sync-now')
+    @UseGuards(RolesGuard)
+    @Roles('admin')
     @HttpCode(HttpStatus.OK)
     @ApiOperation({ summary: 'Manually trigger departments sync from external device API' })
     @ApiResponse({ status: 200, description: 'Sync triggered successfully' })
@@ -47,6 +51,8 @@ export class DepartmentsController {
     }
 
     @Post('bulk')
+    @UseGuards(RolesGuard)
+    @Roles('admin')
     @HttpCode(HttpStatus.OK)
     @ApiOperation({ summary: 'Bulk-create department records (device sync use)' })
     @ApiBody({ type: BulkCreateDepartmentDto })
@@ -57,6 +63,8 @@ export class DepartmentsController {
     }
 
     @Post()
+    @UseGuards(RolesGuard)
+    @Roles('admin')
     @HttpCode(HttpStatus.CREATED)
     @ApiOperation({ summary: 'Create a single department (shelter-scoped from token)' })
     @ApiBody({ type: CreateDepartmentDto })

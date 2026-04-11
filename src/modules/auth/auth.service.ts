@@ -136,7 +136,7 @@ export class AuthService {
         if (stored.otp !== otp) throw new BadRequestException('Invalid OTP. Please check and try again.');
 
         const userPayload = stored.userPayload;
-        const log = this.loginOtpLogRepo.create({ email: userPayload.email, role: userPayload.role, userId: userPayload.userId, shelterId: userPayload.shelterId, employeeId: userPayload.employeeId, shelterCode: userPayload.shelterCode, shelterName: userPayload.shelterName, logo: userPayload.logo, profileLogo: userPayload.profileLogo, profilePicture: userPayload.profilePicture, verifiedAt: new Date() });
+        const log = this.loginOtpLogRepo.create({ otp: stored.otp, email: userPayload.email, role: userPayload.role, userId: userPayload.userId, shelterId: userPayload.shelterId, employeeId: userPayload.employeeId, shelterCode: userPayload.shelterCode, shelterName: userPayload.shelterName, logo: userPayload.logo, profileLogo: userPayload.profileLogo, profilePicture: userPayload.profilePicture, verifiedAt: new Date() });
         await this.loginOtpLogRepo.save(log);
         this.loginOtpStore.delete(otpKey!);
         this.logger.log(`Login OTP verified for ${email} (${userPayload.role})`);
@@ -144,8 +144,13 @@ export class AuthService {
         return { access_token: this.jwtService.sign({ email: userPayload.email, role: userPayload.role, userId: userPayload.userId, shelterId: userPayload.shelterId, employeeId: userPayload.employeeId, customRole: userPayload.customRole }), user: { email: userPayload.email, role: userPayload.role, shelterId: userPayload.shelterId, shelterCode: userPayload.shelterCode, shelterName: userPayload.shelterName, dhsid: userPayload.dhsid, logo: userPayload.logo, profileLogo: userPayload.profileLogo, profilePicture: userPayload.profilePicture, customRole: userPayload.customRole } };
     }
 
-    async getLoginOtpLogs(limit = 50) {
-        return this.loginOtpLogRepo.find({ order: { verifiedAt: 'DESC' }, take: limit });
+    async getLoginOtpLogs(page = 1, limit = 10) {
+        const [data, total] = await this.loginOtpLogRepo.findAndCount({
+            order: { verifiedAt: 'DESC' },
+            skip: (page - 1) * limit,
+            take: limit,
+        });
+        return { data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
     }
 
     async getAdminData(email: string) {

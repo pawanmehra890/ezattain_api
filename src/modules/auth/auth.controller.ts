@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Patch, Delete, Body, HttpCode, HttpStatus, Request, BadRequestException, Param } from '@nestjs/common';
+import { Controller, Post, Get, Patch, Delete, Body, HttpCode, HttpStatus, Request, BadRequestException, Param, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
@@ -45,11 +45,11 @@ export class AuthController {
     @ApiResponse({ status: 200, description: 'List of login OTP log entries' })
     @ApiResponse({ status: 400, description: 'Only admin can view login OTP logs' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
-    async getLoginOtpLogs(@Request() req: any) {
+    async getLoginOtpLogs(@Request() req: any, @Query('page') page?: string, @Query('limit') limit?: string) {
         if (req.user?.role !== 'admin') {
             throw new BadRequestException('Only admin can view login OTP logs');
         }
-        return this.authService.getLoginOtpLogs();
+        return this.authService.getLoginOtpLogs(Number(page) || 1, Number(limit) || 10);
     }
 
     @Get('admin')

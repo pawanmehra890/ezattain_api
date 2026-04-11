@@ -28,6 +28,7 @@ import { OrganisationsModule } from './modules/organisations/organisations.modul
 import { PassesModule } from './modules/passes/passes.module';
 import { RolesModule } from './modules/roles/roles.module';
 import { MemberPlansModule } from './modules/member-plans/member-plans.module';
+import { GeoModule } from './modules/geo/geo.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -78,6 +79,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
     PassesModule,
     RolesModule,
     MemberPlansModule,
+    GeoModule,
   ],
 
   controllers: [AppController],

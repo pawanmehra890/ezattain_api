@@ -11,6 +11,9 @@ export class LoginOtpLog {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
+  @Column({ nullable: true })
+  otp?: string;
+
   @Column()
   email: string;
 

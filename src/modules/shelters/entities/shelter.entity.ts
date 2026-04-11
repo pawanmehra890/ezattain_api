@@ -32,6 +32,9 @@ export class Shelter {
   state?: string;
 
   @Column({ nullable: true })
+  country?: string;
+
+  @Column({ nullable: true })
   token?: string;
 
   @Column({ nullable: true })

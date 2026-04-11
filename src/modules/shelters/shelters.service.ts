@@ -41,7 +41,7 @@ export class SheltersService {
           if (existing) throw new ConflictException(`Shelter with DHSID ${createShelterDto.dhsid} already exists`);
         }
 
-        const fields = ['name', 'code', 'address', 'city', 'phone', 'state', 'token', 'customerId', 'isActive', 'dhsid', 'zipCode', 'billingEmail', 'organisationId'] as const;
+        const fields = ['name', 'code', 'address', 'city', 'phone', 'state', 'country', 'token', 'customerId', 'isActive', 'dhsid', 'zipCode', 'billingEmail', 'organisationId'] as const;
         for (const f of fields) { if (createShelterDto[f] !== undefined) (shelter as any)[f] = createShelterDto[f]; }
         const updated = await this.shelterRepo.save(shelter);
         const { password, ...rest } = updated;
@@ -63,7 +63,7 @@ export class SheltersService {
       }
 
       const shelterData: Partial<Shelter> = { name: createShelterDto.name, code: createShelterDto.code, role: 'shelter', isActive: createShelterDto.isActive ?? true };
-      const optionalFields = ['address', 'city', 'phone', 'state', 'token', 'customerId', 'dhsid', 'zipCode', 'billingEmail', 'organisationId'] as const;
+      const optionalFields = ['address', 'city', 'phone', 'state', 'country', 'token', 'customerId', 'dhsid', 'zipCode', 'billingEmail', 'organisationId'] as const;
       for (const f of optionalFields) { if (createShelterDto[f] != null) (shelterData as any)[f] = createShelterDto[f]; }
 
       const shelter = this.shelterRepo.create(shelterData);
@@ -121,7 +121,7 @@ export class SheltersService {
   }
 
   async findAll(search?: string, organisationId?: string, page = 1, limit = 10, noPagination = false) {
-    const qb = this.shelterRepo.createQueryBuilder('s').select(['s.id', 's.name', 's.code', 's.address', 's.city', 's.phone', 's.state', 's.token', 's.customerId', 's.email', 's.role', 's.isActive', 's.isDeleted', 's.logo', 's.profileLogo', 's.fromEmail', 's.fromName', 's.dhsid', 's.zipCode', 's.billingEmail', 's.organisationId', 's.firstName', 's.lastName', 's.mobileNumber', 's.createdAt', 's.updatedAt']);
+    const qb = this.shelterRepo.createQueryBuilder('s').select(['s.id', 's.name', 's.code', 's.address', 's.city', 's.phone', 's.state', 's.country', 's.token', 's.customerId', 's.email', 's.role', 's.isActive', 's.isDeleted', 's.logo', 's.profileLogo', 's.fromEmail', 's.fromName', 's.dhsid', 's.zipCode', 's.billingEmail', 's.organisationId', 's.firstName', 's.lastName', 's.mobileNumber', 's.createdAt', 's.updatedAt']);
     if (search?.trim()) {
       const s = `%${search.trim()}%`;
       qb.where('(s.name ILIKE :s OR s.code ILIKE :s OR s.city ILIKE :s OR s.state ILIKE :s OR s.phone ILIKE :s OR s.dhsid ILIKE :s OR s.zipCode ILIKE :s OR s.email ILIKE :s)', { s });
@@ -174,7 +174,7 @@ export class SheltersService {
       if (existingShelter && existingShelter.id !== shelter.id) throw new ConflictException(`Shelter with dhsid ${updateProfileDto.dhsid} already exists`);
     }
 
-    const fields = ['name', 'address', 'city', 'phone', 'state', 'zipCode', 'email', 'billingEmail', 'token', 'customerId', 'dhsid', 'organisationId', 'profileLogo', 'fromEmail', 'fromName', 'firstName', 'lastName', 'mobileNumber'] as const;
+    const fields = ['name', 'address', 'city', 'phone', 'state', 'country', 'zipCode', 'email', 'billingEmail', 'token', 'customerId', 'dhsid', 'organisationId', 'profileLogo', 'fromEmail', 'fromName', 'firstName', 'lastName', 'mobileNumber'] as const;
     for (const f of fields) { if (updateProfileDto[f] !== undefined) (shelter as any)[f] = updateProfileDto[f]; }
 
     if (updateProfileDto.password) {

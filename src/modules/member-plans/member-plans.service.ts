@@ -1,11 +1,13 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { MemberPlan } from './entities/member-plan.entity';
 import { PlanSubscription } from './entities/plan-subscription.entity';
+import { PlanFeature } from './entities/plan-feature.entity';
 import { CreateMemberPlanDto } from './dto/create-member-plan.dto';
 import { UpdateMemberPlanDto } from './dto/update-member-plan.dto';
 import { CreateSubscriptionDto } from './dto/create-subscription.dto';
+import { CreatePlanFeatureDto } from './dto/create-plan-feature.dto';
 
 @Injectable()
 export class MemberPlansService {
@@ -14,6 +16,8 @@ export class MemberPlansService {
     private planRepo: Repository<MemberPlan>,
     @InjectRepository(PlanSubscription)
     private subRepo: Repository<PlanSubscription>,
+    @InjectRepository(PlanFeature)
+    private featureRepo: Repository<PlanFeature>,
   ) {}
 
   // ── Plans ────────────────────────────────────────────────────────────────
@@ -99,5 +103,37 @@ export class MemberPlansService {
     const activePlans = plans.filter((p) => p.isActive).length;
     const avgRevPerUser = totalSubscribers > 0 ? Math.round(totalMRR / totalSubscribers) : 0;
     return { totalMRR, totalSubscribers, activePlans, avgRevPerUser };
+  }
+
+  // ── Master Feature CRUD ──────────────────────────────────────────────────
+
+  async createFeature(dto: CreatePlanFeatureDto) {
+    const existing = await this.featureRepo.findOne({ where: { name: dto.name, isDeleted: false } });
+    if (existing) throw new ConflictException(`Feature "${dto.name}" already exists`);
+    const feature = this.featureRepo.create(dto);
+    return this.featureRepo.save(feature);
+  }
+
+  async findAllFeatures() {
+    return this.featureRepo.find({
+      where: { isDeleted: false },
+      order: { createdAt: 'ASC' },
+    });
+  }
+
+  async updateFeature(id: string, dto: Partial<CreatePlanFeatureDto>) {
+    const feature = await this.featureRepo.findOne({ where: { id, isDeleted: false } });
+    if (!feature) throw new NotFoundException(`Feature ${id} not found`);
+    Object.assign(feature, dto);
+    return this.featureRepo.save(feature);
+  }
+
+  async deleteFeature(id: string) {
+    const feature = await this.featureRepo.findOne({ where: { id, isDeleted: false } });
+    if (!feature) throw new NotFoundException(`Feature ${id} not found`);
+    feature.isDeleted = true;
+    feature.isActive = false;
+    await this.featureRepo.save(feature);
+    return { message: 'Feature deleted' };
   }
 }

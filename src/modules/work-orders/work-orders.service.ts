@@ -24,61 +24,6 @@ export class WorkOrdersService {
     private readonly workOrderCategoryService: WorkOrderCategoryService,
   ) { }
 
-  private formatDateTime(date: Date | undefined): string {
-    if (!date) return 'N/A';
-    const d = new Date(date);
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    const year = d.getFullYear();
-    const hours = String(d.getHours()).padStart(2, '0');
-    const minutes = String(d.getMinutes()).padStart(2, '0');
-    return `${month}-${day}-${year} ${hours}:${minutes}`;
-  }
-
-  private buildWorkOrderEmailHtml(workOrderData: any, shelter: any, categoryName: string | null, location: string): string {
-    const priorityDisplay = workOrderData.priorityLevel
-      ? workOrderData.priorityLevel.charAt(0).toUpperCase() + workOrderData.priorityLevel.slice(1)
-      : 'N/A';
-    const statusDisplay = workOrderData.status
-      ? workOrderData.status.charAt(0).toUpperCase() + workOrderData.status.slice(1).replace('_', ' ')
-      : 'N/A';
-    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Work Order</title></head>
-<body style="font-family:'Segoe UI',sans-serif;line-height:1.6;color:#333;max-width:700px;margin:0 auto;padding:20px;background:#f5f5f5;">
-  <div style="background:linear-gradient(135deg,#667eea 0%,#764ba2 100%);padding:30px;border-radius:10px 10px 0 0;text-align:center;">
-    <h1 style="color:#fff;margin:0;font-size:28px;">Ezattain</h1>
-    <p style="color:#fff;margin:10px 0 0 0;font-size:16px;">Work Order Updated</p>
-  </div>
-  <div style="background:#fff;padding:40px;border-radius:0 0 10px 10px;box-shadow:0 2px 10px rgba(0,0,0,0.1);">
-    <h2 style="color:#667eea;margin-top:0;border-bottom:2px solid #667eea;padding-bottom:10px;">${workOrderData.title || 'N/A'}</h2>
-    <div style="background:#f8f9fa;padding:25px;border-radius:8px;margin:30px 0;border-left:4px solid #667eea;">
-      <h3 style="color:#667eea;margin-top:0;">Work Order Information</h3>
-      <table style="width:100%;border-collapse:collapse;">
-        <tr><td style="padding:10px 0;font-weight:bold;width:180px;">Work Order #:</td><td style="padding:10px 0;color:#555;">${workOrderData.workOrderNumber || workOrderData.id || 'N/A'}</td></tr>
-        <tr><td style="padding:10px 0;font-weight:bold;">Title:</td><td style="padding:10px 0;color:#555;">${workOrderData.title || 'N/A'}</td></tr>
-        ${categoryName ? `<tr><td style="padding:10px 0;font-weight:bold;">Category:</td><td style="padding:10px 0;color:#555;">${categoryName}</td></tr>` : ''}
-        <tr><td style="padding:10px 0;font-weight:bold;">Requester:</td><td style="padding:10px 0;color:#555;">${[workOrderData.firstName, workOrderData.lastName].filter(Boolean).join(' ') || 'N/A'}</td></tr>
-        <tr><td style="padding:10px 0;font-weight:bold;">Status:</td><td style="padding:10px 0;color:#555;"><span style="background:${workOrderData.status === 'completed' ? '#28a745' : workOrderData.status === 'in_progress' ? '#ffc107' : workOrderData.status === 'cancelled' ? '#dc3545' : '#6c757d'};color:white;padding:4px 12px;border-radius:4px;font-size:12px;">${statusDisplay}</span></td></tr>
-        <tr><td style="padding:10px 0;font-weight:bold;">Priority:</td><td style="padding:10px 0;color:#555;"><span style="background:${workOrderData.priorityLevel === 'urgent' ? '#dc3545' : workOrderData.priorityLevel === 'high' ? '#fd7e14' : workOrderData.priorityLevel === 'medium' ? '#ffc107' : '#28a745'};color:white;padding:4px 12px;border-radius:4px;font-size:12px;">${priorityDisplay}</span></td></tr>
-        <tr><td style="padding:10px 0;font-weight:bold;">Request Date:</td><td style="padding:10px 0;color:#555;">${this.formatDateTime(workOrderData.requestDate)}</td></tr>
-        ${workOrderData.completedDate ? `<tr><td style="padding:10px 0;font-weight:bold;">Completed Date:</td><td style="padding:10px 0;color:#555;">${this.formatDateTime(workOrderData.completedDate)}</td></tr>` : ''}
-        ${workOrderData.workCompletedBy ? `<tr><td style="padding:10px 0;font-weight:bold;">Completed By:</td><td style="padding:10px 0;color:#555;">${workOrderData.workCompletedBy}</td></tr>` : ''}
-      </table>
-    </div>
-    <div style="background:#e7f3ff;padding:25px;border-radius:8px;margin:30px 0;border-left:4px solid #2196F3;">
-      <h3 style="color:#2196F3;margin-top:0;">Location Details</h3>
-      <table style="width:100%;border-collapse:collapse;">
-        <tr><td style="padding:10px 0;font-weight:bold;width:180px;">Shelter:</td><td style="padding:10px 0;color:#555;">${shelter?.name || 'N/A'}</td></tr>
-        ${shelter?.address ? `<tr><td style="padding:10px 0;font-weight:bold;">Address:</td><td style="padding:10px 0;color:#555;">${shelter.address}${shelter.city ? `, ${shelter.city}` : ''}${shelter.state ? `, ${shelter.state}` : ''}${shelter.zipCode ? ` ${shelter.zipCode}` : ''}</td></tr>` : ''}
-        <tr><td style="padding:10px 0;font-weight:bold;">Location:</td><td style="padding:10px 0;color:#555;">${location}</td></tr>
-      </table>
-    </div>
-    ${workOrderData.description ? `<div style="background:#fff3cd;padding:25px;border-radius:8px;margin:30px 0;border-left:4px solid #ffc107;"><h3 style="color:#856404;margin-top:0;">Description</h3><p style="color:#856404;margin:0;white-space:pre-wrap;">${workOrderData.description}</p></div>` : ''}
-    <hr style="border:none;border-top:1px solid #e0e0e0;margin:30px 0;">
-    <p style="color:#999;font-size:12px;text-align:center;margin:0;">This is an automated message from Ezattain. Please do not reply to this email.</p>
-  </div>
-</body></html>`;
-  }
-
   private async sendWorkOrderEmails(workOrderId: string, shelterId: string, specifiedEmails?: string[]) {
     const result = { success: true, totalEmails: 0, sent: 0, failed: 0, results: [] as any[] };
     try {
@@ -102,23 +47,14 @@ export class WorkOrdersService {
       if (!activeEmails.length) return result;
       result.totalEmails = activeEmails.length;
 
-      const locationParts: string[] = [];
-      if (workOrder.floor) locationParts.push(`Floor ${workOrder.floor}`);
-      if (workOrder.roomNo) locationParts.push(`Room ${workOrder.roomNo}`);
-      if (workOrder.bedNo) locationParts.push(`Bed ${workOrder.bedNo}`);
-      const location = locationParts.join(', ') || 'N/A';
-
-      const html = this.buildWorkOrderEmailHtml(workOrder, shelter, categoryName, location);
+      const woData = { title: workOrder.title, category: categoryName || undefined, shelter: shelter?.name, floor: workOrder.floor, roomNo: workOrder.roomNo, bedNo: workOrder.bedNo, status: (workOrder as any).status, priority: (workOrder as any).priority, description: (workOrder as any).description, mode: 'updated' as const };
       const emailPromises = activeEmails.map(async (email) => {
         try {
-          const r = await this.emailService.sendEmail({
-            to: email,
-            subject: `Work Order Updated - ${workOrder.title}${categoryName ? ` [${categoryName}]` : ''}`,
-            fromEmail: shelter?.fromEmail || undefined,
-            fromName: shelter?.fromName || undefined,
-            html,
-            text: `Work Order Updated - ${workOrder.title}\n\nShelter: ${shelter?.name || 'N/A'}\nLocation: ${location}`,
-          });
+          const r = await this.emailService.sendWorkOrderUpdatedEmail(
+            email, woData,
+            shelter?.fromEmail || undefined,
+            shelter?.fromName || undefined,
+          );
           if (r.success) { result.sent++; result.results.push({ email, success: true }); }
           else { result.failed++; result.results.push({ email, success: false, error: r.error }); }
         } catch (err: any) {
@@ -312,22 +248,30 @@ export class WorkOrdersService {
     if (!workOrder) throw new NotFoundException(`Work order with ID ${workOrderId} not found`);
     const shelter = await this.shelterRepo.findOne({ where: { id: workOrder.shelterId } });
 
-    const locationParts: string[] = [];
-    if (workOrder.floor) locationParts.push(`Floor ${workOrder.floor}`);
-    if (workOrder.roomNo) locationParts.push(`Room ${workOrder.roomNo}`);
-    if (workOrder.bedNo) locationParts.push(`Bed ${workOrder.bedNo}`);
-    const location = locationParts.join(', ') || 'N/A';
-
     let categoryName: string | null = null;
     if (workOrder.categoryId) {
       try { const cat = await this.workOrderCategoryService.findOne(workOrder.categoryId, workOrder.shelterId); categoryName = (cat as any).name || null; } catch { }
     }
 
-    const html = this.buildWorkOrderEmailHtml(workOrder, shelter, categoryName, location);
-    const subject = `Work Order Details - ${workOrder.title}${categoryName ? ` [${categoryName}]` : ''}`;
+    const woData = {
+      title: workOrder.title,
+      category: categoryName || undefined,
+      shelter: shelter?.name,
+      floor: workOrder.floor,
+      roomNo: workOrder.roomNo,
+      bedNo: workOrder.bedNo,
+      status: (workOrder as any).status,
+      priority: (workOrder as any).priority,
+      description: (workOrder as any).description,
+      mode: 'details' as const,
+    };
 
     emails.forEach((toEmail) => {
-      this.emailService.sendEmail({ to: toEmail, subject, html, text: `Work Order Details - ${workOrder.title}` })
+      this.emailService.sendWorkOrderDetailsEmail(
+        toEmail, woData,
+        shelter?.fromEmail || undefined,
+        shelter?.fromName || undefined,
+      )
         .then(r => { if (!r.success) this.logger.error(`Failed to send email to ${toEmail}: ${r.error}`); })
         .catch(err => this.logger.error(`Error sending email to ${toEmail}: ${err.message}`));
     });

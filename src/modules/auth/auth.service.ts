@@ -113,7 +113,7 @@ export class AuthService {
         this.loginOtpStore.set(otpKey, { otp, email: user.email, role: user.role, expiresAt: Date.now() + this.OTP_EXPIRY_TIME, userPayload: user });
 
         const userName = user.role === 'admin' ? 'Admin' : user.shelterName || user.email;
-        await this.emailService.sendEmail({ to: user.email, subject: 'Login OTP - EZAttain', html: `<p>Your login OTP: <strong>${otp}</strong>. Expires in 10 minutes.</p>`, text: `Login OTP: ${otp}` });
+        await this.emailService.sendLoginOtpEmail(user.email, otp);
         this.logger.log(`Login OTP sent to ${user.email} (${user.role}): ${otp}`);
         return { message: 'OTP has been sent to your email. Use it to complete login.', email: user.email, role: user.role, expiresIn: '10 minutes' };
     }
@@ -228,7 +228,7 @@ export class AuthService {
         const otpKey = `${email}_${role}`;
         this.otpStore.set(otpKey, { otp, email, role, expiresAt: Date.now() + this.OTP_EXPIRY_TIME, verified: false });
 
-        const emailResult = await this.emailService.sendEmail({ to: email, subject: 'Password Reset OTP - Ezattain', html: `<p>Hello <strong>${userName}</strong>,</p><p>Your password reset OTP: <strong style="font-size:24px;letter-spacing:4px;">${otp}</strong></p><p>Expires in 10 minutes. Do not share.</p>`, text: `Password Reset OTP: ${otp}\n\nExpires in 10 minutes.` });
+        const emailResult = await this.emailService.sendPasswordResetOtpEmail(email, otp, userName);
         this.logger.log(`OTP sent to ${email} for ${role}: ${otp}`);
         return { message: 'OTP has been sent to your email address', email, expiresIn: '10 minutes', emailSent: emailResult.success };
     }
@@ -297,7 +297,7 @@ export class AuthService {
             let userName = email;
             if (role === 'shelter') { const s = await this.shelterRepo.findOne({ where: { email } }); if (s) userName = s.name || email; }
             else if (role === 'employee') { const emp = await this.employeeRepo.findOne({ where: { email } }); if (emp) userName = emp.fullName || email; }
-            await this.emailService.sendEmail({ to: email, subject: 'Your Password Has Been Reset - EZAttain', html: `<p>Hello <strong>${userName}</strong>,</p><p>Your password has been successfully reset.</p>`, text: `Hello ${userName},\n\nYour password has been reset successfully.` });
+            await this.emailService.sendPasswordResetConfirmEmail(email, userName);
         } catch (err) { this.logger.warn(`Failed to send reset confirmation: ${err.message}`); }
 
         return { message: 'Password has been reset successfully', email };

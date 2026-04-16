@@ -8,6 +8,7 @@ import { MemberPlansService } from './member-plans.service';
 import { CreateMemberPlanDto } from './dto/create-member-plan.dto';
 import { UpdateMemberPlanDto } from './dto/update-member-plan.dto';
 import { CreateSubscriptionDto } from './dto/create-subscription.dto';
+import { CreatePlanFeatureDto } from './dto/create-plan-feature.dto';
 
 @ApiTags('Member Plans')
 @ApiBearerAuth()
@@ -62,4 +63,23 @@ export class MemberPlansController {
   @Delete('subscriptions/:id')
   @ApiOperation({ summary: 'Delete (soft) a subscription' })
   deleteSub(@Param('id') id: string) { return this.svc.deleteSubscription(id); }
+
+  // Master Features CRUD
+  @Post('features')
+  @ApiOperation({ summary: 'Create a master feature' })
+  createFeature(@Body() dto: CreatePlanFeatureDto) { return this.svc.createFeature(dto); }
+
+  @Get('features')
+  @ApiOperation({ summary: 'List all master features' })
+  findAllFeatures() { return this.svc.findAllFeatures(); }
+
+  @Patch('features/:id')
+  @ApiOperation({ summary: 'Update a master feature' })
+  updateFeature(@Param('id') id: string, @Body() dto: Partial<CreatePlanFeatureDto>) {
+    return this.svc.updateFeature(id, dto);
+  }
+
+  @Delete('features/:id')
+  @ApiOperation({ summary: 'Delete (soft) a master feature' })
+  deleteFeature(@Param('id') id: string) { return this.svc.deleteFeature(id); }
 }

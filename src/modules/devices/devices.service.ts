@@ -194,13 +194,14 @@ export class DevicesService {
     const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
     if (!shelter) throw new BadRequestException(`Shelter ${shelterId} not found`);
 
-    const supportEmail = 'support@ezattain.com';
     try {
-      await this.emailService.sendEmail({
-        to: supportEmail,
-        subject: `Device Deletion Request - ${shelter.name}`,
-        html: `<p>Shelter <strong>${shelter.name}</strong> (${shelter.code}) requests deletion of device <strong>${device.name}</strong> (series: ${device.series}).</p><p>Shelter ID: ${shelterId}</p>`,
-      });
+      await this.emailService.sendDeviceDeletionRequestEmail(
+        shelter.name,
+        shelter.code,
+        device.name,
+        device.series,
+        shelterId,
+      );
     } catch (emailError) {
       this.logger.error(`Failed to send delete request email: ${emailError.message}`);
     }

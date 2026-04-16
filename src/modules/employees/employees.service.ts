@@ -312,6 +312,13 @@ export class EmployeesService {
     if (!employee) throw new NotFoundException(`Employee with ID ${id} not found`);
     if (employee.isDeleted) throw new NotFoundException(`Employee with ID ${id} is deleted`);
 
+    // Capture old state before any mutations (for update email diff)
+    const oldData = {
+      email: employee.email, fullName: employee.fullName, phone: employee.phone,
+      department: employee.department, sex: employee.sex, status: employee.status,
+      isActive: employee.isActive,
+    };
+
     if (updateEmployeeDto.email && updateEmployeeDto.email !== employee.email) {
       const dup = await this.employeeRepo.findOne({ where: { email: updateEmployeeDto.email, shelterId: shelterId || employee.shelterId } });
       if (dup && dup.id !== id) throw new ConflictException(`Employee with email ${updateEmployeeDto.email} already exists`);
@@ -349,6 +356,25 @@ export class EmployeesService {
 
     const shelter = await this.shelterRepo.findOne({ where: { id: updated.shelterId }, select: ['id', 'name', 'code'] });
     const [enriched] = await this.enrichWithDepartmentName([{ ...updated, shelterId: shelter }]);
+
+    // Send update email — fire-and-forget
+    const updatedData = {
+      email: updateEmployeeDto.email ?? oldData.email,
+      fullName: updateEmployeeDto.fullName ?? oldData.fullName,
+      phone: updateEmployeeDto.phone ?? oldData.phone,
+      department: updateEmployeeDto.department ?? oldData.department,
+      sex: updateEmployeeDto.sex ?? oldData.sex,
+      status: updateEmployeeDto.status ?? oldData.status,
+      isActive: updateEmployeeDto.isActive ?? oldData.isActive,
+      password: updateEmployeeDto.password,
+    };
+    this.emailService.sendEmployeeUpdateEmail(
+      updatedData.email || oldData.email,
+      updatedData.fullName || oldData.fullName || 'Employee',
+      updatedData,
+      oldData,
+    ).catch(err => this.logger.error(`Error sending employee update email: ${err.message}`));
+
     return { message: 'Employee updated successfully', employee: { ...enriched, status: enriched.isDeleted ? 'deleted' : enriched.status } };
   }
 

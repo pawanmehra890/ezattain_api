@@ -113,7 +113,7 @@ export class AuthService {
         this.loginOtpStore.set(otpKey, { otp, email: user.email, role: user.role, expiresAt: Date.now() + this.OTP_EXPIRY_TIME, userPayload: user });
 
         const userName = user.role === 'admin' ? 'Admin' : user.shelterName || user.email;
-        await this.emailService.sendLoginOtpEmail(user.email, otp);
+        await this.emailService.sendLoginOtpEmail(user.email, otp, userName);
         this.logger.log(`Login OTP sent to ${user.email} (${user.role}): ${otp}`);
         return { message: 'OTP has been sent to your email. Use it to complete login.', email: user.email, role: user.role, expiresIn: '10 minutes' };
     }

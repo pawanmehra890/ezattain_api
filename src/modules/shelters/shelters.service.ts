@@ -102,16 +102,19 @@ export class SheltersService {
       authUser = await this.authUserRepo.save(this.authUserRepo.create({ email: updateCredentialsDto.email, password: hashedPassword, role: 'shelter', isActive: true, shelterId: id }));
     }
 
+    // Capture state BEFORE mutating the entity
+    const isNewAccount = !shelter.email;
+    const emailChanged = !!shelter.email && updateCredentialsDto.email !== shelter.email;
+
     shelter.email = updateCredentialsDto.email;
     shelter.password = hashedPassword;
     const updated = await this.shelterRepo.save(shelter);
     const { password, ...shelterWithoutPassword } = updated;
 
-    const isNewAccount = !shelter.email;
     const shelterName = updated.name || 'Shelter';
     if (isNewAccount) {
       this.emailService.sendAccountCredentialsEmail(updateCredentialsDto.email, shelterName, updateCredentialsDto.email, updateCredentialsDto.password, 'created', 'shelter').catch(err => this.logger.error(`Failed to send creation email: ${err.message}`));
-    } else if (updateCredentialsDto.email !== shelter.email) {
+    } else if (emailChanged) {
       this.emailService.sendAccountCredentialsEmail(updateCredentialsDto.email, shelterName, updateCredentialsDto.email, updateCredentialsDto.password, 'updated', 'shelter').catch(err => this.logger.error(`Failed to send update email: ${err.message}`));
     } else {
       this.emailService.sendPasswordUpdateEmail(updateCredentialsDto.email, shelterName, updateCredentialsDto.email, updateCredentialsDto.password, 'shelter').catch(err => this.logger.error(`Failed to send password update email: ${err.message}`));

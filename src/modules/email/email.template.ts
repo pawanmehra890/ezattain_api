@@ -92,11 +92,15 @@ ${preheader ? `<div style="display:none;max-height:0;overflow:hidden;color:#F4F3
 }
 
 // ─── 1. Login OTP ─────────────────────────────────────────────────────────────
-export function loginOtpHtml(otp: string): string {
+export function loginOtpHtml(otp: string, userName?: string): string {
+  const greeting = userName
+    ? `Hello <strong>${userName}</strong>,`
+    : 'Hello,';
   return emailLayout(`
     <div class="email-body">
       <h2 class="section-title">Login Verification</h2>
       <p class="section-sub">Two-factor authentication code for your session</p>
+      <p class="greeting">${greeting}</p>
       <p class="greeting">Use the one-time code below to complete your login to EZAttain. This code is valid for <strong>10 minutes</strong>.</p>
       <div class="otp-box">
         <p class="otp-label">&#128274; One-Time Password</p>

@@ -4,7 +4,7 @@ module.exports = {
       name: 'shelterly-api',
       script: 'node',
       args: '--enable-source-maps dist/main.js',
-      cwd: '/var/www/shelterly_api',   // adjust to your server path
+      cwd: '/www/wwwroot/api.ezattain.com/ezattain_api',
       instances: 1,
       exec_mode: 'fork',
       watch: false,

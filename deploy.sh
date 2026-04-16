@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-API_DIR="/var/www/shelterly_api"   # adjust to your server path
+API_DIR="/www/wwwroot/api.ezattain.com/ezattain_api"   # adjust to your server path
 APP_NAME="shelterly-api"
 
 echo "=== [API] Deploying ==="

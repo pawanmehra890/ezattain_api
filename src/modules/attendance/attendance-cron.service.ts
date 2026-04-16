@@ -39,6 +39,9 @@ export class AttendanceCronService {
   ) { }
 
   async syncAttendanceData() {
+    // YUNATT_DISABLED: Yunatt BioMetric API calls temporarily disabled
+    this.logger.warn('[YUNATT_DISABLED] Attendance sync skipped — Yunatt API is temporarily disabled.');
+    return;
     const startTime = Date.now();
     this.logger.log(`Starting attendance sync at ${new Date().toISOString()}`);
 

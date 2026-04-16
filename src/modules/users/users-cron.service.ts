@@ -75,6 +75,9 @@ export class UsersCronService {
     // }
 
     async syncUserData() {
+        // YUNATT_DISABLED: Yunatt BioMetric API calls temporarily disabled
+        this.logger.warn('[YUNATT_DISABLED] User sync skipped — Yunatt API is temporarily disabled.');
+        return;
         const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
         const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
         const customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';

@@ -42,6 +42,9 @@ export class DepartmentCronService {
     ) { }
 
     async syncDepartmentData() {
+        // YUNATT_DISABLED: Yunatt BioMetric API calls temporarily disabled
+        this.logger.warn('[YUNATT_DISABLED] Department sync skipped — Yunatt API is temporarily disabled.');
+        return;
         const startTime = Date.now();
         this.logger.log(`Starting department sync at ${new Date().toISOString()}`);
 

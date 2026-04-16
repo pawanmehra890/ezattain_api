@@ -7,7 +7,10 @@ APP_NAME="shelterly-api"
 echo "=== [API] Deploying ==="
 cd $API_DIR
 
-echo "--- Installing ALL dependencies (devDeps needed for nest build) ---"
+echo "--- Pulling latest code ---"
+git pull
+
+echo "--- Installing dependencies ---"
 npm ci
 
 echo "--- Building ---"

@@ -94,22 +94,75 @@ export class AttendanceService {
     return this.attendanceRepo.save(this.attendanceRepo.create(createAttendanceDto as any)) as unknown as Promise<Attendance>;
   }
 
-  async bulkCreate(bulkCreateDto: BulkCreateAttendanceDto) {
-    const devices = await this.deviceRepo.find();
-    const seriesToShelter = new Map(devices.filter(d => d.series && d.shelterId).map(d => [d.series, d.shelterId]));
-    const seriesToMachine = new Map(devices.filter(d => d.series && d.machineType).map(d => [d.series, d.machineType]));
-    const results = { created: 0, updated: 0, errors: [] as string[] };
-
-    for (const data of bulkCreateDto.rows) {
-      try {
-        if (data.series && !data.shelterId) { const s = seriesToShelter.get(data.series.trim()); if (s) data.shelterId = s; }
-        const existing = data.id != null
-            ? await this.attendanceRepo.findOne({ where: { attendanceId: Number(data.id) } })
-            : null;
-        if (existing) { Object.assign(existing, data); await this.attendanceRepo.save(existing); results.updated++; }
-        else { await this.attendanceRepo.save(this.attendanceRepo.create(data as any)); results.created++; }
-      } catch (error) { results.errors.push(`Error processing record ID ${data.id}: ${error.message}`); }
+  async bulkCreate(
+    bulkCreateDto: BulkCreateAttendanceDto,
+    // Accept pre-built maps from cron service to avoid redundant DB fetch per page
+    prebuiltMaps?: {
+      seriesToShelter: Map<string, string>;
+      seriesToMachine: Map<string, string>;
+    },
+  ) {
+    // Only hit the DB if the caller didn't pass pre-built maps
+    let seriesToShelter: Map<string, string>;
+    let seriesToMachine: Map<string, string>;
+    if (prebuiltMaps) {
+      seriesToShelter = prebuiltMaps.seriesToShelter;
+      seriesToMachine = prebuiltMaps.seriesToMachine;
+    } else {
+      const devices = await this.deviceRepo.find();
+      seriesToShelter = new Map(devices.filter(d => d.series && d.shelterId).map(d => [d.series, d.shelterId as string]));
+      seriesToMachine = new Map(devices.filter(d => d.series && d.machineType).map(d => [d.series, d.machineType as string]));
     }
+
+    const results = { created: 0, updated: 0, errors: [] as string[] };
+    if (!bulkCreateDto.rows.length) return { message: 'No records to process', results };
+
+    // Resolve shelterId from series map for rows missing it
+    const rows = bulkCreateDto.rows.map(data => {
+      if (data.series && !data.shelterId) {
+        const s = seriesToShelter.get(data.series.trim());
+        if (s) data.shelterId = s;
+      }
+      return data;
+    });
+
+    // Split rows into those with a known attendanceId (update candidates) and new ones
+    const withId = rows.filter(r => r.id != null);
+    const withoutId = rows.filter(r => r.id == null);
+
+    // Bulk upsert rows that have an id using TypeORM upsert (single SQL statement)
+    if (withId.length > 0) {
+      try {
+        await this.attendanceRepo
+          .createQueryBuilder()
+          .insert()
+          .into('attendance')
+          .values(withId.map(r => ({ ...r, attendanceId: Number(r.id) })) as any[])
+          .orUpdate(
+            // columns to update on conflict
+            ['staffId', 'staffNumber', 'enrollId', 'staffName', 'type', 'arriveTime',
+             'arriveTimeStr', 'series', 'mode', 'inout', 'event', 'shelterId',
+             'temperature', 'deptId', 'deptName'],
+            // conflict target
+            ['attendanceId'],
+          )
+          .execute();
+        results.updated += withId.length;
+      } catch (error) {
+        results.errors.push(`Bulk upsert error: ${error.message}`);
+      }
+    }
+
+    // Insert genuinely new rows (no id) individually — rare case
+    for (const data of withoutId) {
+      try {
+        await this.attendanceRepo.save(this.attendanceRepo.create(data as any));
+        results.created++;
+      } catch (error) {
+        results.errors.push(`Error inserting record: ${error.message}`);
+      }
+    }
+
     return { message: 'Attendance records processed successfully', results };
   }
 

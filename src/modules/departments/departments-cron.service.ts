@@ -32,6 +32,7 @@ interface YunattDepartmentRecord {
 @Injectable()
 export class DepartmentCronService {
     private readonly logger = new Logger(DepartmentCronService.name);
+    private isRunning = false; // concurrency guard
 
     constructor(
         private readonly httpService: HttpService,
@@ -45,6 +46,13 @@ export class DepartmentCronService {
         // YUNATT_DISABLED: Yunatt BioMetric API calls temporarily disabled
         this.logger.warn('[YUNATT_DISABLED] Department sync skipped — Yunatt API is temporarily disabled.');
         return;
+
+        // Concurrency guard
+        if (this.isRunning) {
+            this.logger.warn('[CRON] Department sync already running — skipping this trigger.');
+            return;
+        }
+        this.isRunning = true;
         const startTime = Date.now();
         this.logger.log(`Starting department sync at ${new Date().toISOString()}`);
 
@@ -59,27 +67,28 @@ export class DepartmentCronService {
             .getMany();
 
         if (shelters.length === 0) {
-            this.logger.warn('No active shelters with token and customerId found. Using fallback config values.');
-            await this.syncDepartmentDataForShelter(null, null);
+            this.logger.warn('No active shelters with valid credentials — skipping department sync.');
+            this.isRunning = false;
             return;
         }
 
         this.logger.log(`Found ${shelters.length} active shelter(s) with API credentials.`);
 
         let totalSyncedAllShelters = 0;
-        for (const shelter of shelters) {
-            try {
-                this.logger.log(`\n=== Syncing departments for shelter: ${shelter.name} (${shelter.code}) ===`);
-                const shelterSynced = await this.syncDepartmentDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id.toString());
-                totalSyncedAllShelters += shelterSynced;
-                this.logger.log(`Completed sync for shelter ${shelter.name}: ${shelterSynced} records`);
-            } catch (error) {
-                this.logger.error(`Error syncing departments for shelter ${shelter.name}: ${error.message}`);
+        try {
+            for (const shelter of shelters) {
+                try {
+                    this.logger.log(`Syncing departments for shelter: ${shelter.name} (${shelter.code})`);
+                    const shelterSynced = await this.syncDepartmentDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id.toString());
+                    totalSyncedAllShelters += shelterSynced;
+                } catch (error) {
+                    this.logger.error(`Error syncing departments for shelter ${shelter.name}: ${error.message}`);
+                }
             }
+            this.logger.log(`[CRON] Department sync completed in ${Date.now() - startTime}ms. Total: ${totalSyncedAllShelters}`);
+        } finally {
+            this.isRunning = false;
         }
-
-        const totalTime = Date.now() - startTime;
-        this.logger.log(`[CRON] Department sync completed in ${totalTime}ms. Total records synced: ${totalSyncedAllShelters}`);
     }
 
     private async syncDepartmentDataForShelter(apiToken: string | null, customerId: string | null, shelterId: string | null = null) {
@@ -140,7 +149,7 @@ export class DepartmentCronService {
                 totalSynced += result.results.created + result.results.updated;
 
                 if (response.data.data.length < pageLimit) { hasMore = false; } else { pageNum++; }
-                await new Promise(resolve => setTimeout(resolve, 1000));
+                // No fixed sleep — rate-limit backoff only in catch
 
             } catch (error) {
                 const pageEndTime = Date.now();
@@ -155,7 +164,9 @@ export class DepartmentCronService {
                     metadata: { pageNum, limit: pageLimit }
                 });
                 if (error.message?.includes('Rate limit') || error.message?.includes('API error')) throw error;
-                await new Promise(resolve => setTimeout(resolve, 10000));
+                if (error.message?.includes('rate limit') || error.code === 'ECONNABORTED') {
+                    await new Promise(resolve => setTimeout(resolve, 10000));
+                }
                 throw new Error(`Network error: ${error.message || 'Failed to connect to the API server'}`);
             }
         }
@@ -183,8 +194,5 @@ export class DepartmentCronService {
         }
     }
 
-    async triggerSync() {
-        this.logger.log('Manual sync triggered');
-        await this.syncDepartmentData();
-    }
+    async triggerSync() { await this.syncDepartmentData(); }
 }

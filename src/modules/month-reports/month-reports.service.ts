@@ -21,15 +21,19 @@ export class MonthReportsService {
 
   async bulkCreate(bulkCreateDto: BulkCreateMonthReportDto) {
     const results = { created: 0, updated: 0, errors: [] as string[] };
-    for (const data of bulkCreateDto.rows) {
-      try {
-        const existing = data.id != null
-          ? await this.monthReportRepo.findOne({ where: { reportId: Number(data.id) } })
-          : null;
-        if (existing) { Object.assign(existing, data); await this.monthReportRepo.save(existing); results.updated++; }
-        else { await this.monthReportRepo.save(this.monthReportRepo.create(data as any)); results.created++; }
-      } catch (error) { results.errors.push(`Error processing record ID ${data.id}: ${error.message}`); }
-    }
+    if (!bulkCreateDto.rows.length) return { message: 'No records to process', results };
+    try {
+      await this.monthReportRepo
+        .createQueryBuilder()
+        .insert()
+        .into('month_reports')
+        .values(bulkCreateDto.rows.map(r => ({ ...r, reportId: Number(r.id) })) as any[])
+        .orUpdate(['staffName', 'staffNumber', 'departmentName', 'workHour', 'should',
+          'ontime', 'late', 'lateMinute', 'absent', 'absentHour', 'leave', 'leaveHour',
+          'month', 'shelterId'], ['reportId'])
+        .execute();
+      results.updated += bulkCreateDto.rows.length;
+    } catch (error) { results.errors.push(`Bulk upsert error: ${error.message}`); }
     return { message: 'Month report records processed successfully', results };
   }
 

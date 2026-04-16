@@ -24,15 +24,18 @@ export class LeaveRecordsService {
 
   async bulkCreate(bulkCreateDto: BulkCreateLeaveRecordDto) {
     const results = { created: 0, updated: 0, errors: [] as string[] };
-    for (const data of bulkCreateDto.rows) {
-      try {
-        const existing = data.id != null
-          ? await this.leaveRecordRepo.findOne({ where: { recordId: Number(data.id) } })
-          : null;
-        if (existing) { Object.assign(existing, data); await this.leaveRecordRepo.save(existing); results.updated++; }
-        else { await this.leaveRecordRepo.save(this.leaveRecordRepo.create(data as any)); results.created++; }
-      } catch (error) { results.errors.push(`Error processing record ID ${data.id}: ${error.message}`); }
-    }
+    if (!bulkCreateDto.rows.length) return { message: 'No records to process', results };
+    try {
+      await this.leaveRecordRepo
+        .createQueryBuilder()
+        .insert()
+        .into('leave_records')
+        .values(bulkCreateDto.rows.map(r => ({ ...r, recordId: Number(r.id) })) as any[])
+        .orUpdate(['staffName', 'staffNumber', 'departmentName', 'leaveType',
+          'startDate', 'endDate', 'days', 'reason', 'status', 'shelterId'], ['recordId'])
+        .execute();
+      results.updated += bulkCreateDto.rows.length;
+    } catch (error) { results.errors.push(`Bulk upsert error: ${error.message}`); }
     return { message: 'Leave records processed successfully', results };
   }
 

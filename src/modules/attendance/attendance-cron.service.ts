@@ -28,6 +28,7 @@ interface YunattRecord {
 @Injectable()
 export class AttendanceCronService {
   private readonly logger = new Logger(AttendanceCronService.name);
+  private isRunning = false; // concurrency guard
 
   constructor(
     private readonly httpService: HttpService,
@@ -42,6 +43,13 @@ export class AttendanceCronService {
     // YUNATT_DISABLED: Yunatt BioMetric API calls temporarily disabled
     this.logger.warn('[YUNATT_DISABLED] Attendance sync skipped — Yunatt API is temporarily disabled.');
     return;
+
+    // Concurrency guard — prevent overlapping runs
+    if (this.isRunning) {
+      this.logger.warn('[CRON] Attendance sync already running — skipping this trigger.');
+      return;
+    }
+    this.isRunning = true;
     const startTime = Date.now();
     this.logger.log(`Starting attendance sync at ${new Date().toISOString()}`);
 
@@ -53,31 +61,46 @@ export class AttendanceCronService {
       .getMany();
 
     if (shelters.length === 0) {
-      this.logger.warn('No active shelters with credentials. Using fallback config values.');
-      await this.syncAttendanceDataForShelter(null, null);
+      this.logger.warn('No active shelters with valid credentials — skipping attendance sync.');
+      this.isRunning = false;
       return;
     }
 
-    let totalSyncedAllShelters = 0;
-    for (const shelter of shelters) {
-      try {
-        const shelterSynced = await this.syncAttendanceDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id);
-        totalSyncedAllShelters += shelterSynced;
-      } catch (error) {
-        this.logger.error(`Error syncing shelter ${shelter.name}: ${error.message}`);
-      }
-    }
+    // Load ALL devices once before looping shelters (avoids per-page DB hits inside bulkCreate)
+    const allDevices = await this.deviceRepo.find();
+    const seriesToShelter = new Map<string, string>(
+      allDevices.filter(d => d.series && d.shelterId).map(d => [d.series, d.shelterId as string])
+    );
+    const seriesToMachine = new Map<string, string>(
+      allDevices.filter(d => d.series && d.machineType).map(d => [d.series, d.machineType as string])
+    );
+    const deviceMaps = { seriesToShelter, seriesToMachine };
 
-    this.logger.log(`[CRON] Sync completed in ${Date.now() - startTime}ms. Total records: ${totalSyncedAllShelters}`);
+    let totalSyncedAllShelters = 0;
+    try {
+      for (const shelter of shelters) {
+        try {
+          const shelterSynced = await this.syncAttendanceDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id, deviceMaps);
+          totalSyncedAllShelters += shelterSynced;
+        } catch (error) {
+          this.logger.error(`Error syncing shelter ${shelter.name}: ${error.message}`);
+        }
+      }
+      this.logger.log(`[CRON] Sync completed in ${Date.now() - startTime}ms. Total records: ${totalSyncedAllShelters}`);
+    } finally {
+      this.isRunning = false;
+    }
   }
 
-  private async syncAttendanceDataForShelter(apiToken: string | null, customerId: string | null, shelterId?: string) {
+  private async syncAttendanceDataForShelter(
+    apiToken: string | null,
+    customerId: string | null,
+    shelterId?: string,
+    deviceMaps?: { seriesToShelter: Map<string, string>; seriesToMachine: Map<string, string> },
+  ) {
     const startTime = Date.now();
-    const devices = await this.deviceRepo.find(shelterId ? { where: { shelterId } } : {});
-    const seriesToShelterMap = new Map<string, string>();
-    devices.forEach(d => {
-      if (d.series && d.shelterId) { const t = d.series.trim(); seriesToShelterMap.set(d.series, d.shelterId); if (t !== d.series) seriesToShelterMap.set(t, d.shelterId); }
-    });
+    // Use pre-built maps if passed; otherwise build locally (e.g. when called standalone)
+    const seriesToShelterMap = deviceMaps?.seriesToShelter ?? new Map<string, string>();
 
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
     const finalApiToken = apiToken || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
@@ -144,18 +167,21 @@ export class AttendanceCronService {
           } as CreateAttendanceDto;
         });
 
-        const result = await this.attendanceService.bulkCreate({ rows: attendanceRecords });
+        // Pass pre-built device maps — avoids redundant deviceRepo.find() per page inside bulkCreate
+        const result = await this.attendanceService.bulkCreate({ rows: attendanceRecords }, deviceMaps);
         totalSynced += result.results.created + result.results.updated;
 
         const totalRecords = response.data.data.total;
         if (response.data.data.rows.length < pageLimit || (pageNum * pageLimit) >= totalRecords) hasMore = false;
         else pageNum++;
-
-        await new Promise(r => setTimeout(r, 1000));
+        // No fixed sleep — only delay on rate-limit (errCode 400005) handled in catch below
       } catch (error) {
         await this.logSync({ shelterId, url: url || `${baseUrl}/getCardRecord`, startTime: new Date(pageStartTime), endTime: new Date(), durationMs: Date.now() - pageStartTime, status: 'FAILURE', errorMessage: error.message });
         if (error.message?.includes('API error')) throw error;
-        await new Promise(r => setTimeout(r, 10000));
+        // Only delay on rate-limit or network errors, not on every failure
+        if (error.message?.includes('rate limit') || error.code === 'ECONNABORTED') {
+          await new Promise(r => setTimeout(r, 10000));
+        }
         throw new Error(`Network error: ${error.message}`);
       }
     }

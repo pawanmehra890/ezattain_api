@@ -59,14 +59,37 @@ export class UsersService {
 
   async bulkCreate(bulkCreateDto: BulkCreateUserDto) {
     const results = { created: 0, updated: 0, errors: [] as string[] };
-    for (const data of bulkCreateDto.rows) {
+    if (!bulkCreateDto.rows.length) return { message: 'No records to process', results };
+
+    const withId = bulkCreateDto.rows.filter(r => r.id != null);
+    const withoutId = bulkCreateDto.rows.filter(r => r.id == null);
+
+    // Bulk upsert rows that have an id (single SQL statement)
+    if (withId.length > 0) {
       try {
-        const existing = data.id != null
-          ? await this.userRepo.findOne({ where: { staffUserId: Number(data.id) } })
-          : null;
-        if (existing) { Object.assign(existing, data); await this.userRepo.save(existing); results.updated++; }
-        else { await this.userRepo.save(this.userRepo.create(data as any)); results.created++; }
-      } catch (e) { results.errors.push(`Error processing record ID ${data.id}: ${e.message}`); }
+        await this.userRepo
+          .createQueryBuilder()
+          .insert()
+          .into('staff_users')
+          .values(withId.map(r => ({ ...r, staffUserId: Number(r.id) })) as any[])
+          .orUpdate(
+            ['enrollId', 'staffNumber', 'name', 'departmentId', 'staffStatus',
+             'sex', 'email', 'phone', 'mobile', 'idNumber', 'icCard', 'punchPwd',
+             'leave', 'leaveType', 'leaveDate', 'photo', 'customerId'],
+            ['staffUserId'],
+          )
+          .execute();
+        results.updated += withId.length;
+      } catch (error) {
+        results.errors.push(`Bulk upsert error: ${error.message}`);
+      }
+    }
+
+    for (const data of withoutId) {
+      try {
+        await this.userRepo.save(this.userRepo.create(data as any));
+        results.created++;
+      } catch (e) { results.errors.push(`Error inserting record: ${e.message}`); }
     }
     return { message: 'User records processed successfully', results };
   }

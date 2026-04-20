@@ -9,7 +9,7 @@ import { LeaveRecord } from './entities/leave-record.entity';
 @Module({
   imports: [
     TypeOrmModule.forFeature([LeaveRecord]),
-    HttpModule.register({ timeout: 5000, maxRedirects: 5 }),
+    HttpModule.register({ timeout: 30000, maxRedirects: 5 }),
   ],
   controllers: [LeaveRecordsController],
   providers: [LeaveRecordsService, LeaveRecordsCronService],

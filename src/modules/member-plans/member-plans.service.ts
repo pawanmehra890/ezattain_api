@@ -24,7 +24,8 @@ export class MemberPlansService {
 
   async createPlan(dto: CreateMemberPlanDto) {
     const plan = this.planRepo.create(dto);
-    return this.planRepo.save(plan);
+    const saved = await this.planRepo.save(plan);
+    return { ...saved, price: Number(saved.price) };
   }
 
   async findAllPlans() {
@@ -36,7 +37,7 @@ export class MemberPlansService {
     const enriched = await Promise.all(
       plans.map(async (p) => {
         const subscribers = await this.subRepo.count({ where: { planId: p.id, isDeleted: false as boolean } });
-        return { ...p, subscribers };
+        return { ...p, price: Number(p.price), subscribers };
       }),
     );
     return enriched;
@@ -45,13 +46,15 @@ export class MemberPlansService {
   async findOnePlan(id: string) {
     const plan = await this.planRepo.findOne({ where: { id, isDeleted: false } });
     if (!plan) throw new NotFoundException(`Plan ${id} not found`);
-    return plan;
+    return { ...plan, price: Number(plan.price) };
   }
 
   async updatePlan(id: string, dto: UpdateMemberPlanDto) {
-    const plan = await this.findOnePlan(id);
+    const plan = await this.planRepo.findOne({ where: { id, isDeleted: false } });
+    if (!plan) throw new NotFoundException(`Plan ${id} not found`);
     Object.assign(plan, dto);
-    return this.planRepo.save(plan);
+    const saved = await this.planRepo.save(plan);
+    return { ...saved, price: Number(saved.price) };
   }
 
   async deletePlan(id: string) {

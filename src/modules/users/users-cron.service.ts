@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
@@ -35,11 +36,8 @@ export class UsersCronService {
     private readonly redisLock: RedisLockService,
   ) { }
 
+  @Cron('0 4 * * * *', { name: 'sync-users' }) // Every hour at minute :04 (staggered)
   async syncUserData() {
-    // YUNATT_DISABLED: Yunatt BioMetric API calls temporarily disabled
-    this.logger.warn('[YUNATT_DISABLED] User sync skipped — Yunatt API is temporarily disabled.');
-    return;
-
     // Distributed lock — prevents overlapping runs across instances
     const locked = await this.redisLock.acquireLock(this.MODULE, 600);
     if (!locked) return;

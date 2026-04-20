@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
@@ -41,11 +42,8 @@ export class AttendanceCronService {
     @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
   ) { }
 
+  @Cron('0 */5 * * * *', { name: 'sync-attendance' }) // Every 5 minutes at :00 seconds
   async syncAttendanceData() {
-    // YUNATT_DISABLED: Yunatt BioMetric API calls temporarily disabled
-    this.logger.warn('[YUNATT_DISABLED] Attendance sync skipped — Yunatt API is temporarily disabled.');
-    return;
-
     // Distributed lock — prevents overlapping runs across instances
     const locked = await this.redisLock.acquireLock(this.MODULE, 600);
     if (!locked) return;
@@ -126,7 +124,12 @@ export class AttendanceCronService {
         await this.logSync({ shelterId, url, startTime: new Date(pageStartTime), endTime: new Date(pageEndTime), durationMs: pageEndTime - pageStartTime, status: response.data.result === 200 ? 'SUCCESS' : 'FAILURE', statusCode: response.data.result, recordsCount: response.data.data?.rows?.length || 0, errorMessage: response.data.result !== 200 ? response.data.msg : undefined });
 
         if (response.data.result !== 200) {
-          await new Promise(r => setTimeout(r, 10000));
+          if (response.data.errCode === 400005) {
+            this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — waiting 30s before retry`);
+            await new Promise(r => setTimeout(r, 30000));
+          } else {
+            await new Promise(r => setTimeout(r, 10000));
+          }
           throw new Error(`API error: ${response.data.msg} (errCode: ${response.data.errCode})`);
         }
 

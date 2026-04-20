@@ -5,78 +5,44 @@ import { firstValueFrom } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
 import { DayReportsService } from './day-reports.service';
 import { CreateDayReportDto } from './dto/create-day-report.dto';
+import { RedisLockService } from '../redis/redis-lock.service';
 
 interface YunattDayReportApiResponse {
-  result: number;
-  errCode: number;
-  msg: string;
-  data: {
-    total: number;
-    rows: YunattDayReportRecord[];
-  };
+  result: number; errCode: number; msg: string;
+  data: { total: number; rows: YunattDayReportRecord[] };
 }
 
 interface YunattDayReportRecord {
-  day?: string;
-  week?: string;
-  shiftName?: string;
-  work1?: string;
-  work2?: string;
-  work3?: string;
-  rest?: boolean;
-  should?: number;
-  ontime?: number;
-  leave?: number;
-  leaveHour?: number;
-  holiday?: number;
-  holidayHour?: number;
-  vacation?: number;
-  vacationHour?: number;
-  absent?: number;
-  absentHour?: number;
-  late?: number;
-  lateMinute?: number;
-  lv?: number;
-  lvMinute?: number;
-  normalOvertimeHour?: number;
-  weekendOvertimeHour?: number;
-  holidayOvertimeHour?: number;
-  trip?: number;
-  tripHour?: number;
-  workHour?: number;
-  staffName?: string;
-  staffNumber?: string;
-  departmentName?: string;
-  staffId?: number;
-  departmentId?: number;
-  customerId?: number;
-  id?: number;
-  dateStr?: string;
-  remark?: string;
+  day?: string; week?: string; shiftName?: string;
+  work1?: string; work2?: string; work3?: string; rest?: boolean;
+  should?: number; ontime?: number; leave?: number; leaveHour?: number;
+  holiday?: number; holidayHour?: number; vacation?: number; vacationHour?: number;
+  absent?: number; absentHour?: number; late?: number; lateMinute?: number;
+  lv?: number; lvMinute?: number; normalOvertimeHour?: number;
+  weekendOvertimeHour?: number; holidayOvertimeHour?: number;
+  trip?: number; tripHour?: number; workHour?: number;
+  staffName?: string; staffNumber?: string; departmentName?: string;
+  staffId?: number; departmentId?: number; customerId?: number;
+  id?: number; dateStr?: string; remark?: string;
 }
 
 @Injectable()
 export class DayReportsCronService {
   private readonly logger = new Logger(DayReportsCronService.name);
-  private isRunning = false; // concurrency guard
+  private readonly MODULE = 'DAY_REPORTS';
 
   constructor(
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
     private readonly dayReportsService: DayReportsService,
+    private readonly redisLock: RedisLockService,
   ) { }
 
+  @Cron('0 8,23,38,53 * * * *', { name: 'sync-day-reports' }) // Every 15 min at :08, :23, :38, :53 (staggered)
   async syncDayReportData() {
-    // YUNATT_DISABLED: Yunatt BioMetric API calls temporarily disabled
-    this.logger.warn('[YUNATT_DISABLED] Day report sync skipped — Yunatt API is temporarily disabled.');
-    return;
-
-    // Concurrency guard
-    if (this.isRunning) {
-      this.logger.warn('[CRON] Day report sync already running — skipping this trigger.');
-      return;
-    }
-    this.isRunning = true;
+    // Distributed lock — prevents overlapping runs across instances
+    const locked = await this.redisLock.acquireLock(this.MODULE, 600);
+    if (!locked) return;
 
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
     const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || '';
@@ -85,13 +51,12 @@ export class DayReportsCronService {
 
     if (!apiToken || !customerId) {
       this.logger.warn('No Yunatt API credentials configured — skipping day report sync.');
-      this.isRunning = false;
+      await this.redisLock.releaseLock(this.MODULE);
       return;
     }
 
     const now = new Date();
     const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-
     let pageNum = 1, totalSynced = 0, hasMore = true;
 
     try {
@@ -102,8 +67,10 @@ export class DayReportsCronService {
 
           if (response.data.result !== 200) {
             if (response.data.errCode === 400005) {
+              this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — waiting 30s`);
+              await new Promise(r => setTimeout(r, 30000));
+            } else {
               await new Promise(r => setTimeout(r, 10000));
-              throw new Error('Rate limit error: Too many requests.');
             }
             throw new Error(`API error: ${response.data.msg} (errCode: ${response.data.errCode})`);
           }
@@ -131,6 +98,9 @@ export class DayReportsCronService {
           const result = await this.dayReportsService.bulkCreate({ rows: dayReportRecords });
           totalSynced += result.results.created + result.results.updated;
 
+          // Record successful sync timestamp in Redis
+          await this.redisLock.recordSyncTimestamp(this.MODULE).catch(() => {});
+
           const totalRecords = response.data.data.total;
           if (response.data.data.rows.length < pageLimit || (pageNum * pageLimit) >= totalRecords) hasMore = false;
           else pageNum++;
@@ -143,10 +113,9 @@ export class DayReportsCronService {
       }
       this.logger.log(`[CRON] Day report sync completed. Total: ${totalSynced}`);
     } finally {
-      this.isRunning = false;
+      await this.redisLock.releaseLock(this.MODULE);
     }
   }
 
   async triggerSync() { await this.syncDayReportData(); }
 }
-

@@ -5,63 +5,41 @@ import { firstValueFrom } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
 import { MonthReportsService } from './month-reports.service';
 import { CreateMonthReportDto } from './dto/create-month-report.dto';
+import { RedisLockService } from '../redis/redis-lock.service';
 
 interface YunattMonthReportApiResponse {
-  result: number;
-  errCode: number;
-  msg: string;
-  data: {
-    total: number;
-    rows: YunattMonthReportRecord[];
-  };
+  result: number; errCode: number; msg: string;
+  data: { total: number; rows: YunattMonthReportRecord[] };
 }
 
 interface YunattMonthReportRecord {
-  departmentName: string;
-  staffName: string;
-  staffNumber: string;
-  staffId: number;
-  totalShould: number;
-  totalOnTime: number;
-  totalLeave: number;
-  totalLeaveHour: number;
-  totalHoliday: number;
-  totalHolidayHour: number;
-  totalVacation: number;
-  totalVacationHour: number;
-  totalAbsent: number;
-  totalLate: number;
-  totalLateMinute: number;
-  totalLv: number;
-  totalLvMinute: number;
-  totalNormalOvertimeHour: number;
-  totalWeekendOvertimeHour: number;
-  totalHolidayOvertimeHour: number;
-  totalTrip: number;
-  totalTripHour: number;
-  totalAbsentHour: number;
-  totalWorkHour: number;
-  totalOvertimeHour: number;
+  departmentName: string; staffName: string; staffNumber: string; staffId: number;
+  totalShould: number; totalOnTime: number; totalLeave: number; totalLeaveHour: number;
+  totalHoliday: number; totalHolidayHour: number; totalVacation: number; totalVacationHour: number;
+  totalAbsent: number; totalLate: number; totalLateMinute: number;
+  totalLv: number; totalLvMinute: number; totalNormalOvertimeHour: number;
+  totalWeekendOvertimeHour: number; totalHolidayOvertimeHour: number;
+  totalTrip: number; totalTripHour: number; totalAbsentHour: number;
+  totalWorkHour: number; totalOvertimeHour: number;
 }
 
 @Injectable()
 export class MonthReportsCronService {
   private readonly logger = new Logger(MonthReportsCronService.name);
-  private isRunning = false; // concurrency guard
+  private readonly MODULE = 'MONTH_REPORTS';
 
   constructor(
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
     private readonly monthReportsService: MonthReportsService,
+    private readonly redisLock: RedisLockService,
   ) { }
 
+  @Cron('0 10 * * * *', { name: 'sync-month-reports' }) // Every hour at minute :10 (staggered)
   async syncMonthReportData() {
-    // YUNATT_DISABLED: Yunatt BioMetric API calls temporarily disabled
-    this.logger.warn('[YUNATT_DISABLED] Month report sync skipped — Yunatt API is temporarily disabled.');
-    return;
-
-    if (this.isRunning) { this.logger.warn('[CRON] Month report sync already running — skipping.'); return; }
-    this.isRunning = true;
+    // Distributed lock — prevents overlapping runs across instances
+    const locked = await this.redisLock.acquireLock(this.MODULE, 600);
+    if (!locked) return;
 
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
     const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || '';
@@ -70,7 +48,8 @@ export class MonthReportsCronService {
 
     if (!apiToken || !customerId) {
       this.logger.warn('No Yunatt API credentials configured — skipping month report sync.');
-      this.isRunning = false; return;
+      await this.redisLock.releaseLock(this.MODULE);
+      return;
     }
 
     const now = new Date();
@@ -84,7 +63,12 @@ export class MonthReportsCronService {
           const response = await firstValueFrom(this.httpService.get<YunattMonthReportApiResponse>(url));
 
           if (response.data.result !== 200) {
-            if (response.data.errCode === 400005) { await new Promise(r => setTimeout(r, 10000)); throw new Error('Rate limit error: Too many requests.'); }
+            if (response.data.errCode === 400005) {
+              this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — waiting 30s`);
+              await new Promise(r => setTimeout(r, 30000));
+            } else {
+              await new Promise(r => setTimeout(r, 10000));
+            }
             throw new Error(`API error: ${response.data.msg} (errCode: ${response.data.errCode})`);
           }
 
@@ -106,6 +90,9 @@ export class MonthReportsCronService {
           const result = await this.monthReportsService.bulkCreate({ rows: monthReportRecords });
           totalSynced += result.results.created + result.results.updated;
 
+          // Record successful sync timestamp in Redis
+          await this.redisLock.recordSyncTimestamp(this.MODULE).catch(() => {});
+
           const total = response.data.data.total;
           if (response.data.data.rows.length < pageLimit || (pageNum * pageLimit) >= total) hasMore = false;
           else pageNum++;
@@ -118,10 +105,9 @@ export class MonthReportsCronService {
       }
       this.logger.log(`[CRON] Month report sync completed. Total: ${totalSynced}`);
     } finally {
-      this.isRunning = false;
+      await this.redisLock.releaseLock(this.MODULE);
     }
   }
 
   async triggerSync() { await this.syncMonthReportData(); }
-
 }

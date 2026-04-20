@@ -44,11 +44,8 @@ export class DepartmentCronService {
         @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
     ) { }
 
+    @Cron('0 2,32 * * * *', { name: 'sync-departments' }) // Every 30 min at :02 and :32 (staggered)
     async syncDepartmentData() {
-        // YUNATT_DISABLED: Yunatt BioMetric API calls temporarily disabled
-        this.logger.warn('[YUNATT_DISABLED] Department sync skipped — Yunatt API is temporarily disabled.');
-        return;
-
         // Distributed lock — prevents overlapping runs across instances
         const locked = await this.redisLock.acquireLock(this.MODULE, 600);
         if (!locked) return;
@@ -126,7 +123,12 @@ export class DepartmentCronService {
                 });
 
                 if (response.data.result !== 200) {
-                    await new Promise(resolve => setTimeout(resolve, 10000));
+                    if (response.data.errCode === 400005) {
+                        this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — waiting 30s before retry`);
+                        await new Promise(resolve => setTimeout(resolve, 30000));
+                    } else {
+                        await new Promise(resolve => setTimeout(resolve, 10000));
+                    }
                     throw new Error(`API error: ${response.data.msg} (errCode: ${response.data.errCode})`);
                 }
 

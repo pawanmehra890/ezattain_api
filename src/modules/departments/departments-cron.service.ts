@@ -9,6 +9,7 @@ import { DepartmentsService } from './departments.service';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
+import { RedisLockService } from '../redis/redis-lock.service';
 
 interface YunattDepartmentApiResponse {
     result: number;
@@ -32,12 +33,13 @@ interface YunattDepartmentRecord {
 @Injectable()
 export class DepartmentCronService {
     private readonly logger = new Logger(DepartmentCronService.name);
-    private isRunning = false; // concurrency guard
+    private readonly MODULE = 'DEPARTMENTS';
 
     constructor(
         private readonly httpService: HttpService,
         private readonly configService: ConfigService,
         private readonly departmentsService: DepartmentsService,
+        private readonly redisLock: RedisLockService,
         @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
         @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
     ) { }
@@ -47,12 +49,9 @@ export class DepartmentCronService {
         this.logger.warn('[YUNATT_DISABLED] Department sync skipped — Yunatt API is temporarily disabled.');
         return;
 
-        // Concurrency guard
-        if (this.isRunning) {
-            this.logger.warn('[CRON] Department sync already running — skipping this trigger.');
-            return;
-        }
-        this.isRunning = true;
+        // Distributed lock — prevents overlapping runs across instances
+        const locked = await this.redisLock.acquireLock(this.MODULE, 600);
+        if (!locked) return;
         const startTime = Date.now();
         this.logger.log(`Starting department sync at ${new Date().toISOString()}`);
 
@@ -68,7 +67,7 @@ export class DepartmentCronService {
 
         if (shelters.length === 0) {
             this.logger.warn('No active shelters with valid credentials — skipping department sync.');
-            this.isRunning = false;
+            await this.redisLock.releaseLock(this.MODULE);
             return;
         }
 
@@ -87,7 +86,7 @@ export class DepartmentCronService {
             }
             this.logger.log(`[CRON] Department sync completed in ${Date.now() - startTime}ms. Total: ${totalSyncedAllShelters}`);
         } finally {
-            this.isRunning = false;
+            await this.redisLock.releaseLock(this.MODULE);
         }
     }
 
@@ -147,6 +146,9 @@ export class DepartmentCronService {
 
                 const result = await this.departmentsService.bulkCreate({ rows: departmentRecords }, shelterId || undefined);
                 totalSynced += result.results.created + result.results.updated;
+
+                // Record successful sync timestamp in Redis
+                await this.redisLock.recordSyncTimestamp(this.MODULE, shelterId || undefined).catch(() => {});
 
                 if (response.data.data.length < pageLimit) { hasMore = false; } else { pageNum++; }
                 // No fixed sleep — rate-limit backoff only in catch

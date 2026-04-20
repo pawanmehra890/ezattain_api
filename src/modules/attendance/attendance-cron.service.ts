@@ -9,6 +9,7 @@ import { CreateAttendanceDto } from './dto/create-attendance.dto';
 import { Device } from '../devices/entities/device.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
+import { RedisLockService } from '../redis/redis-lock.service';
 
 interface YunattApiResponse {
   result: number; errCode: number; msg: string;
@@ -28,12 +29,13 @@ interface YunattRecord {
 @Injectable()
 export class AttendanceCronService {
   private readonly logger = new Logger(AttendanceCronService.name);
-  private isRunning = false; // concurrency guard
+  private readonly MODULE = 'ATTENDANCE';
 
   constructor(
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
     private readonly attendanceService: AttendanceService,
+    private readonly redisLock: RedisLockService,
     @InjectRepository(Device) private deviceRepo: Repository<Device>,
     @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
     @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
@@ -44,12 +46,9 @@ export class AttendanceCronService {
     this.logger.warn('[YUNATT_DISABLED] Attendance sync skipped — Yunatt API is temporarily disabled.');
     return;
 
-    // Concurrency guard — prevent overlapping runs
-    if (this.isRunning) {
-      this.logger.warn('[CRON] Attendance sync already running — skipping this trigger.');
-      return;
-    }
-    this.isRunning = true;
+    // Distributed lock — prevents overlapping runs across instances
+    const locked = await this.redisLock.acquireLock(this.MODULE, 600);
+    if (!locked) return;
     const startTime = Date.now();
     this.logger.log(`Starting attendance sync at ${new Date().toISOString()}`);
 
@@ -62,7 +61,7 @@ export class AttendanceCronService {
 
     if (shelters.length === 0) {
       this.logger.warn('No active shelters with valid credentials — skipping attendance sync.');
-      this.isRunning = false;
+      await this.redisLock.releaseLock(this.MODULE);
       return;
     }
 
@@ -88,7 +87,7 @@ export class AttendanceCronService {
       }
       this.logger.log(`[CRON] Sync completed in ${Date.now() - startTime}ms. Total records: ${totalSyncedAllShelters}`);
     } finally {
-      this.isRunning = false;
+      await this.redisLock.releaseLock(this.MODULE);
     }
   }
 
@@ -170,6 +169,9 @@ export class AttendanceCronService {
         // Pass pre-built device maps — avoids redundant deviceRepo.find() per page inside bulkCreate
         const result = await this.attendanceService.bulkCreate({ rows: attendanceRecords }, deviceMaps);
         totalSynced += result.results.created + result.results.updated;
+
+        // Record successful sync timestamp in Redis (used for rate-limit cache)
+        await this.redisLock.recordSyncTimestamp(this.MODULE, shelterId).catch(() => {});
 
         const totalRecords = response.data.data.total;
         if (response.data.data.rows.length < pageLimit || (pageNum * pageLimit) >= totalRecords) hasMore = false;

@@ -4,6 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
 import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
+import { RedisLockService } from '../redis/redis-lock.service';
 
 interface YunattUserApiResponse {
   result: number; errCode: number; msg: string;
@@ -25,12 +26,13 @@ interface YunattUserRecord {
 @Injectable()
 export class UsersCronService {
   private readonly logger = new Logger(UsersCronService.name);
-  private isRunning = false; // concurrency guard
+  private readonly MODULE = 'USERS';
 
   constructor(
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
     private readonly usersService: UsersService,
+    private readonly redisLock: RedisLockService,
   ) { }
 
   async syncUserData() {
@@ -38,8 +40,9 @@ export class UsersCronService {
     this.logger.warn('[YUNATT_DISABLED] User sync skipped — Yunatt API is temporarily disabled.');
     return;
 
-    if (this.isRunning) { this.logger.warn('[CRON] User sync already running — skipping.'); return; }
-    this.isRunning = true;
+    // Distributed lock — prevents overlapping runs across instances
+    const locked = await this.redisLock.acquireLock(this.MODULE, 600);
+    if (!locked) return;
 
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
     const apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || '';
@@ -48,7 +51,8 @@ export class UsersCronService {
 
     if (!apiToken || !customerId) {
       this.logger.warn('No Yunatt API credentials configured — skipping user sync.');
-      this.isRunning = false; return;
+      await this.redisLock.releaseLock(this.MODULE);
+      return;
     }
 
     const now = new Date();
@@ -92,6 +96,9 @@ export class UsersCronService {
           const result = await this.usersService.bulkCreate({ rows: userRecords });
           totalSynced += result.results.created + result.results.updated;
 
+          // Record successful sync timestamp in Redis
+          await this.redisLock.recordSyncTimestamp(this.MODULE).catch(() => {});
+
           const total = response.data.data.total;
           if (response.data.data.rows.length < pageLimit || (pageNum * pageLimit) >= total) hasMore = false;
           else pageNum++;
@@ -104,7 +111,7 @@ export class UsersCronService {
       }
       this.logger.log(`[CRON] User sync completed. Total: ${totalSynced}`);
     } finally {
-      this.isRunning = false;
+      await this.redisLock.releaseLock(this.MODULE);
     }
   }
 

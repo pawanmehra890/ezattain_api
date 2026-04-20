@@ -1,17 +1,36 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
+import { RedisLockService } from '../redis/redis-lock.service';
 
 @Injectable()
 export class ApiSyncService {
+  private readonly logger = new Logger(ApiSyncService.name);
   private readonly RATE_LIMIT_MS = 5 * 60 * 1000;
 
   constructor(
     @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
+    private readonly redisLock: RedisLockService,
   ) {}
 
   async checkRateLimit(module: string, shelterId?: string) {
+    // Try Redis cache first (fast path)
+    try {
+      const cached = await this.redisLock.checkRateLimitCached(module, shelterId, this.RATE_LIMIT_MS);
+      if (cached.lastCallAt !== null) {
+        // Cache hit — return without DB query
+        if (cached.canCall) {
+          return { canCall: true, lastCallAt: cached.lastCallAt, nextAllowedAt: null, remainingSeconds: 0, message: 'You can proceed with the API call.' };
+        }
+        const nextAllowedAt = new Date(cached.lastCallAt.getTime() + this.RATE_LIMIT_MS);
+        return { canCall: false, lastCallAt: cached.lastCallAt, nextAllowedAt, remainingSeconds: cached.remainingSeconds, message: `Please wait ${cached.remainingSeconds} seconds.` };
+      }
+    } catch (err) {
+      this.logger.warn(`[Redis] Rate limit cache miss — falling back to DB: ${err.message}`);
+    }
+
+    // DB fallback (cold start or Redis unavailable)
     const qb = this.apiSyncLogRepo.createQueryBuilder('log')
       .where('log.module = :module', { module: module.toUpperCase() })
       .orderBy('log.createdAt', 'DESC').limit(1);
@@ -29,6 +48,17 @@ export class ApiSyncService {
   }
 
   async getSyncStatus(shelterId?: string) {
+    // Return cached status if fresh
+    try {
+      const cached = await this.redisLock.getCachedSyncStatus();
+      if (cached) {
+        this.logger.debug('[Redis] Serving sync status from cache');
+        return cached;
+      }
+    } catch (err) {
+      this.logger.warn(`[Redis] Status cache read failed: ${err.message}`);
+    }
+
     const modules = ['ATTENDANCE', 'DEPARTMENTS', 'CLIENTS', 'DEVICES'];
     const results = await Promise.all(modules.map(async (module) => {
       const rateLimit = await this.checkRateLimit(module, shelterId);
@@ -39,7 +69,17 @@ export class ApiSyncService {
       const lastLog = await qb.getOne();
       return { module, lastCallAt: rateLimit.lastCallAt, status: lastLog?.status || null, canCall: rateLimit.canCall, remainingSeconds: rateLimit.remainingSeconds };
     }));
-    return { modules: results };
+
+    const payload = { modules: results };
+
+    // Cache for 30 seconds
+    try {
+      await this.redisLock.cacheSyncStatus(payload, 30);
+    } catch (err) {
+      this.logger.warn(`[Redis] Status cache write failed: ${err.message}`);
+    }
+
+    return payload;
   }
 
   async getSyncLogs(filters: { page?: number; limit?: number; module?: string; shelterId?: string; status?: string }) {

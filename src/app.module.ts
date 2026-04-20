@@ -29,6 +29,7 @@ import { PassesModule } from './modules/passes/passes.module';
 import { RolesModule } from './modules/roles/roles.module';
 import { MemberPlansModule } from './modules/member-plans/member-plans.module';
 import { GeoModule } from './modules/geo/geo.module';
+import { RedisModule } from './modules/redis/redis.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -57,6 +58,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
       }),
       inject: [ConfigService],
     }),
+    RedisModule,
     AuthModule,
     RoomsModule,
     AttendanceModule,

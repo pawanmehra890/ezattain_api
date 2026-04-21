@@ -1,4 +1,4 @@
-import { IsNumber, IsString, IsNotEmpty, IsOptional, Matches, IsEmail } from 'class-validator';
+import { IsNumber, IsString, IsNotEmpty, IsOptional, Matches, IsEmail, IsUUID } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class AddUserDto {
@@ -49,4 +49,9 @@ export class AddUserDto {
   @IsString()
   @IsOptional()
   caresId?: string;
+
+  @ApiPropertyOptional({ example: 'a59fd7fb-7656-495b-85fb-ca5852eea971', description: 'Shelter/facility UUID (auto-set from JWT for shelter users)' })
+  @IsUUID()
+  @IsOptional()
+  shelterId?: string;
 }

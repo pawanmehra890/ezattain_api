@@ -223,7 +223,7 @@ export class UsersService {
     const response = await firstValueFrom(this.httpService.post(`${baseUrl}/addUser`, requestBody));
     if (response.data.result !== 200) throw new Error(`External API error: ${response.data.msg} (errCode: ${response.data.errCode})`);
 
-    const userData: any = { id: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: addUserDto.caresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId };
+    const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: addUserDto.caresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId };
 
     if (existing) { Object.assign(existing, userData); const updated = await this.userRepo.save(existing); return { message: 'User added to external API and updated in local database', externalApiResponse: response.data, localUser: updated }; }
     const created = await this.userRepo.save(this.userRepo.create(userData));

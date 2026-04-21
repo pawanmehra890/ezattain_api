@@ -36,7 +36,7 @@ export class DepartmentsController {
 
     @Post('sync-now')
     @UseGuards(RolesGuard)
-    @Roles('admin')
+    @Roles('admin', 'shelter')
     @HttpCode(HttpStatus.ACCEPTED)
     @ApiOperation({ summary: 'Manually trigger departments sync from external device API' })
     @ApiResponse({ status: 202, description: 'Sync started in background' })

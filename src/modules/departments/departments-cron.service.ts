@@ -77,6 +77,7 @@ export class DepartmentCronService {
             for (const shelter of shelters) {
                 try {
                     this.logger.log(`Syncing departments for shelter: ${shelter.name} (${shelter.code})`);
+                    this.logger.log(shelter.token || null, shelter.customerId || null, shelter.id.toString());
                     const shelterSynced = await this.syncDepartmentDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id.toString());
                     totalSyncedAllShelters += shelterSynced;
                 } catch (error) {
@@ -107,10 +108,12 @@ export class DepartmentCronService {
             const pageStartTime = Date.now();
             let url = '';
             try {
+                this.logger.log(finalApiToken, finalCustomerId, shelterId);
                 url = `${baseUrl}/getDepartment?apiToken=${finalApiToken}&cusId=${finalCustomerId}&startDate=${currentDate}&endDate=${currentDate}&pageNum=${pageNum}&limit=${pageLimit}`;
                 // Throttle — enforce global min gap between all Yunatt API calls
                 await this.yunattThrottle.acquireSlot(`departments:${shelterId}:page${pageNum}`);
                 const response = await firstValueFrom(this.httpService.get<YunattDepartmentApiResponse>(url));
+                this.logger.log(response.data);
                 const pageEndTime = Date.now();
 
                 await this.logSyncAttempt({
@@ -136,6 +139,10 @@ export class DepartmentCronService {
                     throw new Error(`API error: ${response.data.msg} (errCode: ${response.data.errCode})`);
                 }
 
+                this.logger.log(response.data.data);
+                this.logger.log(response.data.data.length);
+                this.logger.log(!response.data.data || response.data.data.length === 0);
+
                 if (!response.data.data || response.data.data.length === 0) { hasMore = false; break; }
 
                 const departmentRecords: CreateDepartmentDto[] = response.data.data.map((record) => ({
@@ -151,10 +158,11 @@ export class DepartmentCronService {
                 } as CreateDepartmentDto));
 
                 const result = await this.departmentsService.bulkCreate({ rows: departmentRecords }, shelterId || undefined);
+                this.logger.log("Result: ", result);
                 totalSynced += result.results.created + result.results.updated;
 
                 // Record successful sync timestamp in Redis
-                await this.redisLock.recordSyncTimestamp(this.MODULE, shelterId || undefined).catch(() => {});
+                await this.redisLock.recordSyncTimestamp(this.MODULE, shelterId || undefined).catch(() => { });
 
                 if (response.data.data.length < pageLimit) { hasMore = false; } else { pageNum++; }
                 // No fixed sleep — rate-limit backoff only in catch

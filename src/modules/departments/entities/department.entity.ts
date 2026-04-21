@@ -4,9 +4,11 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
+  Unique,
 } from 'typeorm';
 
 @Entity('departments')
+@Unique('UQ_department_customer', ['customerId', 'departmentId'])
 export class Department {
   @PrimaryGeneratedColumn('uuid')
   id: string;

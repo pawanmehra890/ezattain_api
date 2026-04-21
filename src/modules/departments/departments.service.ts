@@ -50,8 +50,8 @@ export class DepartmentsService {
                 .into('departments')
                 .values(values)
                 .orUpdate(
-                    ['name', 'code', 'phone', 'remark', 'parentId', 'customerId', ...(shelterId ? ['shelterId'] : [])],
-                    ['departmentId'],
+                    ['name', 'code', 'phone', 'remark', 'parentId', 'shelterId'],
+                    ['customerId', 'departmentId'],
                 )
                 .execute();
             results.updated += bulkCreateDto.rows.length;

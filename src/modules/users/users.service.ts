@@ -470,14 +470,15 @@ export class UsersService {
     const user = await this.userRepo.findOne({ where: [{ email: client.email, ...userWhere }, { phone: client.phone, ...userWhere }] });
     if (!user) return { client: { id: client.id, fullName: client.fullName, email: client.email, phone: client.phone }, user: null, bedHistory: [], message: 'No user found for this client' };
 
-    const enrollIdNum = parseInt(String(user.enrollId || user.id), 10);
+    const enrollIdNum = parseInt(String(user.enrollId), 10);
+    if (isNaN(enrollIdNum)) throw new BadRequestException(`User found but enrollId is not a valid number: ${user.enrollId}`);
     return this._buildBedHistory(user, client, enrollIdNum, shelterId);
   }
 
   async getBedHistoryByEnrollId(enrollId: string | number, shelterId?: string) {
     const enrollIdNum = typeof enrollId === 'string' ? parseInt(enrollId, 10) : enrollId;
     if (isNaN(enrollIdNum)) throw new BadRequestException(`Invalid enrollId: ${enrollId}`);
-    const qb = this.userRepo.createQueryBuilder('u').where('u."enrollId" = :e OR u.id = :id', { e: String(enrollId), id: enrollIdNum });
+    const qb = this.userRepo.createQueryBuilder('u').where('u."enrollId" = :e', { e: String(enrollId) });
     if (shelterId) qb.andWhere('u.shelterId = :shelterId', { shelterId });
     const user = await qb.getOne();
     if (!user) throw new BadRequestException(`User with enrollId ${enrollId} not found`);
@@ -495,7 +496,11 @@ export class UsersService {
 
     const [checkInHistory, attendanceHistory] = await Promise.all([
       histQb(this.checkInCheckOutRepo).orderBy('r.attendanceTime', 'DESC').getMany(),
-      this.attendanceRepo.createQueryBuilder('a').where('(a."enrollId" = :e OR a."enrollId" = :es) AND a.source = :src AND a."roomNumber" IS NOT NULL', { e: enrollIdNum, es: String(enrollIdNum), src: 'manual' }).andWhere(shelterId ? 'a.shelterId = :shelterId' : '1=1', shelterId ? { shelterId } : {}).orderBy('a.arriveTimeStr', 'DESC').getMany(),
+      this.attendanceRepo.createQueryBuilder('a')
+        .where('(a."enrollId" = :e OR a."enrollId" = :es) AND a.source = :src AND a."roomNumber" IS NOT NULL', { e: enrollIdNum, es: String(enrollIdNum), src: 'manual' })
+        .andWhere(shelterId ? 'a.shelterId = :shelterId' : '1=1', shelterId ? { shelterId } : {})
+        .orderBy('a.arriveTimeStr', 'DESC')
+        .getMany(),
     ]);
 
     // Current bed
@@ -504,17 +509,90 @@ export class UsersService {
     const rooms = await roomQb.getMany();
     let currentBed: any = null;
     for (const room of rooms) {
-      const bed = (room.beds || []).find((b: any) => { const e = typeof b.assignedUserId === 'string' ? parseInt(b.assignedUserId, 10) : b.assignedUserId; return e === enrollIdNum; });
-      if (bed) { currentBed = { roomId: room.id, roomNumber: room.roomNumber, bedNumber: bed.bedNumber, floor: room.floor, status: bed.assignedUserId ? 'occupied' : (bed.status || 'vacant') }; break; }
+      const bed = (room.beds || []).find((b: any) => {
+        const e = typeof b.assignedUserId === 'string' ? parseInt(b.assignedUserId, 10) : b.assignedUserId;
+        return e === enrollIdNum;
+      });
+      if (bed) {
+        currentBed = { roomId: room.id, roomNumber: room.roomNumber, bedNumber: bed.bedNumber, floor: room.floor, status: bed.assignedUserId ? 'occupied' : (bed.status || 'vacant') };
+        break;
+      }
     }
 
+    // Safe date parser — always returns a valid Date or null
+    const safeDate = (val: any): Date | null => {
+      if (!val) return null;
+      const d = val instanceof Date ? val : new Date(val);
+      return isNaN(d.getTime()) ? null : d;
+    };
+
     const historyMap = new Map<string, any>();
-    checkInHistory.forEach(r => { const k = `${r.roomNumber}-${r.bedNumber}-${r.attendanceTime}`; if (!historyMap.has(k)) historyMap.set(k, { roomNumber: r.roomNumber, bedNumber: r.bedNumber, action: r.action, attendanceTime: r.attendanceTime, userName: r.userName, enrollId: r.enrollId, source: 'check-in-check-out' }); });
-    attendanceHistory.forEach(r => { const k = `${r.roomNumber}-${r.bedNumber}-${r.arriveTime || r.arriveTimeStr}`; if (!historyMap.has(k)) historyMap.set(k, { roomNumber: r.roomNumber, bedNumber: r.bedNumber, action: r.inout === 0 ? 'check-in' : 'check-out', attendanceTime: r.arriveTime ? new Date(r.arriveTime) : new Date(r.arriveTimeStr || ''), arriveTimeStr: r.arriveTimeStr, userName: r.staffName, enrollId: r.enrollId, source: 'attendance' }); });
-    if (currentBed && !historyMap.has(`${currentBed.roomNumber}-${currentBed.bedNumber}-current`)) historyMap.set(`${currentBed.roomNumber}-${currentBed.bedNumber}-current`, { ...currentBed, action: 'assigned', attendanceTime: new Date(), userName: user.name, enrollId: enrollIdNum, source: 'current-assignment', isCurrent: true });
 
-    const bedHistory = Array.from(historyMap.values()).sort((a, b) => new Date(b.attendanceTime).getTime() - new Date(a.attendanceTime).getTime());
+    checkInHistory.forEach(r => {
+      const ts = safeDate(r.attendanceTime);
+      const k = `${r.roomNumber}-${r.bedNumber}-${ts?.toISOString() ?? 'unknown'}`;
+      if (!historyMap.has(k)) {
+        historyMap.set(k, {
+          roomNumber: r.roomNumber,
+          bedNumber: r.bedNumber,
+          action: r.action,
+          attendanceTime: ts ?? new Date(),
+          userName: r.userName,
+          enrollId: r.enrollId,
+          source: 'check-in-check-out',
+        });
+      }
+    });
 
-    return { user: { id: user.id, enrollId: user.enrollId, name: user.name, email: user.email, phone: user.phone }, client: client ? { id: client.id, fullName: client.fullName, email: client.email, phone: client.phone } : null, currentBed, bedHistory };
+    attendanceHistory.forEach(r => {
+      // arriveTime is a bigint (ms epoch); arriveTimeStr is a formatted string fallback
+      let ts: Date | null = null;
+      if (r.arriveTime) {
+        const epoch = typeof r.arriveTime === 'string' ? parseInt(r.arriveTime, 10) : r.arriveTime;
+        if (!isNaN(epoch)) ts = new Date(epoch);
+      }
+      if (!ts) ts = safeDate(r.arriveTimeStr);
+
+      const k = `${r.roomNumber}-${r.bedNumber}-${ts?.toISOString() ?? r.arriveTimeStr ?? 'unknown'}`;
+      if (!historyMap.has(k)) {
+        historyMap.set(k, {
+          roomNumber: r.roomNumber,
+          bedNumber: r.bedNumber,
+          action: r.inout === 0 ? 'check-in' : 'check-out',
+          attendanceTime: ts ?? new Date(),
+          arriveTimeStr: r.arriveTimeStr,
+          userName: r.staffName,
+          enrollId: r.enrollId,
+          source: 'attendance',
+        });
+      }
+    });
+
+    if (currentBed && !historyMap.has(`${currentBed.roomNumber}-${currentBed.bedNumber}-current`)) {
+      historyMap.set(`${currentBed.roomNumber}-${currentBed.bedNumber}-current`, {
+        ...currentBed,
+        action: 'assigned',
+        attendanceTime: new Date(),
+        userName: user.name,
+        enrollId: enrollIdNum,
+        source: 'current-assignment',
+        isCurrent: true,
+      });
+    }
+
+    const bedHistory = Array.from(historyMap.values()).sort((a, b) => {
+      const ta = a.attendanceTime instanceof Date ? a.attendanceTime.getTime() : new Date(a.attendanceTime || 0).getTime();
+      const tb = b.attendanceTime instanceof Date ? b.attendanceTime.getTime() : new Date(b.attendanceTime || 0).getTime();
+      const safeA = isNaN(ta) ? 0 : ta;
+      const safeB = isNaN(tb) ? 0 : tb;
+      return safeB - safeA;
+    });
+
+    return {
+      user: { id: user.id, enrollId: user.enrollId, name: user.name, email: user.email, phone: user.phone },
+      client: client ? { id: client.id, fullName: client.fullName, email: client.email, phone: client.phone } : null,
+      currentBed,
+      bedHistory,
+    };
   }
 }

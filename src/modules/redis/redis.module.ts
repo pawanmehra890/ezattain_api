@@ -1,8 +1,8 @@
 import { Module, Global } from '@nestjs/common';
-import { InjectRedis, RedisModule as IoRedisModule } from '@nestjs-modules/ioredis';
-import Redis from 'ioredis';
+import { RedisModule as IoRedisModule } from '@nestjs-modules/ioredis';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { RedisLockService } from './redis-lock.service';
+import { YunattThrottleService } from './yunatt-throttle.service';
 
 @Global()
 @Module({
@@ -16,7 +16,7 @@ import { RedisLockService } from './redis-lock.service';
       inject: [ConfigService],
     }),
   ],
-  providers: [RedisLockService],
-  exports: [IoRedisModule, RedisLockService],
+  providers: [RedisLockService, YunattThrottleService],
+  exports: [IoRedisModule, RedisLockService, YunattThrottleService],
 })
 export class RedisModule {}

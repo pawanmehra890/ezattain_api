@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { MonthReportsService } from './month-reports.service';
 import { CreateMonthReportDto } from './dto/create-month-report.dto';
 import { RedisLockService } from '../redis/redis-lock.service';
+import { YunattThrottleService } from '../redis/yunatt-throttle.service';
 
 interface YunattMonthReportApiResponse {
   result: number; errCode: number; msg: string;
@@ -33,6 +34,7 @@ export class MonthReportsCronService {
     private readonly configService: ConfigService,
     private readonly monthReportsService: MonthReportsService,
     private readonly redisLock: RedisLockService,
+    private readonly yunattThrottle: YunattThrottleService,
   ) { }
 
   @Cron('0 10 * * * *', { name: 'sync-month-reports' }) // Every hour at minute :10 (staggered)
@@ -60,12 +62,13 @@ export class MonthReportsCronService {
       while (hasMore) {
         try {
           const url = `${baseUrl}/getMonthReport?apiToken=${apiToken}&cusId=${customerId}&month=${currentMonth}&pageNum=${pageNum}&limit=${pageLimit}`;
+          await this.yunattThrottle.acquireSlot(`month-reports:page${pageNum}`);
           const response = await firstValueFrom(this.httpService.get<YunattMonthReportApiResponse>(url));
 
           if (response.data.result !== 200) {
             if (response.data.errCode === 400005) {
-              this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — waiting 30s`);
-              await new Promise(r => setTimeout(r, 30000));
+              this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — applying global backoff 30s`);
+              await this.yunattThrottle.applyRateLimitBackoff(30000);
             } else {
               await new Promise(r => setTimeout(r, 10000));
             }

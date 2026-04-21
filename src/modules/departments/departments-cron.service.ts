@@ -10,6 +10,7 @@ import { CreateDepartmentDto } from './dto/create-department.dto';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
 import { RedisLockService } from '../redis/redis-lock.service';
+import { YunattThrottleService } from '../redis/yunatt-throttle.service';
 
 interface YunattDepartmentApiResponse {
     result: number;
@@ -40,6 +41,7 @@ export class DepartmentCronService {
         private readonly configService: ConfigService,
         private readonly departmentsService: DepartmentsService,
         private readonly redisLock: RedisLockService,
+        private readonly yunattThrottle: YunattThrottleService,
         @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
         @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
     ) { }
@@ -106,6 +108,8 @@ export class DepartmentCronService {
             let url = '';
             try {
                 url = `${baseUrl}/getDepartment?apiToken=${finalApiToken}&cusId=${finalCustomerId}&startDate=${currentDate}&endDate=${currentDate}&pageNum=${pageNum}&limit=${pageLimit}`;
+                // Throttle — enforce global min gap between all Yunatt API calls
+                await this.yunattThrottle.acquireSlot(`departments:${shelterId}:page${pageNum}`);
                 const response = await firstValueFrom(this.httpService.get<YunattDepartmentApiResponse>(url));
                 const pageEndTime = Date.now();
 
@@ -124,8 +128,8 @@ export class DepartmentCronService {
 
                 if (response.data.result !== 200) {
                     if (response.data.errCode === 400005) {
-                        this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — waiting 30s before retry`);
-                        await new Promise(resolve => setTimeout(resolve, 30000));
+                        this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — applying global backoff 30s`);
+                        await this.yunattThrottle.applyRateLimitBackoff(30000);
                     } else {
                         await new Promise(resolve => setTimeout(resolve, 10000));
                     }

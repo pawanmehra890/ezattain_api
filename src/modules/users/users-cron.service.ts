@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { RedisLockService } from '../redis/redis-lock.service';
+import { YunattThrottleService } from '../redis/yunatt-throttle.service';
 
 interface YunattUserApiResponse {
   result: number; errCode: number; msg: string;
@@ -34,6 +35,7 @@ export class UsersCronService {
     private readonly configService: ConfigService,
     private readonly usersService: UsersService,
     private readonly redisLock: RedisLockService,
+    private readonly yunattThrottle: YunattThrottleService,
   ) { }
 
   @Cron('0 4 * * * *', { name: 'sync-users' }) // Every hour at minute :04 (staggered)
@@ -62,11 +64,12 @@ export class UsersCronService {
       while (hasMore) {
         try {
           const url = `${baseUrl}/getUser?apiToken=${apiToken}&cusId=${customerId}&startDate=${currentDate}&endDate=${currentDate}&pageNum=${pageNum}&limit=${pageLimit}`;
+          await this.yunattThrottle.acquireSlot(`users:page${pageNum}`);
           const response = await firstValueFrom(this.httpService.get<YunattUserApiResponse>(url));
 
           if (response.data.result !== 200) {
             if (response.data.errCode === 400005) {
-              await new Promise(r => setTimeout(r, 10000));
+              await this.yunattThrottle.applyRateLimitBackoff(30000);
               throw new Error('Rate limit error: Too many requests.');
             }
             throw new Error(`API error: ${response.data.msg} (errCode: ${response.data.errCode})`);

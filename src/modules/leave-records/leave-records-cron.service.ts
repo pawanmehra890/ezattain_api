@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { LeaveRecordsService } from './leave-records.service';
 import { CreateLeaveRecordDto } from './dto/create-leave-record.dto';
 import { RedisLockService } from '../redis/redis-lock.service';
+import { YunattThrottleService } from '../redis/yunatt-throttle.service';
 
 interface YunattLeaveRecordApiResponse {
   result: number; errCode: number; msg: string;
@@ -29,6 +30,7 @@ export class LeaveRecordsCronService {
     private readonly configService: ConfigService,
     private readonly leaveRecordsService: LeaveRecordsService,
     private readonly redisLock: RedisLockService,
+    private readonly yunattThrottle: YunattThrottleService,
   ) { }
 
   @Cron('0 6,36 * * * *', { name: 'sync-leave-records' }) // Every 30 min at :06 and :36 (staggered)
@@ -57,12 +59,13 @@ export class LeaveRecordsCronService {
       while (hasMore) {
         try {
           const url = `${baseUrl}/getLeaveRecord?apiToken=${apiToken}&cusId=${customerId}&startdate=${currentDate}&enddate=${currentDate}&pageNum=${pageNum}&limit=${pageLimit}`;
+          await this.yunattThrottle.acquireSlot(`leave-records:page${pageNum}`);
           const response = await firstValueFrom(this.httpService.get<YunattLeaveRecordApiResponse>(url));
 
           if (response.data.result !== 200) {
             if (response.data.errCode === 400005) {
-              this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — waiting 30s`);
-              await new Promise(r => setTimeout(r, 30000));
+              this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — applying global backoff 30s`);
+              await this.yunattThrottle.applyRateLimitBackoff(30000);
             } else {
               await new Promise(r => setTimeout(r, 10000));
             }

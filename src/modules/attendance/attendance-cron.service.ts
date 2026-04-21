@@ -11,6 +11,7 @@ import { Device } from '../devices/entities/device.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
 import { RedisLockService } from '../redis/redis-lock.service';
+import { YunattThrottleService } from '../redis/yunatt-throttle.service';
 
 interface YunattApiResponse {
   result: number; errCode: number; msg: string;
@@ -37,6 +38,7 @@ export class AttendanceCronService {
     private readonly configService: ConfigService,
     private readonly attendanceService: AttendanceService,
     private readonly redisLock: RedisLockService,
+    private readonly yunattThrottle: YunattThrottleService,
     @InjectRepository(Device) private deviceRepo: Repository<Device>,
     @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
     @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
@@ -118,6 +120,8 @@ export class AttendanceCronService {
       let url = '';
       try {
         url = `${baseUrl}/getCardRecord?apiToken=${finalApiToken}&cusId=${finalCustomerId}&startdate=${currentDate}&enddate=${endDate}&pageNum=${pageNum}&limit=${pageLimit}&queryPic=0`;
+        // Throttle — enforce global min gap between all Yunatt API calls
+        await this.yunattThrottle.acquireSlot(`attendance:${shelterId}:page${pageNum}`);
         const response = await firstValueFrom(this.httpService.get<YunattApiResponse>(url));
         const pageEndTime = Date.now();
 
@@ -125,8 +129,8 @@ export class AttendanceCronService {
 
         if (response.data.result !== 200) {
           if (response.data.errCode === 400005) {
-            this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — waiting 30s before retry`);
-            await new Promise(r => setTimeout(r, 30000));
+            this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — applying global backoff 30s`);
+            await this.yunattThrottle.applyRateLimitBackoff(30000);
           } else {
             await new Promise(r => setTimeout(r, 10000));
           }

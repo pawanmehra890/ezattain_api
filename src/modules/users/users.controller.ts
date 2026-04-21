@@ -197,7 +197,7 @@ export class UsersController {
   @ApiResponse({ status: 202, description: 'Sync started in background' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async syncNow() {
-    this.usersCronService.triggerSync().catch(() => {});
+    this.usersCronService.triggerSync().catch(() => { });
     return { message: 'Users sync started', status: 'running' };
   }
 

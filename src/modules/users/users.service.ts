@@ -74,8 +74,8 @@ export class UsersService {
           .values(withId.map(r => ({ ...r, staffUserId: Number(r.id) })) as any[])
           .orUpdate(
             ['enrollId', 'staffNumber', 'name', 'departmentId', 'staffStatus',
-             'sex', 'email', 'phone', 'mobile', 'idNumber', 'icCard', 'punchPwd',
-             'leave', 'leaveType', 'leaveDate', 'photo', 'customerId'],
+              'sex', 'email', 'phone', 'mobile', 'idNumber', 'icCard', 'punchPwd',
+              'leave', 'leaveType', 'leaveDate', 'photo', 'customerId'],
             ['staffUserId'],
           )
           .execute();
@@ -247,36 +247,105 @@ export class UsersService {
   }
 
   async removeUser(removeUserDto: RemoveUserDto) {
-    if (!removeUserDto.enrollId?.length) throw new BadRequestException('enrollId array is required');
-    await this.checkRateLimit('CLIENTS');
-
-    const firstId = removeUserDto.enrollId[0];
-    const firstIdNum = typeof firstId === 'number' ? firstId : parseInt(String(firstId), 10);
-    const firstUser = await this.userRepo.createQueryBuilder('u').where('u."enrollId" = :e OR u.id = :id', { e: String(firstId), id: firstIdNum }).getOne();
-    const shelter = firstUser?.shelterId ? await this.shelterRepo.findOne({ where: { id: firstUser.shelterId } }) : null;
-    const { baseUrl, apiToken, customerId } = this.getShelterCredentials(shelter);
-
-    const cusIdValue = parseInt(customerId, 10);
-    if (isNaN(cusIdValue)) throw new Error(`Invalid customer ID: ${customerId}`);
-
-    let externalApiSuccess = false, externalApiResponse: any = null, externalApiError: string | null = null;
-    try {
-      const response = await firstValueFrom(this.httpService.post(`${baseUrl}/removeUser`, { apiToken, cusId: cusIdValue, enrollId: removeUserDto.enrollId }));
-      if (response.data.result !== 200) { externalApiError = `External API error: ${response.data.msg}`; }
-      else { externalApiSuccess = true; externalApiResponse = response.data; }
-    } catch (e: any) { externalApiError = e.message; }
-
-    const removedUsers: number[] = [], notFoundUsers: number[] = [];
-    for (const enrollId of removeUserDto.enrollId) {
-      const idNum = typeof enrollId === 'number' ? enrollId : parseInt(String(enrollId), 10);
-      const user = await this.userRepo.createQueryBuilder('u').where('u."enrollId" = :e OR u.id = :id', { e: String(enrollId), id: idNum }).getOne();
-      if (user) { await this.userRepo.remove(user); removedUsers.push(enrollId); }
-      else notFoundUsers.push(enrollId);
+    if (!removeUserDto.enrollId?.length) {
+      throw new BadRequestException('enrollId array is required');
     }
 
-    if (!externalApiSuccess && removedUsers.length === 0) throw new Error(`Failed to remove users: ${externalApiError}`);
-    const result: any = { message: externalApiSuccess ? 'Users removed from external API and local database' : 'Users removed from local database (external API failed)', localDatabase: { removed: removedUsers, notFound: notFoundUsers, totalRequested: removeUserDto.enrollId.length, totalRemoved: removedUsers.length, totalNotFound: notFoundUsers.length } };
-    if (externalApiSuccess) result.externalApiResponse = externalApiResponse; else result.externalApiError = externalApiError;
+    await this.checkRateLimit('CLIENTS');
+
+    // Get first user using enrollId only (NOT UUID)
+    const firstEnrollId = String(removeUserDto.enrollId[0]);
+
+    const firstUser = await this.userRepo
+      .createQueryBuilder('u')
+      .where('u."enrollId" = :enrollId', { enrollId: firstEnrollId })
+      .getOne();
+
+    const shelter = firstUser?.shelterId
+      ? await this.shelterRepo.findOne({
+        where: { id: firstUser.shelterId },
+      })
+      : null;
+
+    const { baseUrl, apiToken, customerId } =
+      this.getShelterCredentials(shelter);
+
+    const cusIdValue = parseInt(customerId, 10);
+
+    if (isNaN(cusIdValue)) {
+      throw new Error(`Invalid customer ID: ${customerId}`);
+    }
+
+    let externalApiSuccess = false;
+    let externalApiResponse: any = null;
+    let externalApiError: string | null = null;
+
+    // Call external API
+    try {
+      const response = await firstValueFrom(
+        this.httpService.post(`${baseUrl}/removeUser`, {
+          apiToken,
+          cusId: cusIdValue,
+          enrollId: removeUserDto.enrollId,
+        }),
+      );
+
+      if (response.data.result !== 200) {
+        externalApiError = `External API error: ${response.data.msg}`;
+      } else {
+        externalApiSuccess = true;
+        externalApiResponse = response.data;
+      }
+    } catch (e: any) {
+      externalApiError = e.message;
+    }
+
+    const removedUsers: (string | number)[] = [];
+    const notFoundUsers: (string | number)[] = [];
+
+    // Remove local users using enrollId only
+    for (const enrollId of removeUserDto.enrollId) {
+      const enrollIdStr = String(enrollId);
+
+      const user = await this.userRepo
+        .createQueryBuilder('u')
+        .where('u."enrollId" = :enrollId', {
+          enrollId: enrollIdStr,
+        })
+        .getOne();
+
+      if (user) {
+        await this.userRepo.remove(user);
+        removedUsers.push(enrollId);
+      } else {
+        notFoundUsers.push(enrollId);
+      }
+    }
+
+    if (!externalApiSuccess && removedUsers.length === 0) {
+      throw new Error(`Failed to remove users: ${externalApiError}`);
+    }
+
+    const result: any = {
+      message: externalApiSuccess
+        ? 'Users removed from external API and local database'
+        : 'Users removed from local database (external API failed)',
+
+      localDatabase: {
+        removed: removedUsers,
+        notFound: notFoundUsers,
+        totalRequested: removeUserDto.enrollId.length,
+        totalRemoved: removedUsers.length,
+        totalNotFound: notFoundUsers.length,
+      },
+    };
+
+    if (externalApiSuccess) {
+      result.externalApiResponse = externalApiResponse;
+    } else {
+      result.externalApiError = externalApiError;
+    }
+
     return result;
   }
 
@@ -296,7 +365,7 @@ export class UsersService {
     if (isNaN(cusIdValue)) throw new Error(`Invalid customer ID`);
 
     const extBody: any = { apiToken, cusId: cusIdValue, enrollId: updateUserDto.enrollId };
-    ['staffNumber','name','departmentId','punchPwd'].forEach(f => { if ((updateUserDto as any)[f] !== undefined) extBody[f] = (updateUserDto as any)[f]; });
+    ['staffNumber', 'name', 'departmentId', 'punchPwd'].forEach(f => { if ((updateUserDto as any)[f] !== undefined) extBody[f] = (updateUserDto as any)[f]; });
 
     let externalApiSuccess = false, externalApiResponse: any = null, externalApiError: string | null = null;
     try {
@@ -306,7 +375,7 @@ export class UsersService {
     } catch (e: any) { externalApiError = e.message; }
 
     const updateData: any = {};
-    ['staffNumber','name','departmentId','punchPwd','email','phone','idNumber','mobile','sex','address'].forEach(f => { if ((updateUserDto as any)[f] !== undefined) updateData[f] = (updateUserDto as any)[f]; });
+    ['staffNumber', 'name', 'departmentId', 'punchPwd', 'email', 'phone', 'idNumber', 'mobile', 'sex', 'address'].forEach(f => { if ((updateUserDto as any)[f] !== undefined) updateData[f] = (updateUserDto as any)[f]; });
     if (updateUserDto.gender !== undefined) updateData.sex = updateUserDto.gender === 'Male' ? '0' : updateUserDto.gender === 'Female' ? '1' : updateUserDto.gender;
     if ((updateUserDto as any).caresId !== undefined) {
       const dup = await this.userRepo.findOne({ where: { icCard: (updateUserDto as any).caresId } });

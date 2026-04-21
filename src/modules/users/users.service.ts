@@ -220,14 +220,30 @@ export class UsersService {
     }
 
     const requestBody = { apiToken, cusId: parseInt(customerId, 10), enrollId: addUserDto.enrollId, staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd };
+
+    // If user already exists locally, skip Yunatt addUser call (enrollId already registered on device)
+    // and just update the local record with any new fields
+    if (existing) {
+      const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: addUserDto.caresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId };
+      Object.assign(existing, userData);
+      const updated = await this.userRepo.save(existing);
+      return { message: 'User already registered on device — local record updated', localUser: updated };
+    }
+
+    // New user — register on Yunatt device first
     const response = await firstValueFrom(this.httpService.post(`${baseUrl}/addUser`, requestBody));
-    if (response.data.result !== 200) throw new Error(`External API error: ${response.data.msg} (errCode: ${response.data.errCode})`);
+    if (response.data.result !== 200) {
+      if (response.data.errCode === 400001) {
+        // enrollId exists on Yunatt but not locally — save locally and return success
+        this.logger.warn(`[addUser] enrollId ${addUserDto.enrollId} exists on Yunatt (errCode 400001) — saving locally only`);
+      } else {
+        throw new Error(`External API error: ${response.data.msg} (errCode: ${response.data.errCode})`);
+      }
+    }
 
     const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: addUserDto.caresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId };
-
-    if (existing) { Object.assign(existing, userData); const updated = await this.userRepo.save(existing); return { message: 'User added to external API and updated in local database', externalApiResponse: response.data, localUser: updated }; }
     const created = await this.userRepo.save(this.userRepo.create(userData));
-    return { message: 'User added to external API and saved to local database', externalApiResponse: response.data, localUser: created };
+    return { message: 'User added successfully', externalApiResponse: response.data, localUser: created };
   }
 
   async removeUser(removeUserDto: RemoveUserDto) {

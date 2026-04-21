@@ -7,6 +7,11 @@ export class UpdateWorkOrderCategoryDto {
   @IsOptional()
   name?: string;
 
+  @ApiPropertyOptional({ example: 'Handles electrical repairs and installations', description: 'Updated description' })
+  @IsString()
+  @IsOptional()
+  description?: string;
+
   @ApiPropertyOptional({ example: false, description: 'Toggle active status' })
   @IsBoolean()
   @IsOptional()

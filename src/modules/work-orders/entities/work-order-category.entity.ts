@@ -14,6 +14,9 @@ export class WorkOrderCategory {
   @Column()
   name: string;
 
+  @Column({ nullable: true, type: 'text' })
+  description?: string;
+
   @Column({ default: true })
   isActive: boolean;
 

@@ -7,6 +7,11 @@ export class CreateWorkOrderCategoryDto {
   @IsNotEmpty()
   name: string;
 
+  @ApiPropertyOptional({ example: 'Handles all plumbing related work orders', description: 'Optional description of the category' })
+  @IsString()
+  @IsOptional()
+  description?: string;
+
   @ApiPropertyOptional({ example: true, description: 'Whether this category is active (default: true)' })
   @IsBoolean()
   @IsOptional()

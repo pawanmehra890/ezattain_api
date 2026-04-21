@@ -16,7 +16,7 @@ export class WorkOrderCategoryService {
 
     async create(createCategoryDto: CreateWorkOrderCategoryDto, shelterId: string) {
         if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
-        const category = this.categoryRepo.create({ name: createCategoryDto.name, isActive: createCategoryDto.isActive ?? true, shelterId });
+        const category = this.categoryRepo.create({ name: createCategoryDto.name, description: createCategoryDto.description, isActive: createCategoryDto.isActive ?? true, shelterId });
         const saved = await this.categoryRepo.save(category);
         this.logger.log(`Work order category created: ${saved.id} for shelter ${shelterId}`);
         return saved;
@@ -46,6 +46,7 @@ export class WorkOrderCategoryService {
         const category = await this.categoryRepo.findOne({ where: { id, shelterId } });
         if (!category) throw new NotFoundException(`Category with ID ${id} not found`);
         if (updateCategoryDto.name !== undefined) category.name = updateCategoryDto.name;
+        if (updateCategoryDto.description !== undefined) category.description = updateCategoryDto.description;
         if (updateCategoryDto.isActive !== undefined) category.isActive = updateCategoryDto.isActive;
         const updated = await this.categoryRepo.save(category);
         this.logger.log(`Work order category updated: ${id}`);

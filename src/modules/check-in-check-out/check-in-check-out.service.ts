@@ -124,7 +124,7 @@ export class CheckInCheckOutService {
     const attendanceTime = checkInDto.attendanceTime ? new Date(checkInDto.attendanceTime) : new Date();
     const creatorInfo = await this.getCreatorInfo(requestUser);
     const passCoverage = await this.getPassCoverageForArrival(checkInDto.enrollId, shelterId, attendanceTime);
-    const uniqueId = Date.now() * 1000 + checkInDto.enrollId;
+    const uniqueId = Date.now();
 
     const attendanceRecord = this.attendanceRepo.create({
       attendanceId: uniqueId, staffId: checkInDto.enrollId, staffNumber: user.staffNumber || String(checkInDto.enrollId),
@@ -158,7 +158,7 @@ export class CheckInCheckOutService {
 
     const attendanceTime = checkOutDto.attendanceTime ? new Date(checkOutDto.attendanceTime) : new Date();
     const creatorInfo = await this.getCreatorInfo(requestUser);
-    const uniqueId = Date.now() * 1000 + checkOutDto.enrollId;
+    const uniqueId = Date.now();
 
     const attendanceRecord = this.attendanceRepo.create({
       attendanceId: uniqueId, staffId: checkOutDto.enrollId, staffNumber: user.staffNumber || String(checkOutDto.enrollId),

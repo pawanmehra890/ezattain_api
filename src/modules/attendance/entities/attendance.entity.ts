@@ -11,8 +11,8 @@ export class Attendance {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ type: 'int' })
-  attendanceId: number; // renamed from 'id' to avoid PK conflict
+  @Column({ type: 'bigint' })
+  attendanceId: number; // renamed from 'id' to avoid PK conflict; uses bigint to accommodate timestamp-based IDs
 
   @Column({ type: 'int' })
   staffId: number;

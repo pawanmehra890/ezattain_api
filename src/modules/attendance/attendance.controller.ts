@@ -81,17 +81,14 @@ export class AttendanceController {
   }
 
   @Post('sync-now')
-  @HttpCode(HttpStatus.OK)
+  @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Manually trigger attendance sync from external device API' })
-  @ApiResponse({ status: 200, description: 'Sync triggered successfully' })
+  @ApiResponse({ status: 202, description: 'Sync started in background' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async syncNow() {
-    try {
-      await this.attendanceCronService.triggerSync();
-      return { message: 'Sync triggered successfully' };
-    } catch (error) {
-      throw ApiErrorHandler.handleSyncError(error);
-    }
+    // Fire-and-forget — sync runs in background, respond immediately
+    this.attendanceCronService.triggerSync().catch(() => {});
+    return { message: 'Attendance sync started', status: 'running' };
   }
 
   @Post('backfill-shelter-ids')

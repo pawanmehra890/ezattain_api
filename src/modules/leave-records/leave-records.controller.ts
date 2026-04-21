@@ -26,17 +26,13 @@ export class LeaveRecordsController {
   ) { }
 
   @Post('sync-now')
-  @HttpCode(HttpStatus.OK)
+  @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Manually trigger leave-records sync from external device API' })
-  @ApiResponse({ status: 200, description: 'Sync triggered successfully' })
+  @ApiResponse({ status: 202, description: 'Sync started in background' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async syncNow() {
-    try {
-      await this.leaveRecordsCronService.triggerSync();
-      return { message: 'Sync triggered successfully' };
-    } catch (error) {
-      throw ApiErrorHandler.handleSyncError(error);
-    }
+    this.leaveRecordsCronService.triggerSync().catch(() => {});
+    return { message: 'Leave records sync started', status: 'running' };
   }
 
   @Post('bulk')

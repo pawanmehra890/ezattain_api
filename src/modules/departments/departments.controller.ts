@@ -37,17 +37,13 @@ export class DepartmentsController {
     @Post('sync-now')
     @UseGuards(RolesGuard)
     @Roles('admin')
-    @HttpCode(HttpStatus.OK)
+    @HttpCode(HttpStatus.ACCEPTED)
     @ApiOperation({ summary: 'Manually trigger departments sync from external device API' })
-    @ApiResponse({ status: 200, description: 'Sync triggered successfully' })
+    @ApiResponse({ status: 202, description: 'Sync started in background' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     async syncNow() {
-        try {
-            await this.departmentCronService.triggerSync();
-            return { message: 'Sync triggered successfully' };
-        } catch (error) {
-            throw ApiErrorHandler.handleSyncError(error);
-        }
+        this.departmentCronService.triggerSync().catch(() => {});
+        return { message: 'Departments sync started', status: 'running' };
     }
 
     @Post('bulk')

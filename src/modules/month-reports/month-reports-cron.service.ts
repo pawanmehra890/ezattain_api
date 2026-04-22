@@ -3,8 +3,11 @@ import { Cron } from '@nestjs/schedule';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { MonthReportsService } from './month-reports.service';
 import { CreateMonthReportDto } from './dto/create-month-report.dto';
+import { Shelter } from '../shelters/entities/shelter.entity';
 import { RedisLockService } from '../redis/redis-lock.service';
 import { YunattThrottleService } from '../redis/yunatt-throttle.service';
 
@@ -35,9 +38,10 @@ export class MonthReportsCronService {
     private readonly monthReportsService: MonthReportsService,
     private readonly redisLock: RedisLockService,
     private readonly yunattThrottle: YunattThrottleService,
+    @InjectRepository(Shelter) private readonly shelterRepo: Repository<Shelter>,
   ) { }
 
-  @Cron('0 10 * * * *', { name: 'sync-month-reports' }) // Every hour at minute :10 (staggered)
+  // @Cron('0 10 * * * *', { name: 'sync-month-reports' }) // Disabled — manual sync only
   async syncMonthReportData() {
     // Distributed lock — prevents overlapping runs across instances
     const locked = await this.redisLock.acquireLock(this.MODULE, 600);
@@ -67,8 +71,8 @@ export class MonthReportsCronService {
 
           if (response.data.result !== 200) {
             if (response.data.errCode === 400005) {
-              this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — applying global backoff 30s`);
-              await this.yunattThrottle.applyRateLimitBackoff(30000);
+              this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — applying global backoff 60s`);
+              await this.yunattThrottle.applyRateLimitBackoff(60000);
             } else {
               await new Promise(r => setTimeout(r, 10000));
             }
@@ -112,5 +116,69 @@ export class MonthReportsCronService {
     }
   }
 
-  async triggerSync() { await this.syncMonthReportData(); }
+  async triggerSync(shelterId?: string) {
+    if (!shelterId) {
+      await this.syncMonthReportData();
+      return;
+    }
+    const locked = await this.redisLock.acquireLock(this.MODULE, 600);
+    if (!locked) {
+      this.logger.warn(`[Manual] Month reports sync already running — skipping manual trigger.`);
+      return;
+    }
+    try {
+      const shelter = await this.shelterRepo.findOneBy({ id: shelterId, isActive: true, isDeleted: false } as any);
+      if (!shelter || !shelter.token || !shelter.customerId) {
+        this.logger.warn(`triggerSync: shelter ${shelterId} not found or missing credentials — skipping.`);
+        return;
+      }
+      await this.syncMonthReportDataForShelter(shelter.token, shelter.customerId, shelterId);
+    } finally {
+      await this.redisLock.releaseLock(this.MODULE);
+    }
+  }
+
+  private async syncMonthReportDataForShelter(apiToken: string, customerId: string, shelterId: string) {
+    const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
+    const pageLimit = parseInt(this.configService.get<string>('YUNATT_PAGE_LIMIT') || '50', 10);
+    const now = new Date();
+    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    let pageNum = 1, totalSynced = 0, hasMore = true;
+    while (hasMore) {
+      try {
+        const url = `${baseUrl}/getMonthReport?apiToken=${apiToken}&cusId=${customerId}&month=${currentMonth}&pageNum=${pageNum}&limit=${pageLimit}`;
+        await this.yunattThrottle.acquireSlot(`month-reports:${shelterId}:page${pageNum}`);
+        const response = await firstValueFrom(this.httpService.get<YunattMonthReportApiResponse>(url));
+        if (response.data.result !== 200) {
+          if (response.data.errCode === 400005) { this.logger.warn(`[CRON] Yunatt rate limit hit — applying backoff 60s`); await this.yunattThrottle.applyRateLimitBackoff(60000); }
+          else { await new Promise(r => setTimeout(r, 10000)); }
+          throw new Error(`API error: ${response.data.msg} (errCode: ${response.data.errCode})`);
+        }
+        if (!response.data.data?.rows?.length) { hasMore = false; break; }
+        const monthStr = currentMonth.replace(/-/g, '');
+        const monthReportRecords: CreateMonthReportDto[] = response.data.data.rows.map((record, index) => ({
+          id: parseInt(`${record.staffId}${monthStr.slice(-4)}${index}`, 10),
+          staffId: record.staffId, staffName: record.staffName || '', staffNumber: record.staffNumber || '',
+          departmentName: record.departmentName || '', month: currentMonth,
+          totalShould: record.totalShould || 0, totalOnTime: record.totalOnTime || 0,
+          totalLeave: record.totalLeave || 0, totalLeaveHour: record.totalLeaveHour || 0,
+          totalAbsent: record.totalAbsent || 0, totalAbsentHour: record.totalAbsentHour || 0,
+          totalLate: record.totalLate || 0, totalLateMinute: record.totalLateMinute || 0,
+          totalWorkHour: record.totalWorkHour || 0, totalOvertimeHour: record.totalOvertimeHour || 0,
+          customerId: parseInt(customerId, 10), remark: '',
+        } as CreateMonthReportDto));
+        const result = await this.monthReportsService.bulkCreate({ rows: monthReportRecords });
+        totalSynced += result.results.created + result.results.updated;
+        await this.redisLock.recordSyncTimestamp(this.MODULE, shelterId).catch(() => {});
+        const total = response.data.data.total;
+        if (response.data.data.rows.length < pageLimit || (pageNum * pageLimit) >= total) hasMore = false;
+        else pageNum++;
+      } catch (error) {
+        if (error.message?.includes('Rate limit') || error.message?.includes('API error')) throw error;
+        if (error.code === 'ECONNABORTED') await new Promise(r => setTimeout(r, 10000));
+        throw new Error(`Network error: ${error.message}`);
+      }
+    }
+    this.logger.log(`[CRON] Shelter-scoped month report sync completed for ${shelterId}. Total: ${totalSynced}`);
+  }
 }

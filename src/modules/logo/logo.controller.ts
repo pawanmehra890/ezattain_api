@@ -4,6 +4,7 @@ import {
   Get,
   Body,
   Param,
+  Query,
   Request,
   HttpCode,
   HttpStatus,
@@ -104,6 +105,28 @@ export class LogoController {
       return this.logoService.uploadShelterLogo(shelterId, uploadLogoDto.file);
     }
     throw new BadRequestException('Unauthorized to upload shelter logo');
+  }
+
+  @Get('proxy')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Proxy an image URL server-side and return it as base64 (avoids browser CORS for PDF generation)' })
+  @ApiResponse({ status: 200, description: 'Base64-encoded image data URI' })
+  @ApiResponse({ status: 400, description: 'URL is required or invalid' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async proxyImage(@Query('url') url: string) {
+    if (!url) throw new BadRequestException('url query parameter is required');
+    const cdnUrl = process.env.AWS_CLOUDFRONT_URL || '';
+    const s3Url = `https://s3.amazonaws.com/${process.env.AWS_S3_BUCKET || ''}`;
+    const isLocalUpload = url.startsWith('/uploads/') || url.startsWith('uploads/');
+    const isAllowed = isLocalUpload ||
+      (cdnUrl && url.startsWith(cdnUrl)) ||
+      url.startsWith(s3Url) ||
+      url.includes('.amazonaws.com') ||
+      url.includes('cloudfront.net');
+    if (!isAllowed) throw new BadRequestException('URL not allowed for proxying');
+    const result = await this.logoService.proxyImageAsBase64(url);
+    if (!result) throw new BadRequestException('Failed to fetch image from URL');
+    return { base64: result.base64, mimeType: result.mimeType };
   }
 
   @Get('shelter/:shelterId')

@@ -11,6 +11,8 @@ import { Shelter } from '../shelters/entities/shelter.entity';
 import { Employee } from '../employees/entities/employee.entity';
 import { Attendance } from '../attendance/entities/attendance.entity';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
+import { Room } from '../rooms/entities/room.entity';
+import { StaffUser } from '../users/entities/user.entity';
 
 @Injectable()
 export class ClientsService {
@@ -23,6 +25,8 @@ export class ClientsService {
     @InjectRepository(Employee) private employeeRepo: Repository<Employee>,
     @InjectRepository(Attendance) private attendanceRepo: Repository<Attendance>,
     @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
+    @InjectRepository(Room) private roomRepo: Repository<Room>,
+    @InjectRepository(StaffUser) private userRepo: Repository<StaffUser>,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
   ) { }
@@ -124,10 +128,57 @@ export class ClientsService {
     return this.clientRepo.save(client);
   }
 
+  /**
+   * Finds any beds assigned to this client (by enrollId) and clears them.
+   * Looks up the StaffUser by email/phone to get the enrollId, then scans rooms.
+   */
+  private async unassignClientBeds(client: Client): Promise<void> {
+    try {
+      // Resolve the StaffUser associated with this client to get enrollId
+      const user = await this.userRepo.findOne({
+        where: [
+          { email: client.email, shelterId: client.shelterId },
+          { phone: client.phone, shelterId: client.shelterId },
+        ],
+      });
+      if (!user) return; // No linked user — nothing to unassign
+
+      const enrollIdNum = parseInt(String(user.enrollId), 10);
+      if (isNaN(enrollIdNum) || enrollIdNum <= 0) return;
+
+      // Find all rooms for this shelter and clear any bed assigned to this enrollId
+      const rooms = await this.roomRepo.find({ where: { shelterId: client.shelterId } });
+      const roomsToSave: Room[] = [];
+      for (const room of rooms) {
+        let changed = false;
+        for (const bed of room.beds || []) {
+          const bedEnrollId = typeof bed.assignedUserId === 'string'
+            ? parseInt(bed.assignedUserId, 10)
+            : bed.assignedUserId;
+          if (bedEnrollId === enrollIdNum) {
+            bed.assignedUserId = undefined;
+            bed.assignedClientName = undefined;
+            bed.status = 'vacant';
+            changed = true;
+          }
+        }
+        if (changed) roomsToSave.push(room);
+      }
+      if (roomsToSave.length > 0) {
+        await this.roomRepo.save(roomsToSave);
+        this.logger.log(`Unassigned beds for client ${client.id} (enrollId: ${enrollIdNum}) in ${roomsToSave.length} room(s)`);
+      }
+    } catch (err: any) {
+      // Log but never let this block the deletion itself
+      this.logger.warn(`Failed to unassign beds for client ${client.id}: ${err?.message}`);
+    }
+  }
+
   async remove(id: string, shelterId: string) {
     const client = await this.clientRepo.findOne({ where: { id, shelterId } });
     if (!client) throw new NotFoundException(`Client with ID ${id} not found in this shelter`);
 
+    await this.unassignClientBeds(client);
     await this.attendanceRepo.delete({ staffName: client.fullName, shelterId });
     return this.clientRepo.remove(client);
   }
@@ -166,6 +217,7 @@ export class ClientsService {
   async removeByEmployee(id: string, employeeId: string, shelterId: string) {
     const client = await this.clientRepo.findOne({ where: { id, createdByEmployeeId: employeeId, shelterId } });
     if (!client) throw new NotFoundException(`Client with ID ${id} not found for this employee`);
+    await this.unassignClientBeds(client);
     await this.attendanceRepo.delete({ staffName: client.fullName, shelterId });
     return this.clientRepo.remove(client);
   }
@@ -223,6 +275,7 @@ export class ClientsService {
         try {
           const client = await this.clientRepo.findOne({ where: { id: clientId } });
           if (client) {
+            await this.unassignClientBeds(client);
             if (client.shelterId) await this.attendanceRepo.delete({ staffName: client.fullName, shelterId: client.shelterId });
             await this.clientRepo.remove(client);
             removedClients.push(clientId);

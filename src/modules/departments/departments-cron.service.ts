@@ -46,7 +46,7 @@ export class DepartmentCronService {
         @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
     ) { }
 
-    @Cron('0 2,32 * * * *', { name: 'sync-departments' }) // Every 30 min at :02 and :32 (staggered)
+    // @Cron('0 2,32 * * * *', { name: 'sync-departments' }) // Disabled — manual sync only
     async syncDepartmentData() {
         // Distributed lock — prevents overlapping runs across instances
         const locked = await this.redisLock.acquireLock(this.MODULE, 600);
@@ -131,8 +131,8 @@ export class DepartmentCronService {
 
                 if (response.data.result !== 200) {
                     if (response.data.errCode === 400005) {
-                        this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — applying global backoff 30s`);
-                        await this.yunattThrottle.applyRateLimitBackoff(30000);
+                        this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — applying global backoff 60s`);
+                        await this.yunattThrottle.applyRateLimitBackoff(60000);
                     } else {
                         await new Promise(resolve => setTimeout(resolve, 10000));
                     }
@@ -210,5 +210,37 @@ export class DepartmentCronService {
         }
     }
 
-    async triggerSync() { await this.syncDepartmentData(); }
+    async triggerSync(shelterId?: string) {
+        const locked = await this.redisLock.acquireLock(this.MODULE, 600);
+        if (!locked) {
+            this.logger.warn(`[Manual] Departments sync already running — skipping manual trigger.`);
+            return;
+        }
+        try {
+            if (shelterId) {
+                const shelter = await this.shelterRepo.findOneBy({ id: shelterId, isActive: true, isDeleted: false } as any);
+                if (!shelter || !shelter.token || !shelter.customerId) {
+                    this.logger.warn(`triggerSync: shelter ${shelterId} not found or missing credentials — skipping.`);
+                    return;
+                }
+                await this.syncDepartmentDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id.toString());
+            } else {
+                const shelters = await this.shelterRepo.createQueryBuilder('s')
+                    .where('s.isActive = :active', { active: true })
+                    .andWhere('s.isDeleted = :deleted', { deleted: false })
+                    .andWhere('s.token IS NOT NULL').andWhere("s.token != ''")
+                    .andWhere('s.customerId IS NOT NULL').andWhere("s.customerId != ''")
+                    .getMany();
+                for (const shelter of shelters) {
+                    try {
+                        await this.syncDepartmentDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id.toString());
+                    } catch (error) {
+                        this.logger.error(`Error syncing departments for shelter ${shelter.name}: ${error.message}`);
+                    }
+                }
+            }
+        } finally {
+            await this.redisLock.releaseLock(this.MODULE);
+        }
+    }
 }

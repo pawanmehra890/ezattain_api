@@ -7,6 +7,7 @@ import {
     Query,
     HttpCode,
     HttpStatus,
+    HttpException,
     UseGuards,
     Request,
 } from '@nestjs/common';
@@ -41,9 +42,20 @@ export class DepartmentsController {
     @ApiOperation({ summary: 'Manually trigger departments sync from external device API' })
     @ApiResponse({ status: 202, description: 'Sync started in background' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
-    async syncNow() {
-        this.departmentCronService.triggerSync().catch(() => {});
-        return { message: 'Departments sync started', status: 'running' };
+    async syncNow(@Request() req: any) {
+        const shelterId: string | undefined = req?.user?.shelterId || undefined;
+        try {
+            await this.departmentCronService.triggerSync(shelterId);
+            return { message: 'Departments sync completed', status: 'success' };
+        } catch (err: any) {
+            if (err?.message?.includes('400005') || err?.message?.toLowerCase().includes('rate limit') || err?.message?.toLowerCase().includes('too many requests')) {
+                throw new HttpException('Yunatt rate limit hit — please wait 60 seconds before retrying.', HttpStatus.TOO_MANY_REQUESTS);
+            }
+            if (err?.message?.includes('already running') || err?.message?.includes('skipping')) {
+                throw new HttpException('Sync is already running — please wait for it to complete.', HttpStatus.CONFLICT);
+            }
+            throw new HttpException(err?.message || 'Sync failed', HttpStatus.INTERNAL_SERVER_ERROR);
+        }
     }
 
     @Post('bulk')

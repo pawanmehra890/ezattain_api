@@ -3,8 +3,11 @@ import { Cron } from '@nestjs/schedule';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
+import { Shelter } from '../shelters/entities/shelter.entity';
 import { RedisLockService } from '../redis/redis-lock.service';
 import { YunattThrottleService } from '../redis/yunatt-throttle.service';
 
@@ -36,9 +39,10 @@ export class UsersCronService {
     private readonly usersService: UsersService,
     private readonly redisLock: RedisLockService,
     private readonly yunattThrottle: YunattThrottleService,
+    @InjectRepository(Shelter) private readonly shelterRepo: Repository<Shelter>,
   ) { }
 
-  @Cron('0 4 * * * *', { name: 'sync-users' }) // Every hour at minute :04 (staggered)
+  // @Cron('0 4 * * * *', { name: 'sync-users' }) // Disabled — manual sync only
   async syncUserData() {
     // Distributed lock — prevents overlapping runs across instances
     const locked = await this.redisLock.acquireLock(this.MODULE, 600);
@@ -69,7 +73,7 @@ export class UsersCronService {
 
           if (response.data.result !== 200) {
             if (response.data.errCode === 400005) {
-              await this.yunattThrottle.applyRateLimitBackoff(30000);
+              await this.yunattThrottle.applyRateLimitBackoff(60000);
               throw new Error('Rate limit error: Too many requests.');
             }
             throw new Error(`API error: ${response.data.msg} (errCode: ${response.data.errCode})`);
@@ -116,5 +120,75 @@ export class UsersCronService {
     }
   }
 
-  async triggerSync() { await this.syncUserData(); }
+  private async syncUserDataForShelter(apiToken: string, customerId: string, shelterId: string) {
+    const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
+    const pageLimit = parseInt(this.configService.get<string>('YUNATT_PAGE_LIMIT') || '50', 10);
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const currentDate = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    let pageNum = 1, totalSynced = 0, hasMore = true;
+    while (hasMore) {
+      try {
+        const url = `${baseUrl}/getUser?apiToken=${apiToken}&cusId=${customerId}&startDate=${currentDate}&endDate=${currentDate}&pageNum=${pageNum}&limit=${pageLimit}`;
+        await this.yunattThrottle.acquireSlot(`users:${shelterId}:page${pageNum}`);
+        const response = await firstValueFrom(this.httpService.get<YunattUserApiResponse>(url));
+        if (response.data.result !== 200) {
+          if (response.data.errCode === 400005) { await this.yunattThrottle.applyRateLimitBackoff(60000); throw new Error('Rate limit error: Too many requests.'); }
+          throw new Error(`API error: ${response.data.msg} (errCode: ${response.data.errCode})`);
+        }
+        if (!response.data.data?.rows?.length) { hasMore = false; break; }
+        const userRecords: CreateUserDto[] = response.data.data.rows.map(r => ({
+          id: r.id, enrollId: r.enrollId || '', staffNumber: r.staffNumber || '',
+          name: r.name, idNumber: r.idNumber || '', icCard: r.icCard || '',
+          mobile: r.mobile || '', punchPwd: r.punchPwd || '',
+          departmentId: r.departmentId, staffTypeId: r.staffTypeId || '',
+          staffType: r.staffType || '', staffDate: r.staffDate || '',
+          staffDateStr: r.staffDateStr || '', staffStatus: r.staffStatus,
+          sex: r.sex || '', stationId: r.stationId || '', station: r.station || '',
+          address: r.address || '', degreeId: r.degreeId || '', degree: r.degree || '',
+          email: r.email || '', phone: r.phone || '', appLogin: r.appLogin,
+          punch: r.punch, senior: r.senior, admin: r.admin, superAdmin: r.superAdmin,
+          adminRemark: r.adminRemark || '', leave: r.leave, leaveType: r.leaveType || '',
+          leaveDate: r.leaveDate || '', leaveDateStr: r.leaveDateStr || '',
+          leaveReason: r.leaveReason || '', photo: r.photo || '',
+          customerId: r.customerId, remark: r.remark || '',
+        } as CreateUserDto));
+        const result = await this.usersService.bulkCreate({ rows: userRecords });
+        totalSynced += result.results.created + result.results.updated;
+        await this.redisLock.recordSyncTimestamp(this.MODULE, shelterId).catch(() => {});
+        const total = response.data.data.total;
+        if (response.data.data.rows.length < pageLimit || (pageNum * pageLimit) >= total) hasMore = false;
+        else pageNum++;
+      } catch (error) {
+        if (error.message?.includes('Rate limit') || error.message?.includes('API error')) throw error;
+        if (error.code === 'ECONNABORTED') await new Promise(r => setTimeout(r, 10000));
+        throw new Error(`Network error: ${error.message}`);
+      }
+    }
+    this.logger.log(`[CRON] Shelter-scoped user sync completed for ${shelterId}. Total: ${totalSynced}`);
+  }
+
+  async triggerSync(shelterId?: string) {
+    if (!shelterId) {
+      // Admin full-sync: delegate to cron method which handles its own lock
+      await this.syncUserData();
+      return;
+    }
+    // Facility-scoped: acquire lock, run for one shelter, release
+    const locked = await this.redisLock.acquireLock(this.MODULE, 600);
+    if (!locked) {
+      this.logger.warn(`[Manual] Users sync already running — skipping manual trigger.`);
+      return;
+    }
+    try {
+      const shelter = await this.shelterRepo.findOneBy({ id: shelterId, isActive: true, isDeleted: false } as any);
+      if (!shelter || !shelter.token || !shelter.customerId) {
+        this.logger.warn(`triggerSync: shelter ${shelterId} not found or missing credentials — skipping.`);
+        return;
+      }
+      await this.syncUserDataForShelter(shelter.token, shelter.customerId, shelterId);
+    } finally {
+      await this.redisLock.releaseLock(this.MODULE);
+    }
+  }
 }

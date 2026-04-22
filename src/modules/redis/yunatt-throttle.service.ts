@@ -20,7 +20,7 @@ import Redis from 'ioredis';
 export class YunattThrottleService {
   private readonly logger = new Logger(YunattThrottleService.name);
   private readonly LAST_CALL_KEY = 'yunatt:last_call_ts';
-  private readonly MIN_GAP_MS = parseInt(process.env.YUNATT_MIN_GAP_MS || '2000', 10);
+  private readonly MIN_GAP_MS = parseInt(process.env.YUNATT_MIN_GAP_MS || '120000', 10); // 2 minutes between Yunatt API calls
   private readonly ACQUIRE_LOCK_KEY = 'yunatt:throttle_lock';
 
   constructor(@InjectRedis() private readonly redis: Redis) {}
@@ -31,7 +31,7 @@ export class YunattThrottleService {
    * then atomically marks the current time as the new last call.
    */
   async acquireSlot(callerLabel = 'unknown'): Promise<void> {
-    const maxWaitMs = 60_000; // never wait more than 60s
+    const maxWaitMs = 300_000; // wait up to 5 min (covers 2-min inter-call gap)
     const waited = await this.waitForSlot(callerLabel, maxWaitMs);
     if (waited > 0) {
       this.logger.debug(`[Throttle] ${callerLabel} waited ${waited}ms for Yunatt slot`);
@@ -89,7 +89,7 @@ export class YunattThrottleService {
    * Call this after a 400005 rate-limit error to back off globally.
    * All callers will be forced to wait BACKOFF_MS before the next call.
    */
-  async applyRateLimitBackoff(backoffMs = 30_000): Promise<void> {
+  async applyRateLimitBackoff(backoffMs = 60_000): Promise<void> {
     // Set last_call_ts to "now + backoff" so all callers wait the full backoff
     const futureTs = Date.now() + backoffMs - this.MIN_GAP_MS;
     await this.redis.set(this.LAST_CALL_KEY, futureTs.toString(), 'EX', 300);

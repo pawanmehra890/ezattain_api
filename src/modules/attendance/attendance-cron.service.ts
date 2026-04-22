@@ -44,7 +44,7 @@ export class AttendanceCronService {
     @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
   ) { }
 
-  @Cron('0 */5 * * * *', { name: 'sync-attendance' }) // Every 5 minutes at :00 seconds
+  // @Cron('0 */5 * * * *', { name: 'sync-attendance' }) // Disabled — manual sync only
   async syncAttendanceData() {
     // Distributed lock — prevents overlapping runs across instances
     const locked = await this.redisLock.acquireLock(this.MODULE, 600);
@@ -129,8 +129,8 @@ export class AttendanceCronService {
 
         if (response.data.result !== 200) {
           if (response.data.errCode === 400005) {
-            this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — applying global backoff 30s`);
-            await this.yunattThrottle.applyRateLimitBackoff(30000);
+            this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — applying global backoff 60s`);
+            await this.yunattThrottle.applyRateLimitBackoff(60000);
           } else {
             await new Promise(r => setTimeout(r, 10000));
           }
@@ -202,5 +202,54 @@ export class AttendanceCronService {
     catch (e) { this.logger.error(`Failed to save sync log: ${e.message}`); }
   }
 
-  async triggerSync() { await this.syncAttendanceData(); }
+  async triggerSync(shelterId?: string) {
+    // Acquire the same distributed lock used by the cron so a manual trigger
+    // never runs concurrently with a scheduled sync.
+    const locked = await this.redisLock.acquireLock(this.MODULE, 600);
+    if (!locked) {
+      this.logger.warn(`[Manual] Attendance sync already running — skipping manual trigger.`);
+      return;
+    }
+    try {
+      if (shelterId) {
+        const shelter = await this.shelterRepo.findOneBy({ id: shelterId, isActive: true, isDeleted: false });
+        if (!shelter || !shelter.token || !shelter.customerId) {
+          this.logger.warn(`triggerSync: shelter ${shelterId} not found or missing credentials — skipping.`);
+          return;
+        }
+        const allDevices = await this.deviceRepo.find();
+        const seriesToShelter = new Map<string, string>(
+          allDevices.filter(d => d.series && d.shelterId).map(d => [d.series, d.shelterId as string])
+        );
+        const seriesToMachine = new Map<string, string>(
+          allDevices.filter(d => d.series && d.machineType).map(d => [d.series, d.machineType as string])
+        );
+        await this.syncAttendanceDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id, { seriesToShelter, seriesToMachine });
+      } else {
+        // Admin: run full sync (cron body minus lock acquisition, which we already hold)
+        const shelters = await this.shelterRepo.createQueryBuilder('s')
+          .where('s.isActive = :a', { a: true })
+          .andWhere('s.isDeleted = :d', { d: false })
+          .andWhere('s.token IS NOT NULL AND s.token != :empty', { empty: '' })
+          .andWhere('s.customerId IS NOT NULL AND s.customerId != :empty2', { empty2: '' })
+          .getMany();
+        const allDevices = await this.deviceRepo.find();
+        const seriesToShelter = new Map<string, string>(
+          allDevices.filter(d => d.series && d.shelterId).map(d => [d.series, d.shelterId as string])
+        );
+        const seriesToMachine = new Map<string, string>(
+          allDevices.filter(d => d.series && d.machineType).map(d => [d.series, d.machineType as string])
+        );
+        for (const shelter of shelters) {
+          try {
+            await this.syncAttendanceDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id, { seriesToShelter, seriesToMachine });
+          } catch (error) {
+            this.logger.error(`Error syncing shelter ${shelter.name}: ${error.message}`);
+          }
+        }
+      }
+    } finally {
+      await this.redisLock.releaseLock(this.MODULE);
+    }
+  }
 }

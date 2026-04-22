@@ -8,6 +8,7 @@ import {
   HttpCode,
   HttpStatus,
   Body,
+  HttpException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { AttendanceService } from './attendance.service';
@@ -85,10 +86,20 @@ export class AttendanceController {
   @ApiOperation({ summary: 'Manually trigger attendance sync from external device API' })
   @ApiResponse({ status: 202, description: 'Sync started in background' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async syncNow() {
-    // Fire-and-forget — sync runs in background, respond immediately
-    this.attendanceCronService.triggerSync().catch(() => {});
-    return { message: 'Attendance sync started', status: 'running' };
+  async syncNow(@Request() req: any) {
+    const shelterId: string | undefined = req?.user?.shelterId || undefined;
+    try {
+      await this.attendanceCronService.triggerSync(shelterId);
+      return { message: 'Attendance sync completed', status: 'success' };
+    } catch (err: any) {
+      if (err?.message?.includes('400005') || err?.message?.toLowerCase().includes('rate limit') || err?.message?.toLowerCase().includes('too many requests')) {
+        throw new HttpException('Yunatt rate limit hit — please wait 60 seconds before retrying.', HttpStatus.TOO_MANY_REQUESTS);
+      }
+      if (err?.message?.includes('already running') || err?.message?.includes('skipping')) {
+        throw new HttpException('Sync is already running — please wait for it to complete.', HttpStatus.CONFLICT);
+      }
+      throw new HttpException(err?.message || 'Sync failed', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
   }
 
   @Post('backfill-shelter-ids')

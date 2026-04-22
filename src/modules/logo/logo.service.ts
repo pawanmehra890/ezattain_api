@@ -5,7 +5,7 @@ import { Repository } from 'typeorm';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { AdminSettings } from './entities/admin-settings.entity';
 import { Organisation } from '../organisations/entities/organisation.entity';
-import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 
 @Injectable()
 export class LogoService {
@@ -88,9 +88,16 @@ export class LogoService {
 
   private async deleteFromS3(imageUrl: string): Promise<void> {
     try {
-      // Extract key from CDN URL: https://cdn.cloudfront.net/folder/file.png → folder/file.png
-      const key = imageUrl.replace(`${this.cdnUrl}/`, '');
-      if (!key || key === imageUrl) return; // not an S3 URL, skip
+      let key: string | null = null;
+      // Handle CloudFront URLs: https://xxx.cloudfront.net/folder/file.png
+      if (this.cdnUrl && imageUrl.startsWith(this.cdnUrl)) {
+        key = imageUrl.replace(`${this.cdnUrl}/`, '');
+      }
+      // Handle S3 URLs: https://bucket.s3.region.amazonaws.com/folder/file.png
+      const s3UrlMatch = imageUrl.match(/https?:\/\/[^/]+\.amazonaws\.com\/(.+)/);
+      if (s3UrlMatch) key = s3UrlMatch[1];
+
+      if (!key) return; // not a known S3/CDN URL, skip
       await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
       this.logger.log(`Deleted from S3: ${key}`);
     } catch (error) {
@@ -180,5 +187,66 @@ export class LogoService {
       }
     }
     return result;
+  }
+
+  /**
+   * Fetch an image server-side and return it as a base64 data URI.
+   * - S3/CloudFront URLs: fetched via AWS SDK GetObjectCommand (works with private buckets)
+   * - Local /uploads/ paths: read from disk
+   */
+  async proxyImageAsBase64(url: string): Promise<{ base64: string; mimeType: string } | null> {
+    try {
+      // Handle local file paths (legacy uploads not yet migrated to S3)
+      if (url.startsWith('/uploads/') || url.startsWith('uploads/')) {
+        const fs = await import('fs');
+        const path = await import('path');
+        const relativePart = url.startsWith('/') ? url.slice(1) : url;
+        const localPath = path.join(process.cwd(), 'public', relativePart);
+        if (!fs.existsSync(localPath)) return null;
+        const buffer = fs.readFileSync(localPath);
+        const ext = path.extname(localPath).toLowerCase().replace('.', '');
+        const mimeMap: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
+        const mimeType = mimeMap[ext] || 'image/png';
+        return { base64: `data:${mimeType};base64,${buffer.toString('base64')}`, mimeType };
+      }
+
+      // Extract S3 key from CloudFront or S3 URL, then use GetObjectCommand
+      let s3Key: string | null = null;
+      if (this.cdnUrl && url.startsWith(this.cdnUrl)) {
+        s3Key = url.replace(`${this.cdnUrl}/`, '');
+      }
+      const s3Match = url.match(/https?:\/\/[^/]+\.amazonaws\.com\/(.+)/);
+      if (s3Match) s3Key = s3Match[1];
+
+      if (s3Key) {
+        const cmd = new GetObjectCommand({ Bucket: this.bucket, Key: s3Key });
+        const response = await this.s3.send(cmd);
+        const stream = response.Body as any;
+        const mimeType = response.ContentType || 'image/png';
+        const chunks: Buffer[] = [];
+        for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        const buffer = Buffer.concat(chunks);
+        return { base64: `data:${mimeType};base64,${buffer.toString('base64')}`, mimeType };
+      }
+
+      // Fallback: plain HTTP fetch for non-S3 URLs
+      const https = await import('https');
+      const http = await import('http');
+      const lib = url.startsWith('https') ? https : http;
+      return new Promise((resolve) => {
+        const req = lib.get(url, (res) => {
+          const chunks: Buffer[] = [];
+          const mimeType = (res.headers['content-type'] || 'image/png').split(';')[0].trim();
+          res.on('data', (chunk: Buffer) => chunks.push(chunk));
+          res.on('end', () => { const buf = Buffer.concat(chunks); resolve({ base64: `data:${mimeType};base64,${buf.toString('base64')}`, mimeType }); });
+          res.on('error', () => resolve(null));
+        });
+        req.on('error', () => resolve(null));
+        req.setTimeout(8000, () => { req.destroy(); resolve(null); });
+      });
+    } catch (err: any) {
+      this.logger.warn(`proxyImageAsBase64 failed for ${url}: ${err?.message}`);
+      return null;
+    }
   }
 }

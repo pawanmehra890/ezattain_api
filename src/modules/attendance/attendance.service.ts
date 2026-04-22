@@ -68,10 +68,7 @@ export class AttendanceService {
       const passEndStr = pass.endDate.toISOString().substring(0, 10);
       if (attDateStr < passStartStr || attDateStr > passEndStr) continue;
       const enrollMatch = pass.enrollId != null && record.enrollId != null && Number(pass.enrollId) === Number(record.enrollId);
-      const clientName = pass.clientId?.fullName?.trim?.()?.toLowerCase?.();
-      const staffName = record.staffName?.trim?.()?.toLowerCase?.();
-      const nameMatch = !!clientName && !!staffName && clientName === staffName;
-      if (!enrollMatch && !nameMatch) continue;
+      if (!enrollMatch) continue;
       const [startH, startM] = (pass.startTime || '00:00').split(':').map(Number);
       const [endH, endM] = (pass.endTime || '23:59').split(':').map(Number);
       const startMinutes = startH * 60 + startM, endMinutes = endH * 60 + endM;
@@ -270,7 +267,7 @@ export class AttendanceService {
     // Passes for flag
     let passesForFlag: any[] = [];
     if (shelterIds.length > 0 && rows.length > 0) {
-      passesForFlag = await this.clientPassRepo.createQueryBuilder('p').where('p.shelterId IN (:...shelterIds)', { shelterIds }).leftJoinAndSelect('p.clientId', 'client').getMany();
+      passesForFlag = await this.clientPassRepo.createQueryBuilder('p').where('p.shelterId IN (:...shelterIds)', { shelterIds }).getMany();
     }
 
     const enriched = rows.map(record => {

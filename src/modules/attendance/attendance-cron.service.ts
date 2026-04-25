@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
@@ -12,6 +11,7 @@ import { Shelter } from '../shelters/entities/shelter.entity';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
 import { RedisLockService } from '../redis/redis-lock.service';
 import { YunattThrottleService } from '../redis/yunatt-throttle.service';
+import { YunattLoggerService, parseRequestPayload, trimResponseBody } from '../../common/services/yunatt-logger.service';
 
 interface YunattApiResponse {
   result: number; errCode: number; msg: string;
@@ -39,6 +39,7 @@ export class AttendanceCronService {
     private readonly attendanceService: AttendanceService,
     private readonly redisLock: RedisLockService,
     private readonly yunattThrottle: YunattThrottleService,
+    private readonly yunattLogger: YunattLoggerService,
     @InjectRepository(Device) private deviceRepo: Repository<Device>,
     @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
     @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
@@ -46,7 +47,6 @@ export class AttendanceCronService {
 
   // @Cron('0 */5 * * * *', { name: 'sync-attendance' }) // Disabled — manual sync only
   async syncAttendanceData() {
-    // Distributed lock — prevents overlapping runs across instances
     const locked = await this.redisLock.acquireLock(this.MODULE, 600);
     if (!locked) return;
     const startTime = Date.now();
@@ -65,7 +65,6 @@ export class AttendanceCronService {
       return;
     }
 
-    // Load ALL devices once before looping shelters (avoids per-page DB hits inside bulkCreate)
     const allDevices = await this.deviceRepo.find();
     const seriesToShelter = new Map<string, string>(
       allDevices.filter(d => d.series && d.shelterId).map(d => [d.series, d.shelterId as string])
@@ -96,22 +95,27 @@ export class AttendanceCronService {
     customerId: string | null,
     shelterId?: string,
     deviceMaps?: { seriesToShelter: Map<string, string>; seriesToMachine: Map<string, string> },
+    startdate?: string,
+    enddate?: string,
+    userId?: string,
   ) {
-    const startTime = Date.now();
-    // Use pre-built maps if passed; otherwise build locally (e.g. when called standalone)
     const seriesToShelterMap = deviceMaps?.seriesToShelter ?? new Map<string, string>();
 
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
-    const finalApiToken = apiToken || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
-    const finalCustomerId = customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
-    const pageLimit = parseInt(this.configService.get<string>('YUNATT_PAGE_LIMIT') || '50', 10);
+    const finalApiToken = apiToken || this.configService.get<string>('YUNATT_API_TOKEN') || '';
+    const finalCustomerId = customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '';
+    const pageLimit = parseInt(this.configService.get<string>('YUNATT_PAGE_LIMIT') || '2000', 10);
 
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
-    const currentDate = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const currentDate = startdate ? startdate : `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
     const currentDateTime = `${currentDate} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
     const nextD = new Date(now); nextD.setDate(nextD.getDate() + 1);
-    const endDate = `${nextD.getFullYear()}-${pad(nextD.getMonth() + 1)}-${pad(nextD.getDate())}`;
+    const endDate = enddate ? enddate : `${nextD.getFullYear()}-${pad(nextD.getMonth() + 1)}-${pad(nextD.getDate())}`;
+
+    // Acquire the global Yunatt throttle slot ONCE before pagination begins.
+    // The 2-min gap applies between separate sync calls, not between pages of the same call.
+    await this.yunattThrottle.acquireSlot(`attendance:${shelterId}`);
 
     let pageNum = 1, totalSynced = 0, hasMore = true;
 
@@ -120,12 +124,21 @@ export class AttendanceCronService {
       let url = '';
       try {
         url = `${baseUrl}/getCardRecord?apiToken=${finalApiToken}&cusId=${finalCustomerId}&startdate=${currentDate}&enddate=${endDate}&pageNum=${pageNum}&limit=${pageLimit}&queryPic=0`;
-        // Throttle — enforce global min gap between all Yunatt API calls
-        await this.yunattThrottle.acquireSlot(`attendance:${shelterId}:page${pageNum}`);
         const response = await firstValueFrom(this.httpService.get<YunattApiResponse>(url));
         const pageEndTime = Date.now();
 
-        await this.logSync({ shelterId, url, startTime: new Date(pageStartTime), endTime: new Date(pageEndTime), durationMs: pageEndTime - pageStartTime, status: response.data.result === 200 ? 'SUCCESS' : 'FAILURE', statusCode: response.data.result, recordsCount: response.data.data?.rows?.length || 0, errorMessage: response.data.result !== 200 ? response.data.msg : undefined });
+        await this.yunattLogger.log({
+          module: this.MODULE, shelterId, userId,
+          url, startTime: new Date(pageStartTime), endTime: new Date(pageEndTime),
+          durationMs: pageEndTime - pageStartTime,
+          status: response.data.result === 200 ? 'SUCCESS' : 'FAILURE',
+          statusCode: response.data.result,
+          recordsCount: response.data.data?.rows?.length || 0,
+          errorMessage: response.data.result !== 200 ? response.data.msg : undefined,
+          requestPayload: parseRequestPayload(url),
+          responseBody: trimResponseBody(response.data),
+          metadata: { pageNum, limit: pageLimit, startdate: currentDate, enddate: endDate },
+        });
 
         if (response.data.result !== 200) {
           if (response.data.errCode === 400005) {
@@ -142,8 +155,11 @@ export class AttendanceCronService {
         const attendanceRecords: CreateAttendanceDto[] = response.data.data.rows.map(record => {
           const recordId = record.id || parseInt(`${record.staffId}${Date.now()}`, 10);
           const series = record.series?.trim() || undefined;
-          const recShelterId = series ? seriesToShelterMap.get(series) : undefined;
-          let enrollIdValue = record.enrollId !== undefined && record.enrollId !== null && record.enrollId !== '' ? (typeof record.enrollId === 'string' ? parseInt(record.enrollId, 10) || record.staffId : record.enrollId as number) : record.staffId;
+          // Resolve shelterId: prefer device map (series → shelter), fall back to the shelter being synced
+          const recShelterId = (series ? seriesToShelterMap.get(series) : undefined) ?? shelterId;
+          let enrollIdValue = record.enrollId !== undefined && record.enrollId !== null && record.enrollId !== ''
+            ? (typeof record.enrollId === 'string' ? parseInt(record.enrollId, 10) || record.staffId : record.enrollId as number)
+            : record.staffId;
           const toNum = (v: any, d = 0) => typeof v === 'string' ? (parseInt(v, 10) || d) : (v ?? d);
 
           let arriveTimeStrValue = record.arriveTimeStr || record.arriveTime || currentDateTime;
@@ -161,33 +177,49 @@ export class AttendanceCronService {
 
           return {
             id: recordId, staffId: record.staffId, staffNumber: record.staffNumber, enrollId: enrollIdValue,
-            staffName: record.staffName, type: toNum(record.type), supplementId: record.supplementId !== undefined && record.supplementId !== null ? String(record.supplementId) : undefined,
+            staffName: record.staffName, type: toNum(record.type),
+            supplementId: record.supplementId !== undefined && record.supplementId !== null && record.supplementId !== '' ? String(record.supplementId) : undefined,
             arriveTime: arriveTimeTimestamp, arriveTimeStr: arriveTimeStrValue, series,
             mode: toNum(record.mode, 1), inout: toNum(record.inout), event: toNum(record.event),
-            checkpointId: record.checkpointId || undefined, longitude: record.longitude || undefined,
-            latitude: record.latitude || undefined, address: record.address || undefined, remark: record.remark || undefined,
-            customerId: record.customerId || parseInt(finalCustomerId, 10), logimage: record.logimage || undefined,
+            checkpointId: record.checkpointId?.trim() || undefined,
+            longitude: record.longitude?.trim() || undefined,
+            latitude: record.latitude?.trim() || undefined,
+            address: record.address?.trim() || undefined,
+            remark: record.remark?.trim() || undefined,
+            customerId: record.customerId || parseInt(finalCustomerId, 10),
+            logimage: record.logimage?.trim() || undefined,
             temperature: typeof record.temperature === 'string' ? parseFloat(record.temperature) || 0 : (record.temperature ?? 0),
-            temperatureFah: record.temperatureFah || undefined, deptId: record.deptId || undefined,
-            deptName: record.deptName || record.departmentName || undefined, shelterId: recShelterId,
+            temperatureFah: record.temperatureFah?.trim() || undefined,
+            deptId: record.deptId || undefined,
+            deptName: (record.deptName || record.departmentName)?.trim() || undefined,
+            shelterId: recShelterId,
           } as CreateAttendanceDto;
         });
 
-        // Pass pre-built device maps — avoids redundant deviceRepo.find() per page inside bulkCreate
         const result = await this.attendanceService.bulkCreate({ rows: attendanceRecords }, deviceMaps);
         totalSynced += result.results.created + result.results.updated;
 
-        // Record successful sync timestamp in Redis (used for rate-limit cache)
-        await this.redisLock.recordSyncTimestamp(this.MODULE, shelterId).catch(() => {});
+        await this.redisLock.recordSyncTimestamp(this.MODULE, shelterId).catch(() => { });
 
         const totalRecords = response.data.data.total;
-        if (response.data.data.rows.length < pageLimit || (pageNum * pageLimit) >= totalRecords) hasMore = false;
-        else pageNum++;
-        // No fixed sleep — only delay on rate-limit (errCode 400005) handled in catch below
+        this.logger.log(`[Attendance] Page ${pageNum}: got ${response.data.data.rows.length} rows, total declared: ${totalRecords}, synced so far: ${totalSynced}`);
+        // Last page = returned fewer rows than the limit OR fetched >= total declared by Yunatt.
+        const fetchedSoFar = pageNum * pageLimit;
+        if (response.data.data.rows.length < pageLimit || fetchedSoFar >= totalRecords) {
+          hasMore = false;
+          this.logger.log(`[Attendance] Pagination complete — ${totalSynced} records saved (${totalRecords} total declared by Yunatt)`);
+        } else {
+          pageNum++;
+        }
       } catch (error) {
-        await this.logSync({ shelterId, url: url || `${baseUrl}/getCardRecord`, startTime: new Date(pageStartTime), endTime: new Date(), durationMs: Date.now() - pageStartTime, status: 'FAILURE', errorMessage: error.message });
+        await this.yunattLogger.log({
+          module: this.MODULE, shelterId, userId,
+          url: url || `${this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2'}/getCardRecord`,
+          startTime: new Date(pageStartTime), endTime: new Date(), durationMs: Date.now() - pageStartTime,
+          status: 'FAILURE', errorMessage: error.message,
+          requestPayload: url ? parseRequestPayload(url) : undefined,
+        });
         if (error.message?.includes('API error')) throw error;
-        // Only delay on rate-limit or network errors, not on every failure
         if (error.message?.includes('rate limit') || error.code === 'ECONNABORTED') {
           await new Promise(r => setTimeout(r, 10000));
         }
@@ -197,14 +229,7 @@ export class AttendanceCronService {
     return totalSynced;
   }
 
-  private async logSync(data: { shelterId?: string; url: string; startTime: Date; endTime: Date; durationMs: number; status: 'SUCCESS' | 'FAILURE'; statusCode?: number; recordsCount?: number; errorMessage?: string }) {
-    try { await this.apiSyncLogRepo.save(this.apiSyncLogRepo.create({ ...data, module: 'ATTENDANCE' })); }
-    catch (e) { this.logger.error(`Failed to save sync log: ${e.message}`); }
-  }
-
-  async triggerSync(shelterId?: string) {
-    // Acquire the same distributed lock used by the cron so a manual trigger
-    // never runs concurrently with a scheduled sync.
+  async triggerSync(shelterId?: string, startdate?: string, enddate?: string, userId?: string) {
     const locked = await this.redisLock.acquireLock(this.MODULE, 600);
     if (!locked) {
       this.logger.warn(`[Manual] Attendance sync already running — skipping manual trigger.`);
@@ -224,12 +249,10 @@ export class AttendanceCronService {
         const seriesToMachine = new Map<string, string>(
           allDevices.filter(d => d.series && d.machineType).map(d => [d.series, d.machineType as string])
         );
-        await this.syncAttendanceDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id, { seriesToShelter, seriesToMachine });
+        await this.syncAttendanceDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id, { seriesToShelter, seriesToMachine }, startdate, enddate, userId);
       } else {
-        // Admin: run full sync (cron body minus lock acquisition, which we already hold)
         const shelters = await this.shelterRepo.createQueryBuilder('s')
-          .where('s.isActive = :a', { a: true })
-          .andWhere('s.isDeleted = :d', { d: false })
+          .where('s.isActive = :a', { a: true }).andWhere('s.isDeleted = :d', { d: false })
           .andWhere('s.token IS NOT NULL AND s.token != :empty', { empty: '' })
           .andWhere('s.customerId IS NOT NULL AND s.customerId != :empty2', { empty2: '' })
           .getMany();
@@ -242,7 +265,7 @@ export class AttendanceCronService {
         );
         for (const shelter of shelters) {
           try {
-            await this.syncAttendanceDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id, { seriesToShelter, seriesToMachine });
+            await this.syncAttendanceDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id, { seriesToShelter, seriesToMachine }, startdate, enddate, userId);
           } catch (error) {
             this.logger.error(`Error syncing shelter ${shelter.name}: ${error.message}`);
           }

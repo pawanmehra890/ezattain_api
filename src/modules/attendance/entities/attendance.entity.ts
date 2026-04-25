@@ -4,9 +4,14 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
+  Unique,
+  Index,
 } from 'typeorm';
 
 @Entity('attendance')
+@Unique('uq_attendance_attendance_id', ['attendanceId'])
+@Index('idx_attendance_shelter_id', ['shelterId'])
+@Index('idx_attendance_series', ['series'])
 export class Attendance {
   @PrimaryGeneratedColumn('uuid')
   id: string;

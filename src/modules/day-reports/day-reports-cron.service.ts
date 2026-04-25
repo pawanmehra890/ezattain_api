@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
@@ -10,6 +9,7 @@ import { CreateDayReportDto } from './dto/create-day-report.dto';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { RedisLockService } from '../redis/redis-lock.service';
 import { YunattThrottleService } from '../redis/yunatt-throttle.service';
+import { YunattLoggerService, parseRequestPayload, trimResponseBody } from '../../common/services/yunatt-logger.service';
 
 interface YunattDayReportApiResponse {
   result: number; errCode: number; msg: string;
@@ -41,6 +41,7 @@ export class DayReportsCronService {
     private readonly dayReportsService: DayReportsService,
     private readonly redisLock: RedisLockService,
     private readonly yunattThrottle: YunattThrottleService,
+    private readonly yunattLogger: YunattLoggerService,
     @InjectRepository(Shelter) private readonly shelterRepo: Repository<Shelter>,
   ) { }
 
@@ -69,8 +70,22 @@ export class DayReportsCronService {
       while (hasMore) {
         try {
           const url = `${baseUrl}/getDayReport?apiToken=${apiToken}&cusId=${customerId}&startdate=${currentDate}&enddate=${currentDate}&pageNum=${pageNum}&limit=${pageLimit}`;
+          const pageStartTime = Date.now();
           await this.yunattThrottle.acquireSlot(`day-reports:page${pageNum}`);
           const response = await firstValueFrom(this.httpService.get<YunattDayReportApiResponse>(url));
+          const pageEndTime = Date.now();
+          await this.yunattLogger.log({
+            module: this.MODULE, shelterId: undefined, userId: undefined,
+            url, startTime: new Date(pageStartTime), endTime: new Date(pageEndTime),
+            durationMs: pageEndTime - pageStartTime,
+            status: response.data.result === 200 ? 'SUCCESS' : 'FAILURE',
+            statusCode: response.data.result,
+            recordsCount: response.data.data?.rows?.length || 0,
+            errorMessage: response.data.result !== 200 ? response.data.msg : undefined,
+            requestPayload: parseRequestPayload(url),
+            responseBody: trimResponseBody(response.data),
+            metadata: { pageNum, limit: pageLimit },
+          });
 
           if (response.data.result !== 200) {
             if (response.data.errCode === 400005) {
@@ -124,7 +139,7 @@ export class DayReportsCronService {
     }
   }
 
-  async triggerSync(shelterId?: string) {
+  async triggerSync(shelterId?: string, userId?: string) {
     if (!shelterId) {
       await this.syncDayReportData();
       return;
@@ -140,13 +155,13 @@ export class DayReportsCronService {
         this.logger.warn(`triggerSync: shelter ${shelterId} not found or missing credentials — skipping.`);
         return;
       }
-      await this.syncDayReportDataForShelter(shelter.token, shelter.customerId, shelterId);
+      await this.syncDayReportDataForShelter(shelter.token, shelter.customerId, shelterId, userId);
     } finally {
       await this.redisLock.releaseLock(this.MODULE);
     }
   }
 
-  private async syncDayReportDataForShelter(apiToken: string, customerId: string, shelterId: string) {
+  private async syncDayReportDataForShelter(apiToken: string, customerId: string, shelterId: string, userId?: string) {
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
     const pageLimit = parseInt(this.configService.get<string>('YUNATT_PAGE_LIMIT') || '50', 10);
     const now = new Date();
@@ -155,8 +170,22 @@ export class DayReportsCronService {
     while (hasMore) {
       try {
         const url = `${baseUrl}/getDayReport?apiToken=${apiToken}&cusId=${customerId}&startdate=${currentDate}&enddate=${currentDate}&pageNum=${pageNum}&limit=${pageLimit}`;
+        const pageStartTime = Date.now();
         await this.yunattThrottle.acquireSlot(`day-reports:${shelterId}:page${pageNum}`);
         const response = await firstValueFrom(this.httpService.get<YunattDayReportApiResponse>(url));
+        const pageEndTime = Date.now();
+        await this.yunattLogger.log({
+          module: this.MODULE, shelterId, userId,
+          url, startTime: new Date(pageStartTime), endTime: new Date(pageEndTime),
+          durationMs: pageEndTime - pageStartTime,
+          status: response.data.result === 200 ? 'SUCCESS' : 'FAILURE',
+          statusCode: response.data.result,
+          recordsCount: response.data.data?.rows?.length || 0,
+          errorMessage: response.data.result !== 200 ? response.data.msg : undefined,
+          requestPayload: parseRequestPayload(url),
+          responseBody: trimResponseBody(response.data),
+          metadata: { pageNum, limit: pageLimit },
+        });
         if (response.data.result !== 200) {
           if (response.data.errCode === 400005) { this.logger.warn(`[CRON] Yunatt rate limit hit — applying backoff 60s`); await this.yunattThrottle.applyRateLimitBackoff(60000); }
           else { await new Promise(r => setTimeout(r, 10000)); }

@@ -15,7 +15,7 @@ export class ApiSyncLog {
   shelterId?: string;
 
   @Column()
-  module: string; // 'ATTENDANCE' | 'DEPARTMENTS' | 'CLIENTS' | 'DEVICES'
+  module: string; // 'ATTENDANCE' | 'DEPARTMENTS' | 'USERS' | 'LEAVE_RECORDS' | 'DAY_REPORTS' | 'MONTH_REPORTS'
 
   @Column()
   url: string;
@@ -40,6 +40,18 @@ export class ApiSyncLog {
 
   @Column({ nullable: true, type: 'text' })
   errorMessage?: string;
+
+  /** Query params / body sent to Yunatt (token redacted) */
+  @Column({ nullable: true, type: 'jsonb' })
+  requestPayload?: Record<string, any>;
+
+  /** Full JSON response from Yunatt (rows truncated to first 5 for space) */
+  @Column({ nullable: true, type: 'jsonb' })
+  responseBody?: Record<string, any>;
+
+  /** ID of the user who manually triggered the sync (null for cron-triggered) */
+  @Column({ nullable: true })
+  userId?: string;
 
   @Column({ nullable: true, type: 'jsonb' })
   metadata?: Record<string, any>;

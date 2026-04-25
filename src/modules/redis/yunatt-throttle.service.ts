@@ -13,8 +13,8 @@ import Redis from 'ioredis';
  * Before every Yunatt API call, acquire a slot. If the minimum gap hasn't elapsed,
  * wait until it has. This serialises all outbound Yunatt calls globally.
  *
- * MIN_GAP_MS = 2000ms (2s between calls) — conservative but fast enough.
- * Increase to 3000–5000ms if rate limits persist.
+ * MIN_GAP_MS = 120000ms (2 min between calls) — matches Yunatt's server-side cooldown.
+ * Override via YUNATT_MIN_GAP_MS env var if needed.
  */
 @Injectable()
 export class YunattThrottleService {
@@ -31,7 +31,7 @@ export class YunattThrottleService {
    * then atomically marks the current time as the new last call.
    */
   async acquireSlot(callerLabel = 'unknown'): Promise<void> {
-    const maxWaitMs = 300_000; // wait up to 5 min (covers 2-min inter-call gap)
+    const maxWaitMs = 1_800_000; // wait up to 30 min (covers queued multi-module 2-min gaps)
     const waited = await this.waitForSlot(callerLabel, maxWaitMs);
     if (waited > 0) {
       this.logger.debug(`[Throttle] ${callerLabel} waited ${waited}ms for Yunatt slot`);
@@ -65,14 +65,14 @@ export class YunattThrottleService {
 
         if (elapsed >= this.MIN_GAP_MS) {
           // Slot is free — claim it immediately
-          await this.redis.set(this.LAST_CALL_KEY, Date.now().toString(), 'EX', 300);
+          await this.redis.set(this.LAST_CALL_KEY, Date.now().toString(), 'EX', 600); // 10 min TTL
           return Date.now() - start;
         }
 
         // Need to wait — release lock, sleep the remaining gap, then retry
         const remaining = this.MIN_GAP_MS - elapsed;
         await this.redis.del(this.ACQUIRE_LOCK_KEY);
-        await this.sleep(Math.min(remaining, 200)); // sleep in small chunks
+        await this.sleep(Math.min(remaining, 5_000)); // sleep in 5s chunks (2-min gap = ~24 polls)
 
         if (Date.now() - start > maxWaitMs) {
           this.logger.warn(`[Throttle] ${callerLabel} exceeded max wait ${maxWaitMs}ms`);
@@ -92,7 +92,7 @@ export class YunattThrottleService {
   async applyRateLimitBackoff(backoffMs = 60_000): Promise<void> {
     // Set last_call_ts to "now + backoff" so all callers wait the full backoff
     const futureTs = Date.now() + backoffMs - this.MIN_GAP_MS;
-    await this.redis.set(this.LAST_CALL_KEY, futureTs.toString(), 'EX', 300);
+    await this.redis.set(this.LAST_CALL_KEY, futureTs.toString(), 'EX', 600); // 10 min TTL
     this.logger.warn(`[Throttle] Rate limit backoff applied — all Yunatt calls paused for ${backoffMs}ms`);
   }
 

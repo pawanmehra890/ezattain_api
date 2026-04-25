@@ -15,6 +15,7 @@ import { RoomsService } from '../rooms/rooms.service';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
 import { ClientPass } from '../passes/entities/client-pass.entity';
 import { Client } from '../clients/entities/client.entity';
+import { YunattLoggerService } from '../../common/services/yunatt-logger.service';
 
 @Module({
   imports: [
@@ -25,7 +26,7 @@ import { Client } from '../clients/entities/client.entity';
     HttpModule.register({ timeout: 120000, maxRedirects: 5 }),
   ],
   controllers: [AttendanceController],
-  providers: [AttendanceService, AttendanceCronService, RoomsService],
+  providers: [AttendanceService, AttendanceCronService, RoomsService, YunattLoggerService],
   exports: [AttendanceService],
 })
 export class AttendanceModule { }

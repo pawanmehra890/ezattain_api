@@ -9,6 +9,7 @@ import { Room } from '../rooms/entities/room.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { Employee } from '../employees/entities/employee.entity';
 import { ClientPass } from '../passes/entities/client-pass.entity';
+import { StaffUser } from '../users/entities/user.entity';
 
 @Injectable()
 export class AttendanceService {
@@ -21,6 +22,7 @@ export class AttendanceService {
     @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
     @InjectRepository(Employee) private employeeRepo: Repository<Employee>,
     @InjectRepository(ClientPass) private clientPassRepo: Repository<ClientPass>,
+    @InjectRepository(StaffUser) private staffUserRepo: Repository<StaffUser>,
   ) { }
 
   private convertBedNumberToLetter(bedNumber: string): string {
@@ -123,29 +125,70 @@ export class AttendanceService {
       return data;
     });
 
+    // ── Client-only filter ───────────────────────────────────────────────────
+    // Only save attendance for enrollIds that exist as a StaffUser (client) in
+    // our system, scoped to the same shelterId. Records from Yunatt whose
+    // enrollId has no matching client are silently dropped.
+    const uniqueEnrollIds = [...new Set(rows.map(r => r.enrollId).filter(v => v != null))] as number[];
+    const uniqueShelterIds = [...new Set(rows.map(r => r.shelterId).filter(Boolean))] as string[];
+
+    const knownEnrollIds = new Set<number>();
+    if (uniqueEnrollIds.length > 0) {
+      const qb = this.staffUserRepo.createQueryBuilder('u')
+        .select('u.enrollId')
+        .where('CAST(u.enrollId AS INTEGER) IN (:...enrollIds)', { enrollIds: uniqueEnrollIds });
+      if (uniqueShelterIds.length > 0) {
+        qb.andWhere('u.shelterId IN (:...shelterIds)', { shelterIds: uniqueShelterIds });
+      }
+      const matched = await qb.getMany();
+      matched.forEach(u => {
+        const n = parseInt(u.enrollId!, 10);
+        if (!isNaN(n)) knownEnrollIds.add(n);
+      });
+    }
+
+    const beforeFilter = rows.length;
+    const filteredRows = rows.filter(r => r.enrollId != null && knownEnrollIds.has(Number(r.enrollId)));
+    const skipped = beforeFilter - filteredRows.length;
+    if (skipped > 0) {
+      this.logger.log(`[bulkCreate] Skipped ${skipped} Yunatt records — enrollId not found in our clients.`);
+    }
+    // ── End client-only filter ───────────────────────────────────────────────
+
     // Split rows into those with a known attendanceId (update candidates) and new ones
-    const withId = rows.filter(r => r.id != null);
-    const withoutId = rows.filter(r => r.id == null);
+    const withId = filteredRows.filter(r => r.id != null);
+    const withoutId = filteredRows.filter(r => r.id == null);
 
     // Bulk upsert rows that have an id using TypeORM upsert (single SQL statement)
     if (withId.length > 0) {
       try {
+        // Map DTO (field: id) → entity (field: attendanceId). Explicitly omit the DTO `id`
+        // field so TypeORM doesn't try to write it to the UUID primary key column.
+        const insertValues = withId.map(r => {
+          const { id, ...rest } = r as any;
+          return {
+            ...rest,
+            attendanceId: Number(id),
+          };
+        });
         await this.attendanceRepo
           .createQueryBuilder()
           .insert()
           .into('attendance')
-          .values(withId.map(r => ({ ...r, attendanceId: Number(r.id) })) as any[])
+          .values(insertValues as any[])
           .orUpdate(
-            // columns to update on conflict
+            // columns to update on conflict — all mutable fields
             ['staffId', 'staffNumber', 'enrollId', 'staffName', 'type', 'arriveTime',
              'arriveTimeStr', 'series', 'mode', 'inout', 'event', 'shelterId',
-             'temperature', 'deptId', 'deptName'],
-            // conflict target
+             'temperature', 'deptId', 'deptName', 'remark', 'checkpointId',
+             'longitude', 'latitude', 'address', 'customerId'],
+            // conflict target — matches the @Unique('uq_attendance_attendance_id') constraint
             ['attendanceId'],
           )
           .execute();
-        results.updated += withId.length;
+        results.created += withId.length; // counts as created (new) or updated (conflict) — both save correctly
       } catch (error) {
+        this.logger.error(`Bulk upsert error: ${error.message}`);
         results.errors.push(`Bulk upsert error: ${error.message}`);
       }
     }
@@ -272,20 +315,35 @@ export class AttendanceService {
 
     const enriched = rows.map(record => {
       const obj: any = { ...record };
-      // Parse arriveTime from arriveTimeStr if missing
+      // Reconstruct arriveTime from arriveTimeStr if missing.
+      // Parse as LOCAL time (no UTC offset) — arriveTimeStr is already wall-clock time.
       if (obj.arriveTimeStr && !obj.arriveTime) {
         const parts = obj.arriveTimeStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})$/);
         if (parts) {
-          const istOffsetMs = 5.5 * 60 * 60 * 1000;
-          obj.arriveTime = new Date(Date.UTC(parseInt(parts[1]), parseInt(parts[2]) - 1, parseInt(parts[3]), parseInt(parts[4]), parseInt(parts[5]), parseInt(parts[6]))).getTime() - istOffsetMs;
+          obj.arriveTime = new Date(
+            parseInt(parts[1]), parseInt(parts[2]) - 1, parseInt(parts[3]),
+            parseInt(parts[4]), parseInt(parts[5]), parseInt(parts[6])
+          ).getTime();
         }
       }
       delete obj.machineType;
       if (record.series) {
         const di = deviceMap.get(record.series.trim());
-        if (di) { obj.machineName = di.machineName; obj.machineType = di.machineType; obj.machineFor = di.machineFor; obj.machineLocation = di.location; }
+        if (di) {
+          obj.machineName = di.machineName;
+          // Use device machineType if set; otherwise derive from inout (0 = arrival, 1 = departure)
+          obj.machineType = di.machineType || (record.inout === 0 ? 'arrival' : 'departure');
+          obj.machineFor = di.machineFor;
+          obj.machineLocation = di.location;
+        } else {
+          // Device not in map — still derive from inout
+          obj.machineType = record.inout === 0 ? 'arrival' : 'departure';
+        }
       } else if (record.source === 'manual') {
         obj.machineName = 'Manual Entry'; obj.machineType = record.inout === 0 ? 'arrival' : 'departure'; obj.machineFor = null; obj.machineLocation = null;
+      } else {
+        // No series and not manual — derive from inout
+        obj.machineType = record.inout === 0 ? 'arrival' : 'departure';
       }
       if (record.enrollId) {
         if (record.source === 'manual' && record.roomNumber && record.bedNumber) {
@@ -420,7 +478,19 @@ export class AttendanceService {
     const enriched = rows.map(record => {
       const obj: any = { ...record };
       delete obj.machineType;
-      if (record.series) { const di = deviceMap.get(record.series.trim()); if (di) { obj.machineName = di.machineName; obj.machineType = di.machineType; obj.machineFor = di.machineFor; obj.machineLocation = di.location; } }
+      if (record.series) {
+        const di = deviceMap.get(record.series.trim());
+        if (di) {
+          obj.machineName = di.machineName;
+          obj.machineType = di.machineType || (record.inout === 0 ? 'arrival' : 'departure');
+          obj.machineFor = di.machineFor;
+          obj.machineLocation = di.location;
+        } else {
+          obj.machineType = record.inout === 0 ? 'arrival' : 'departure';
+        }
+      } else {
+        obj.machineType = record.inout === 0 ? 'arrival' : 'departure';
+      }
       if (record.enrollId) { const bi = enrollIdToBed.get(record.enrollId); if (bi) { obj.assignedRoomNumber = bi.roomNumber; obj.assignedBedNumber = bi.bedNumber; } }
       return obj;
     }).filter(obj => {

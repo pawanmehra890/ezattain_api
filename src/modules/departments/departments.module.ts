@@ -7,6 +7,7 @@ import { DepartmentCronService } from './departments-cron.service';
 import { Department } from './entities/department.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
+import { YunattLoggerService } from '../../common/services/yunatt-logger.service';
 
 @Module({
   imports: [
@@ -14,7 +15,7 @@ import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
     HttpModule.register({ timeout: 5000, maxRedirects: 5 }),
   ],
   controllers: [DepartmentsController],
-  providers: [DepartmentsService, DepartmentCronService],
+  providers: [DepartmentsService, DepartmentCronService, YunattLoggerService],
   exports: [DepartmentsService],
 })
 export class DepartmentsModule { }

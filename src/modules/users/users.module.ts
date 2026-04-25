@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { HttpModule } from '@nestjs/axios';
+import { YunattLoggerService } from '../../common/services/yunatt-logger.service';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 import { UsersCronService } from './users-cron.service';
@@ -18,7 +19,7 @@ import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
     HttpModule.register({ timeout: 5000, maxRedirects: 5 }),
   ],
   controllers: [UsersController],
-  providers: [UsersService, UsersCronService],
+  providers: [UsersService, UsersCronService, YunattLoggerService],
   exports: [UsersService],
 })
 export class UsersModule { }

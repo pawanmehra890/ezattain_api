@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron } from '@nestjs/schedule';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
@@ -11,6 +10,7 @@ import { Shelter } from '../shelters/entities/shelter.entity';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
 import { RedisLockService } from '../redis/redis-lock.service';
 import { YunattThrottleService } from '../redis/yunatt-throttle.service';
+import { YunattLoggerService, parseRequestPayload, trimResponseBody } from '../../common/services/yunatt-logger.service';
 
 interface YunattDepartmentApiResponse {
     result: number;
@@ -43,7 +43,7 @@ export class DepartmentCronService {
         private readonly redisLock: RedisLockService,
         private readonly yunattThrottle: YunattThrottleService,
         @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
-        @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
+        private readonly yunattLogger: YunattLoggerService,
     ) { }
 
     // @Cron('0 2,32 * * * *', { name: 'sync-departments' }) // Disabled — manual sync only
@@ -78,7 +78,7 @@ export class DepartmentCronService {
                 try {
                     this.logger.log(`Syncing departments for shelter: ${shelter.name} (${shelter.code})`);
                     this.logger.log(shelter.token || null, shelter.customerId || null, shelter.id.toString());
-                    const shelterSynced = await this.syncDepartmentDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id.toString());
+                    const shelterSynced = await this.syncDepartmentDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id.toString(), undefined);
                     totalSyncedAllShelters += shelterSynced;
                 } catch (error) {
                     this.logger.error(`Error syncing departments for shelter ${shelter.name}: ${error.message}`);
@@ -90,7 +90,7 @@ export class DepartmentCronService {
         }
     }
 
-    private async syncDepartmentDataForShelter(apiToken: string | null, customerId: string | null, shelterId: string | null = null) {
+    private async syncDepartmentDataForShelter(apiToken: string | null, customerId: string | null, shelterId: string | null = null, userId?: string) {
         const startTime = Date.now();
         const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
         const finalApiToken = apiToken || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
@@ -116,17 +116,17 @@ export class DepartmentCronService {
                 this.logger.log(response.data);
                 const pageEndTime = Date.now();
 
-                await this.logSyncAttempt({
-                    shelterId: shelterId || undefined,
-                    url,
-                    startTime: new Date(pageStartTime),
-                    endTime: new Date(pageEndTime),
+                await this.yunattLogger.log({
+                    module: this.MODULE, shelterId: shelterId || undefined, userId,
+                    url, startTime: new Date(pageStartTime), endTime: new Date(pageEndTime),
                     durationMs: pageEndTime - pageStartTime,
                     status: response.data.result === 200 ? 'SUCCESS' : 'FAILURE',
                     statusCode: response.data.result,
                     recordsCount: response.data.data?.length || 0,
                     errorMessage: response.data.result !== 200 ? response.data.msg : undefined,
-                    metadata: { pageNum, limit: pageLimit, startDate: currentDate, endDate: currentDate }
+                    requestPayload: parseRequestPayload(url),
+                    responseBody: trimResponseBody(response.data),
+                    metadata: { pageNum, limit: pageLimit, startDate: currentDate, endDate: currentDate },
                 });
 
                 if (response.data.result !== 200) {
@@ -169,15 +169,14 @@ export class DepartmentCronService {
 
             } catch (error) {
                 const pageEndTime = Date.now();
-                await this.logSyncAttempt({
-                    shelterId: shelterId || undefined,
+                await this.yunattLogger.log({
+                    module: this.MODULE, shelterId: shelterId || undefined, userId,
                     url: url || `${baseUrl}/getDepartment`,
-                    startTime: new Date(pageStartTime),
-                    endTime: new Date(pageEndTime),
-                    durationMs: pageEndTime - pageStartTime,
-                    status: 'FAILURE',
+                    startTime: new Date(pageStartTime), endTime: new Date(pageEndTime),
+                    durationMs: pageEndTime - pageStartTime, status: 'FAILURE',
                     errorMessage: error.message,
-                    metadata: { pageNum, limit: pageLimit }
+                    requestPayload: url ? parseRequestPayload(url) : undefined,
+                    metadata: { pageNum, limit: pageLimit },
                 });
                 if (error.message?.includes('Rate limit') || error.message?.includes('API error')) throw error;
                 if (error.message?.includes('rate limit') || error.code === 'ECONNABORTED') {
@@ -191,26 +190,8 @@ export class DepartmentCronService {
         return totalSynced;
     }
 
-    private async logSyncAttempt(data: {
-        shelterId?: string;
-        url: string;
-        startTime: Date;
-        endTime: Date;
-        durationMs: number;
-        status: 'SUCCESS' | 'FAILURE';
-        statusCode?: number;
-        recordsCount?: number;
-        errorMessage?: string;
-        metadata?: Record<string, any>;
-    }) {
-        try {
-            await this.apiSyncLogRepo.save(this.apiSyncLogRepo.create({ ...data, module: 'DEPARTMENTS' }));
-        } catch (logError) {
-            this.logger.error(`Failed to save sync log: ${logError.message}`);
-        }
-    }
 
-    async triggerSync(shelterId?: string) {
+    async triggerSync(shelterId?: string, userId?: string) {
         const locked = await this.redisLock.acquireLock(this.MODULE, 600);
         if (!locked) {
             this.logger.warn(`[Manual] Departments sync already running — skipping manual trigger.`);
@@ -223,7 +204,7 @@ export class DepartmentCronService {
                     this.logger.warn(`triggerSync: shelter ${shelterId} not found or missing credentials — skipping.`);
                     return;
                 }
-                await this.syncDepartmentDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id.toString());
+                await this.syncDepartmentDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id.toString(), userId);
             } else {
                 const shelters = await this.shelterRepo.createQueryBuilder('s')
                     .where('s.isActive = :active', { active: true })
@@ -233,7 +214,7 @@ export class DepartmentCronService {
                     .getMany();
                 for (const shelter of shelters) {
                     try {
-                        await this.syncDepartmentDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id.toString());
+                        await this.syncDepartmentDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id.toString(), userId);
                     } catch (error) {
                         this.logger.error(`Error syncing departments for shelter ${shelter.name}: ${error.message}`);
                     }

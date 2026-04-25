@@ -2,6 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
+import { Shelter } from '../shelters/entities/shelter.entity';
+import { StaffUser } from '../users/entities/user.entity';
 import { RedisLockService } from '../redis/redis-lock.service';
 
 @Injectable()
@@ -11,6 +13,8 @@ export class ApiSyncService {
 
   constructor(
     @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
+    @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
+    @InjectRepository(StaffUser) private userRepo: Repository<StaffUser>,
     private readonly redisLock: RedisLockService,
   ) {}
 
@@ -89,7 +93,38 @@ export class ApiSyncService {
     if (filters.module) qb.andWhere('log.module = :module', { module: filters.module.toUpperCase() });
     if (filters.shelterId) qb.andWhere('log.shelterId = :shelterId', { shelterId: filters.shelterId });
     if (filters.status) qb.andWhere('log.status = :status', { status: filters.status.toUpperCase() });
-    const [data, total] = await qb.getManyAndCount();
+    const [logs, total] = await qb.getManyAndCount();
+
+    // Collect unique IDs to resolve names in bulk (2 queries total, not N)
+    const shelterIds = [...new Set(logs.map(l => l.shelterId).filter(Boolean))] as string[];
+    const userIds    = [...new Set(logs.map(l => l.userId).filter(Boolean))]    as string[];
+
+    const shelterMap = new Map<string, string>();
+    if (shelterIds.length) {
+      const shelters = await this.shelterRepo
+        .createQueryBuilder('s')
+        .select(['s.id', 's.name'])
+        .where('s.id IN (:...ids)', { ids: shelterIds })
+        .getMany();
+      shelters.forEach(s => shelterMap.set(s.id, s.name));
+    }
+
+    const userMap = new Map<string, string>();
+    if (userIds.length) {
+      const users = await this.userRepo
+        .createQueryBuilder('u')
+        .select(['u.id', 'u.name', 'u.email'])
+        .where('u.id IN (:...ids)', { ids: userIds })
+        .getMany();
+      users.forEach(u => userMap.set(u.id, u.name || u.email || u.id));
+    }
+
+    const data = logs.map(log => ({
+      ...log,
+      shelterName: log.shelterId ? (shelterMap.get(log.shelterId) ?? null) : null,
+      userName:    log.userId    ? (userMap.get(log.userId)       ?? null) : null,
+    }));
+
     return { data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }
 }

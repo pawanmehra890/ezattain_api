@@ -43,9 +43,10 @@ export class DepartmentsController {
     @ApiResponse({ status: 202, description: 'Sync started in background' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     async syncNow(@Request() req: any) {
-        const shelterId: string | undefined = req?.user?.shelterId || undefined;
+        const shelterId: string | undefined = req?.user?.shelterId || req?.body?.shelterId || undefined;
+        const userId: string | undefined = req?.user?.userId || undefined;
         try {
-            await this.departmentCronService.triggerSync(shelterId);
+            await this.departmentCronService.triggerSync(shelterId, userId);
             return { message: 'Departments sync completed', status: 'success' };
         } catch (err: any) {
             if (err?.message?.includes('400005') || err?.message?.toLowerCase().includes('rate limit') || err?.message?.toLowerCase().includes('too many requests')) {

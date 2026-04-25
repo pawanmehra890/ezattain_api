@@ -58,14 +58,14 @@ export class AttendanceController {
     schema: {
       type: 'object',
       properties: {
-        result:  { type: 'number', example: 1 },
+        result: { type: 'number', example: 1 },
         errCode: { type: 'number', example: 0 },
-        msg:     { type: 'string', example: 'success' },
+        msg: { type: 'string', example: 'success' },
         data: {
           type: 'object',
           properties: {
             total: { type: 'number', example: 5 },
-            rows:  { type: 'array', items: { $ref: '#/components/schemas/CreateAttendanceDto' } },
+            rows: { type: 'array', items: { $ref: '#/components/schemas/CreateAttendanceDto' } },
           },
         },
       },
@@ -87,9 +87,12 @@ export class AttendanceController {
   @ApiResponse({ status: 202, description: 'Sync started in background' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async syncNow(@Request() req: any) {
-    const shelterId: string | undefined = req?.user?.shelterId || undefined;
+    const shelterId: string | undefined = req?.user?.shelterId || req?.body?.shelterId || undefined;
+    const userId: string | undefined = req?.user?.userId || undefined;
+    const startdate: string | undefined = req?.body?.startdate || undefined;
+    const enddate: string | undefined = req?.body?.enddate || undefined;
     try {
-      await this.attendanceCronService.triggerSync(shelterId);
+      await this.attendanceCronService.triggerSync(shelterId, startdate, enddate, userId);
       return { message: 'Attendance sync completed', status: 'success' };
     } catch (err: any) {
       if (err?.message?.includes('400005') || err?.message?.toLowerCase().includes('rate limit') || err?.message?.toLowerCase().includes('too many requests')) {
@@ -113,23 +116,23 @@ export class AttendanceController {
 
   @Get()
   @ApiOperation({ summary: 'List attendance records with rich filtering – shelter/staff scoped; admin sees all or filters by shelterId' })
-  @ApiQuery({ name: 'page',         required: false, example: 1,            description: 'Page number (default: 1)' })
-  @ApiQuery({ name: 'limit',        required: false, example: 10,           description: 'Results per page (default: 10)' })
-  @ApiQuery({ name: 'startdate',    required: false, example: '2024-01-01', description: 'Start date filter (YYYY-MM-DD)' })
-  @ApiQuery({ name: 'enddate',      required: false, example: '2024-12-31', description: 'End date filter (YYYY-MM-DD)' })
-  @ApiQuery({ name: 'machinetype',  required: false,                        description: 'Filter by machine/device type' })
-  @ApiQuery({ name: 'machinefor',   required: false,                        description: 'Filter by machine purpose' })
-  @ApiQuery({ name: 'enrollId',     required: false, example: '1001',       description: 'Filter by client enroll ID' })
-  @ApiQuery({ name: 'clientName',   required: false,                        description: 'Search by client name' })
-  @ApiQuery({ name: 'checkIn',      required: false, enum: ['true', 'false'], description: 'true = arrival (inout=0); false = departure (inout=1)' })
-  @ApiQuery({ name: 'series',       required: false,                        description: 'Filter by device series number' })
-  @ApiQuery({ name: 'bedNumber',    required: false,                        description: 'Filter by bed number' })
-  @ApiQuery({ name: 'roomNumber',   required: false, example: '101',        description: 'Filter by room number (resolved to roomId internally)' })
-  @ApiQuery({ name: 'shelterId',    required: false,                        description: 'Filter by shelter ID (admin only)' })
-  @ApiQuery({ name: 'atten',        required: false,                        description: 'Exclude meal-related records (Breakfast, Lunch, Dinner) when present' })
-  @ApiQuery({ name: 'meals',        required: false,                        description: 'Show only meal-related records when present' })
-  @ApiQuery({ name: 'remark',       required: false, example: 'Breakfast',  description: 'Filter by specific remark value' })
-  @ApiQuery({ name: 'source',       required: false, enum: ['manual', 'automatic'], description: 'Filter by record source' })
+  @ApiQuery({ name: 'page', required: false, example: 1, description: 'Page number (default: 1)' })
+  @ApiQuery({ name: 'limit', required: false, example: 10, description: 'Results per page (default: 10)' })
+  @ApiQuery({ name: 'startdate', required: false, example: '2024-01-01', description: 'Start date filter (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'enddate', required: false, example: '2024-12-31', description: 'End date filter (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'machinetype', required: false, description: 'Filter by machine/device type' })
+  @ApiQuery({ name: 'machinefor', required: false, description: 'Filter by machine purpose' })
+  @ApiQuery({ name: 'enrollId', required: false, example: '1001', description: 'Filter by client enroll ID' })
+  @ApiQuery({ name: 'clientName', required: false, description: 'Search by client name' })
+  @ApiQuery({ name: 'checkIn', required: false, enum: ['true', 'false'], description: 'true = arrival (inout=0); false = departure (inout=1)' })
+  @ApiQuery({ name: 'series', required: false, description: 'Filter by device series number' })
+  @ApiQuery({ name: 'bedNumber', required: false, description: 'Filter by bed number' })
+  @ApiQuery({ name: 'roomNumber', required: false, example: '101', description: 'Filter by room number (resolved to roomId internally)' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin only)' })
+  @ApiQuery({ name: 'atten', required: false, description: 'Exclude meal-related records (Breakfast, Lunch, Dinner) when present' })
+  @ApiQuery({ name: 'meals', required: false, description: 'Show only meal-related records when present' })
+  @ApiQuery({ name: 'remark', required: false, example: 'Breakfast', description: 'Filter by specific remark value' })
+  @ApiQuery({ name: 'source', required: false, enum: ['manual', 'automatic'], description: 'Filter by record source' })
   @ApiResponse({ status: 200, description: 'Paginated attendance records' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findAll(
@@ -200,21 +203,21 @@ export class AttendanceController {
   @Get('manual')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'List only manually-entered attendance records (source=manual)' })
-  @ApiQuery({ name: 'page',        required: false, example: 1,            description: 'Page number (default: 1)' })
-  @ApiQuery({ name: 'limit',       required: false, example: 50,           description: 'Results per page (default: 50)' })
-  @ApiQuery({ name: 'startdate',   required: false, example: '2024-01-01', description: 'Start date filter (YYYY-MM-DD)' })
-  @ApiQuery({ name: 'enddate',     required: false, example: '2024-12-31', description: 'End date filter (YYYY-MM-DD)' })
-  @ApiQuery({ name: 'enrollId',    required: false, example: '1001',       description: 'Filter by client enroll ID' })
-  @ApiQuery({ name: 'clientName',  required: false,                        description: 'Search by client name' })
-  @ApiQuery({ name: 'bedNumber',   required: false,                        description: 'Filter by bed number' })
-  @ApiQuery({ name: 'machinetype', required: false,                        description: 'Filter by machine type' })
-  @ApiQuery({ name: 'machinefor',  required: false,                        description: 'Filter by machine purpose' })
-  @ApiQuery({ name: 'checkIn',     required: false, enum: ['true', 'false'], description: 'true = arrival; false = departure' })
-  @ApiQuery({ name: 'shelterId',   required: false,                        description: 'Filter by shelter ID (admin only)' })
-  @ApiQuery({ name: 'atten',       required: false,                        description: 'Exclude meal-related records when present' })
-  @ApiQuery({ name: 'meals',       required: false,                        description: 'Show only meal-related records when present' })
-  @ApiQuery({ name: 'remark',      required: false, example: 'Lunch',      description: 'Filter by specific remark value' })
-  @ApiQuery({ name: 'roomNumber',  required: false, example: '101',        description: 'Filter by room number' })
+  @ApiQuery({ name: 'page', required: false, example: 1, description: 'Page number (default: 1)' })
+  @ApiQuery({ name: 'limit', required: false, example: 50, description: 'Results per page (default: 50)' })
+  @ApiQuery({ name: 'startdate', required: false, example: '2024-01-01', description: 'Start date filter (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'enddate', required: false, example: '2024-12-31', description: 'End date filter (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'enrollId', required: false, example: '1001', description: 'Filter by client enroll ID' })
+  @ApiQuery({ name: 'clientName', required: false, description: 'Search by client name' })
+  @ApiQuery({ name: 'bedNumber', required: false, description: 'Filter by bed number' })
+  @ApiQuery({ name: 'machinetype', required: false, description: 'Filter by machine type' })
+  @ApiQuery({ name: 'machinefor', required: false, description: 'Filter by machine purpose' })
+  @ApiQuery({ name: 'checkIn', required: false, enum: ['true', 'false'], description: 'true = arrival; false = departure' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin only)' })
+  @ApiQuery({ name: 'atten', required: false, description: 'Exclude meal-related records when present' })
+  @ApiQuery({ name: 'meals', required: false, description: 'Show only meal-related records when present' })
+  @ApiQuery({ name: 'remark', required: false, example: 'Lunch', description: 'Filter by specific remark value' })
+  @ApiQuery({ name: 'roomNumber', required: false, example: '101', description: 'Filter by room number' })
   @ApiResponse({ status: 200, description: 'Paginated manual attendance records' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getManualAttendance(
@@ -278,15 +281,15 @@ export class AttendanceController {
   @Get('report')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get a filtered attendance report (shelter-scoped)' })
-  @ApiQuery({ name: 'page',        required: false, example: 1,            description: 'Page number (default: 1)' })
-  @ApiQuery({ name: 'limit',       required: false, example: 50,           description: 'Results per page (default: 50)' })
-  @ApiQuery({ name: 'enrollId',    required: false, example: '1001',       description: 'Filter by enroll ID' })
-  @ApiQuery({ name: 'clientName',  required: false,                        description: 'Search by client name' })
-  @ApiQuery({ name: 'machineType', required: false,                        description: 'Filter by machine type' })
-  @ApiQuery({ name: 'checkIn',     required: false, enum: ['true', 'false'], description: 'true = arrival; false = departure' })
-  @ApiQuery({ name: 'series',      required: false,                        description: 'Filter by device series' })
-  @ApiQuery({ name: 'startdate',   required: false, example: '2024-01-01', description: 'Start date (YYYY-MM-DD)' })
-  @ApiQuery({ name: 'enddate',     required: false, example: '2024-12-31', description: 'End date (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'page', required: false, example: 1, description: 'Page number (default: 1)' })
+  @ApiQuery({ name: 'limit', required: false, example: 50, description: 'Results per page (default: 50)' })
+  @ApiQuery({ name: 'enrollId', required: false, example: '1001', description: 'Filter by enroll ID' })
+  @ApiQuery({ name: 'clientName', required: false, description: 'Search by client name' })
+  @ApiQuery({ name: 'machineType', required: false, description: 'Filter by machine type' })
+  @ApiQuery({ name: 'checkIn', required: false, enum: ['true', 'false'], description: 'true = arrival; false = departure' })
+  @ApiQuery({ name: 'series', required: false, description: 'Filter by device series' })
+  @ApiQuery({ name: 'startdate', required: false, example: '2024-01-01', description: 'Start date (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'enddate', required: false, example: '2024-12-31', description: 'End date (YYYY-MM-DD)' })
   @ApiResponse({ status: 200, description: 'Paginated attendance report' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getAttendanceReport(
@@ -321,8 +324,8 @@ export class AttendanceController {
 
   @Get('date-range')
   @ApiOperation({ summary: 'Get attendance records within a date range (shelter-scoped)' })
-  @ApiQuery({ name: 'startDate', required: true,  example: '2024-01-01', description: 'Start date (YYYY-MM-DD)' })
-  @ApiQuery({ name: 'endDate',   required: true,  example: '2024-01-31', description: 'End date (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'startDate', required: true, example: '2024-01-01', description: 'Start date (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'endDate', required: true, example: '2024-01-31', description: 'End date (YYYY-MM-DD)' })
   @ApiResponse({ status: 200, description: 'Attendance records within the date range' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findByDateRange(

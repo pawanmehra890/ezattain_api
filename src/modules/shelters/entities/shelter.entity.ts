@@ -90,6 +90,9 @@ export class Shelter {
   @Column({ nullable: true })
   mobileNumber?: string;
 
+  @Column({ nullable: true, default: 'America/New_York' })
+  timezone?: string;
+
   @CreateDateColumn()
   createdAt: Date;
 

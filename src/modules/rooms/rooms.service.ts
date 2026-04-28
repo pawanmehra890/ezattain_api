@@ -373,7 +373,8 @@ export class RoomsService {
     }));
 
     const totalBeds = completeData.reduce((s, r) => s + r.totalBeds, 0);
-    return { summary: { totalRooms: completeData.length, totalBeds, totalOccupiedBeds: completeData.reduce((s, r) => s + r.occupiedBeds, 0), totalAvailableBeds: completeData.reduce((s, r) => s + r.availableBeds, 0) }, rooms: completeData };
+    const totalActiveBeds = completeData.reduce((s, r) => s + r.activeBeds, 0);
+    return { summary: { totalRooms: completeData.length, totalBeds, totalActiveBeds, totalOccupiedBeds: completeData.reduce((s, r) => s + r.occupiedBeds, 0), totalAvailableBeds: completeData.reduce((s, r) => s + r.availableBeds, 0) }, rooms: completeData };
   }
 
   async getAllBedrooms(shelterId?: string) {

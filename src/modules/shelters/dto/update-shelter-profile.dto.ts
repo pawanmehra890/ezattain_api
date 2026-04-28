@@ -102,4 +102,9 @@ export class UpdateShelterProfileDto {
   @IsString()
   @IsOptional()
   mobileNumber?: string;
+
+  @ApiPropertyOptional({ example: 'America/New_York', description: 'IANA timezone identifier' })
+  @IsString()
+  @IsOptional()
+  timezone?: string;
 }

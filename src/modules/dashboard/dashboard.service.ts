@@ -172,11 +172,13 @@ export class DashboardService {
 
     const overallResult = await this.roomRepo.query(
       `SELECT
-        COALESCE(SUM(jsonb_array_length(r.beds)), 0) as "totalCapacity",
-        COUNT(*) FILTER (WHERE (b->>'assignedUserId') IS NOT NULL AND (b->>'assignedUserId') != '') as occupied,
-        COUNT(*) FILTER (WHERE b->>'status' = 'out of order') as "outOfOrder",
-        COUNT(*) FILTER (WHERE (b->>'assignedUserId') IS NULL OR (b->>'assignedUserId') = '' AND b->>'status' != 'out of order') as vacant
-      FROM rooms r, jsonb_array_elements(r.beds) b ${shelterFilter}`,
+        COALESCE(SUM(jsonb_array_length(r.beds)), 0) AS "totalCapacity",
+        COUNT(*) FILTER (WHERE (b->>'assignedUserId') IS NOT NULL AND (b->>'assignedUserId') != '') AS occupied,
+        COUNT(*) FILTER (WHERE b->>'status' = 'out of order') AS "outOfOrder",
+        COUNT(*) FILTER (WHERE ((b->>'assignedUserId') IS NULL OR (b->>'assignedUserId') = '') AND b->>'status' != 'out of order') AS vacant
+      FROM rooms r
+      CROSS JOIN LATERAL jsonb_array_elements(r.beds) AS b
+      ${shelterFilter}`,
       params
     );
 
@@ -185,13 +187,15 @@ export class DashboardService {
 
     const shelterBreakdownResult = await this.roomRepo.query(
       `SELECT r."shelterId", s.name,
-        COUNT(*) as "totalCapacity",
-        COUNT(*) FILTER (WHERE (b->>'assignedUserId') IS NOT NULL AND (b->>'assignedUserId') != '') as occupied,
-        COUNT(*) FILTER (WHERE b->>'status' = 'out of order') as "outOfOrder"
-      FROM rooms r, jsonb_array_elements(r.beds) b
-      LEFT JOIN shelters s ON s.id = r."shelterId"
+        COUNT(*) AS "totalCapacity",
+        COUNT(*) FILTER (WHERE (b->>'assignedUserId') IS NOT NULL AND (b->>'assignedUserId') != '') AS occupied,
+        COUNT(*) FILTER (WHERE b->>'status' = 'out of order') AS "outOfOrder"
+      FROM rooms r
+      LEFT JOIN shelters s ON s.id = r."shelterId"::uuid
+      CROSS JOIN LATERAL jsonb_array_elements(r.beds) AS b
       ${shelterFilter}
-      GROUP BY r."shelterId", s.name ORDER BY s.name`,
+      GROUP BY r."shelterId", s.name
+      ORDER BY s.name`,
       params
     );
 

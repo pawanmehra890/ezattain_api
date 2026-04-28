@@ -188,9 +188,18 @@ export class UsersService {
 
   async findByEnrollId(enrollId: string) {
     const enrollIdNum = parseInt(enrollId, 10);
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(enrollId);
     const qb = this.userRepo.createQueryBuilder('u').orderBy('u.name', 'ASC');
-    if (!isNaN(enrollIdNum)) qb.where('u."enrollId" = :e OR u.id = :id', { e: enrollId, id: enrollIdNum });
-    else qb.where('u."enrollId" = :e', { e: enrollId });
+    if (isUuid) {
+      // Caller passed a UUID — match on the primary key only
+      qb.where('u.id = :id', { id: enrollId });
+    } else if (!isNaN(enrollIdNum)) {
+      // Caller passed a numeric enrollId — match only on enrollId column
+      qb.where('u."enrollId" = :e', { e: enrollIdNum });
+    } else {
+      // Fallback: string enrollId
+      qb.where('u."enrollId" = :e', { e: enrollId });
+    }
     const users = await qb.getMany();
     if (!users.length) return { statusCode: 404, message: 'User not found', data: [] };
     const data = await this.enrichWithShelterName(users);

@@ -44,6 +44,9 @@ export class AuthUser {
   @Column({ nullable: true })
   customRole?: string;
 
+  @Column({ nullable: true, default: 'America/New_York' })
+  timezone?: string;
+
   @CreateDateColumn()
   createdAt: Date;
 

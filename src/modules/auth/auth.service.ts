@@ -157,7 +157,7 @@ export class AuthService {
         const user = await this.userRepo.findOne({ where: { email, role: 'admin' } });
         if (!user) throw new UnauthorizedException('Admin user not found');
         if (!user.isActive) throw new UnauthorizedException('Admin account is inactive');
-        return { email: user.email, role: user.role, userId: user.id, isActive: user.isActive, firstName: user.firstName, lastName: user.lastName, mobileNumber: user.mobileNumber, createdAt: (user as any).createdAt, updatedAt: (user as any).updatedAt };
+        return { email: user.email, role: user.role, userId: user.id, isActive: user.isActive, firstName: user.firstName, lastName: user.lastName, mobileNumber: user.mobileNumber, timezone: user.timezone, createdAt: (user as any).createdAt, updatedAt: (user as any).updatedAt };
     }
 
     async updateAdminProfile(email: string, dto: UpdateAdminProfileDto) {
@@ -166,8 +166,9 @@ export class AuthService {
         if (dto.firstName !== undefined) user.firstName = dto.firstName;
         if (dto.lastName !== undefined) user.lastName = dto.lastName;
         if (dto.mobileNumber !== undefined) user.mobileNumber = dto.mobileNumber;
+        if (dto.timezone !== undefined) user.timezone = dto.timezone;
         await this.userRepo.save(user);
-        return { message: 'Admin profile updated successfully', firstName: user.firstName, lastName: user.lastName, mobileNumber: user.mobileNumber };
+        return { message: 'Admin profile updated successfully', firstName: user.firstName, lastName: user.lastName, mobileNumber: user.mobileNumber, timezone: user.timezone };
     }
 
     async updateAdminPassword(email: string, updatePasswordDto: UpdateAdminPasswordDto) {

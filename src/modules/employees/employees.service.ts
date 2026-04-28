@@ -197,13 +197,14 @@ export class EmployeesService {
     if (!employee) throw new NotFoundException('Employee not found');
     if (!employee.isActive) throw new BadRequestException('Employee account is inactive');
 
-    const shelter = await this.shelterRepo.findOne({ where: { id: employee.shelterId }, select: ['id', 'name', 'code', 'logo', 'profileLogo', 'organisationId'] as any });
+    const shelter = await this.shelterRepo.findOne({ where: { id: employee.shelterId }, select: ['id', 'name', 'code', 'logo', 'profileLogo', 'organisationId', 'timezone'] as any });
     const [enriched] = await this.enrichWithDepartmentName([{ ...employee, shelterId: shelter }]);
     return {
       ...enriched,
       status: enriched.isDeleted ? 'deleted' : enriched.status,
       logo: (shelter as any)?.logo,
       profileLogo: (shelter as any)?.profileLogo,
+      timezone: (shelter as any)?.timezone || 'America/New_York',
     };
   }
 

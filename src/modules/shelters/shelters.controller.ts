@@ -70,6 +70,8 @@ export class SheltersController {
     @Query('page') pageParam?: string,
     @Query('limit') limitParam?: string,
     @Query('noPagination') noPaginationParam?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: string,
   ) {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
@@ -77,9 +79,10 @@ export class SheltersController {
     const page = parseInt(pageParam || '1', 10);
     const limit = parseInt(limitParam || '10', 10);
     const noPagination = noPaginationParam === 'true';
+    const sortDir = sortOrder === 'ASC' ? 'ASC' : 'DESC';
 
     if (isAdminRole(userRole)) {
-      return this.sheltersService.findAll(search, organisationId, page, limit, noPagination);
+      return this.sheltersService.findAll(search, organisationId, page, limit, noPagination, sortBy, sortDir);
     }
 
     if (userRole === 'shelter') {

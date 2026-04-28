@@ -211,6 +211,8 @@ export class AttendanceService {
     machineType?: string; machineFor?: string; enrollId?: number; clientName?: string;
     checkIn?: number; series?: string; bedNumber?: string; roomId?: string;
     source?: string; atten?: boolean; meals?: boolean; remark?: string; roomNumber?: string;
+    event?: string;
+    sortBy?: string; sortOrder?: 'ASC' | 'DESC';
   }) {
     const page = filters.page || 1, limit = filters.limit || 10;
     const qb = this.attendanceRepo.createQueryBuilder('a');
@@ -241,6 +243,12 @@ export class AttendanceService {
     if (filters.series) qb.andWhere('a.series = :series', { series: filters.series.trim() });
     if (filters.checkIn !== undefined) qb.andWhere('a.inout = :inout', { inout: filters.checkIn });
     if (filters.roomNumber) qb.andWhere('a.roomNumber ILIKE :roomNumber', { roomNumber: `%${filters.roomNumber}%` });
+
+    // Event filter — only applied when explicitly requested (e.g. curfew page passes "4,5")
+    if (filters.event) {
+      const eventValues = filters.event.split(',').map(e => parseInt(e.trim(), 10)).filter(e => !isNaN(e));
+      if (eventValues.length > 0) qb.andWhere('a.event IN (:...eventValues)', { eventValues });
+    }
 
     // Remark/meal filtering
     const normalizedRemark = filters.remark?.trim();
@@ -274,7 +282,20 @@ export class AttendanceService {
       qb.andWhere('a.arriveTimeStr >= :start AND a.arriveTimeStr <= :end', { start: `${s} 00:00:00`, end: `${e} 23:59:59` });
     }
 
-    qb.orderBy('a.arriveTime', 'DESC').addOrderBy('a.arriveTimeStr', 'DESC').skip((page - 1) * limit).take(limit);
+    // Dynamic sort — only allow actual DB columns on the attendance table
+    const ATTENDANCE_SORT_COLS: Record<string, string> = {
+      arriveTime: 'a.arriveTime',
+      arriveTimeStr: 'a.arriveTimeStr',
+      staffName: 'a.staffName',
+      roomNumber: 'a.roomNumber',
+      inout: 'a.inout',
+      series: 'a.series',
+      enrollId: 'a.enrollId',
+      remark: 'a.remark',
+    };
+    const sortCol = ATTENDANCE_SORT_COLS[filters.sortBy || ''] || 'a.arriveTime';
+    const sortDir = filters.sortOrder === 'ASC' ? 'ASC' : 'DESC';
+    qb.orderBy(sortCol, sortDir).skip((page - 1) * limit).take(limit);
     const [rows, total] = await qb.getManyAndCount();
 
     // Enrich with device info, bed assignments, shelter names

@@ -76,7 +76,7 @@ export class DevicesController {
     @ApiQuery({ name: 'limit',     required: false, example: 15 })
     @ApiResponse({ status: 200, description: 'Paginated list of devices' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
-    async findAll(@Request() req: any, @Query('shelterId') shelterIdParam?: string, @Query('page') page?: string, @Query('limit') limit?: string) {
+    async findAll(@Request() req: any, @Query('shelterId') shelterIdParam?: string, @Query('page') page?: string, @Query('limit') limit?: string, @Query('sortBy') sortBy?: string, @Query('sortOrder') sortOrder?: string) {
         const tokenShelterId = req.user?.shelterId;
         const isAdmin = isAdminRole(req.user?.role);
         let targetShelterId: string | undefined;
@@ -88,8 +88,9 @@ export class DevicesController {
         }
         const pageNum = parseInt(page || '1', 10) || 1;
         const limitNum = parseInt(limit || '15', 10) || 15;
-        if (targetShelterId) return this.devicesService.findByShelter(targetShelterId, pageNum, limitNum);
-        return this.devicesService.findAll(undefined, pageNum, limitNum);
+        const sortDir = sortOrder === 'DESC' ? 'DESC' : 'ASC';
+        if (targetShelterId) return this.devicesService.findByShelter(targetShelterId, pageNum, limitNum, sortBy, sortDir);
+        return this.devicesService.findAll(undefined, pageNum, limitNum, sortBy, sortDir);
     }
 
     @Put('update/:series')

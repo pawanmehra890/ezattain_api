@@ -100,7 +100,7 @@ export class UsersService {
     const rooms = await roomQb.getMany();
     const enrollIds: number[] = [];
     rooms.forEach(r => (r.beds || []).forEach((b: any) => {
-      if (b.assignedUserId && b.roomNumber?.toLowerCase().includes(search.toLowerCase())) {
+      if (b.assignedUserId && r.roomNumber?.toLowerCase().includes(search.toLowerCase())) {
         const e = typeof b.assignedUserId === 'string' ? parseInt(b.assignedUserId, 10) : b.assignedUserId;
         if (!isNaN(e)) enrollIds.push(e);
       }
@@ -108,8 +108,10 @@ export class UsersService {
     return enrollIds;
   }
 
-  async findAll(shelterId?: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50) {
-    const qb = this.userRepo.createQueryBuilder('u').orderBy('u.createdAt', 'DESC').skip((page - 1) * limit).take(limit);
+  async findAll(shelterId?: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
+    const USERS_SORT_COLS: Record<string, string> = { name: 'u.name', enrollId: 'u.enrollId', staffNumber: 'u.staffNumber', createdAt: 'u.createdAt', checkInDate: 'u.checkInDate' };
+    const sortCol = USERS_SORT_COLS[sortBy || ''] || 'u.createdAt';
+    const qb = this.userRepo.createQueryBuilder('u').orderBy(sortCol, sortOrder).skip((page - 1) * limit).take(limit);
     if (shelterId) qb.andWhere('u.shelterId = :shelterId', { shelterId });
     if (mobile) qb.andWhere('(u.phone ILIKE :m OR u.mobile ILIKE :m)', { m: `%${mobile}%` });
     if (search) {
@@ -117,7 +119,7 @@ export class UsersService {
       const enrollIds = await this.buildSearchEnrollIds(search, shelterId);
       const orConditions = ['u.name ILIKE :s', 'u.phone ILIKE :s', 'u.mobile ILIKE :s', 'u.email ILIKE :s'];
       const params: any = { s: `%${search}%` };
-      if (!isNaN(sn)) { orConditions.push('u."enrollId" = :sn', 'u.id = :sn'); params.sn = sn; }
+      if (!isNaN(sn)) { orConditions.push('u."enrollId" = :sn'); params.sn = sn; }
       if (enrollIds.length) { orConditions.push('u."enrollId" IN (:...roomEnrollIds)'); params.roomEnrollIds = enrollIds; }
       qb.andWhere(`(${orConditions.join(' OR ')})`, params);
     }
@@ -127,15 +129,17 @@ export class UsersService {
     return { statusCode: 200, message: 'Success', data, pagination: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
-  async findByShelter(shelterId: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50) {
-    const qb = this.userRepo.createQueryBuilder('u').where('u.shelterId = :shelterId', { shelterId }).orderBy('u.createdAt', 'DESC').skip((page - 1) * limit).take(limit);
+  async findByShelter(shelterId: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
+    const USERS_SORT_COLS: Record<string, string> = { name: 'u.name', enrollId: 'u.enrollId', staffNumber: 'u.staffNumber', createdAt: 'u.createdAt', checkInDate: 'u.checkInDate' };
+    const sortCol = USERS_SORT_COLS[sortBy || ''] || 'u.createdAt';
+    const qb = this.userRepo.createQueryBuilder('u').where('u.shelterId = :shelterId', { shelterId }).orderBy(sortCol, sortOrder).skip((page - 1) * limit).take(limit);
     if (mobile) qb.andWhere('(u.phone ILIKE :m OR u.mobile ILIKE :m)', { m: `%${mobile}%` });
     if (search) {
       const sn = parseInt(search, 10);
       const enrollIds = await this.buildSearchEnrollIds(search, shelterId);
       const orConditions = ['u.name ILIKE :s', 'u.phone ILIKE :s', 'u.mobile ILIKE :s', 'u.email ILIKE :s'];
       const params: any = { s: `%${search}%` };
-      if (!isNaN(sn)) { orConditions.push('u."enrollId" = :sn', 'u.id = :sn'); params.sn = sn; }
+      if (!isNaN(sn)) { orConditions.push('u."enrollId" = :sn'); params.sn = sn; }
       if (enrollIds.length) { orConditions.push('u."enrollId" IN (:...roomEnrollIds)'); params.roomEnrollIds = enrollIds; }
       qb.andWhere(`(${orConditions.join(' OR ')})`, params);
     }
@@ -152,7 +156,7 @@ export class UsersService {
       const sn = parseInt(search, 10);
       const orConditions = ['u.name ILIKE :s', 'u.phone ILIKE :s', 'u.email ILIKE :s'];
       const params: any = { s: `%${search}%` };
-      if (!isNaN(sn)) { orConditions.push('u."enrollId" = :sn', 'u.id = :sn'); params.sn = sn; }
+      if (!isNaN(sn)) { orConditions.push('u."enrollId" = :sn'); params.sn = sn; }
       qb.andWhere(`(${orConditions.join(' OR ')})`, params);
     }
     const users = await qb.getMany();

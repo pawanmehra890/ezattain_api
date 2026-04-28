@@ -61,6 +61,8 @@ export class EmployeesController {
     @Query('shelterId') shelterIdParam?: string,
     @Query('departmentId') departmentIdParam?: string,
     @Query('search') search?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: string,
     @Query('isDeleted') isDeletedParam?: string,
     @Query('page') pageParam?: string,
     @Query('limit') limitParam?: string,

@@ -21,4 +21,8 @@ export class CheckInDto {
   @IsOptional()
   @IsDateString()
   attendanceTime?: string;
+
+  @ApiPropertyOptional({ example: 330, description: 'UTC offset in minutes from browser (positive = ahead of UTC, e.g. IST=330, EST=-300)' })
+  @IsOptional()
+  tzOffsetMinutes?: number;
 }

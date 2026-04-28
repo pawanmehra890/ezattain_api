@@ -123,7 +123,7 @@ export class SheltersService {
     return { message: 'Shelter credentials updated successfully', shelter: shelterWithoutPassword, authUser: { email: authUser.email, role: authUser.role, isActive: authUser.isActive } };
   }
 
-  async findAll(search?: string, organisationId?: string, page = 1, limit = 10, noPagination = false) {
+  async findAll(search?: string, organisationId?: string, page = 1, limit = 10, noPagination = false, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
     const qb = this.shelterRepo.createQueryBuilder('s').select(['s.id', 's.name', 's.code', 's.address', 's.city', 's.phone', 's.state', 's.country', 's.token', 's.customerId', 's.email', 's.role', 's.isActive', 's.isDeleted', 's.logo', 's.profileLogo', 's.fromEmail', 's.fromName', 's.dhsid', 's.zipCode', 's.billingEmail', 's.organisationId', 's.firstName', 's.lastName', 's.mobileNumber', 's.createdAt', 's.updatedAt']);
     if (search?.trim()) {
       const s = `%${search.trim()}%`;
@@ -131,14 +131,16 @@ export class SheltersService {
     }
     if (organisationId?.trim()) qb.andWhere('s.organisationId = :organisationId', { organisationId: organisationId.trim() });
 
+    const SHELTER_SORT_COLS: Record<string, string> = { name: 's.name', code: 's.code', city: 's.city', state: 's.state', createdAt: 's.createdAt', dhsid: 's.dhsid' };
+    const sortCol = SHELTER_SORT_COLS[sortBy || ''] || 's.createdAt';
     const mapShelter = (s: any) => ({ ...s, status: s.isDeleted ? 'deleted' : (s.isActive ? 'active' : 'inactive') });
 
     if (noPagination) {
-      const shelters = await qb.orderBy('s.name', 'ASC').getMany();
+      const shelters = await qb.orderBy(sortCol, sortOrder).getMany();
       return shelters.map(mapShelter);
     }
 
-    const [shelters, total] = await qb.orderBy('s.createdAt', 'DESC').skip((page - 1) * limit).take(limit).getManyAndCount();
+    const [shelters, total] = await qb.orderBy(sortCol, sortOrder).skip((page - 1) * limit).take(limit).getManyAndCount();
     return { data: shelters.map(mapShelter), total, page, limit };
   }
 

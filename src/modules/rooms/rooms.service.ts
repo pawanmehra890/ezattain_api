@@ -112,11 +112,13 @@ export class RoomsService {
     });
   }
 
-  async findAll(shelterId?: string, roomNumber?: string, status?: string, includeShelterName: boolean = false, page: number = 1, limit: number = 10, noPagination: boolean = false) {
+  async findAll(shelterId?: string, roomNumber?: string, status?: string, includeShelterName: boolean = false, page: number = 1, limit: number = 10, noPagination: boolean = false, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
     const qb = this.roomRepo.createQueryBuilder('r').where('r.deletedAt IS NULL');
     if (shelterId) qb.andWhere('r.shelterId = :shelterId', { shelterId });
     if (roomNumber) qb.andWhere('r.roomNumber ILIKE :rn', { rn: `%${roomNumber}%` });
-    qb.orderBy('r.createdAt', 'DESC');
+    const ROOM_SORT_COLS: Record<string, string> = { roomNumber: 'r.roomNumber', floor: 'r.floor', createdAt: 'r.createdAt' };
+    const roomSortCol = ROOM_SORT_COLS[sortBy || ''] || 'r.roomNumber';
+    qb.orderBy(roomSortCol, sortOrder);
     let rooms = await qb.getMany();
 
     let formattedRooms = rooms.map(room => ({ ...room, beds: this.formatBeds(room.beds || []) }));
@@ -133,11 +135,12 @@ export class RoomsService {
     return { data: formattedRooms.slice(skip, skip + limit), pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }
 
-  async findByShelter(shelterId: string, roomNumber?: string, status?: string, page: number = 1, limit: number = 10, noPagination: boolean = false) {
+  async findByShelter(shelterId: string, roomNumber?: string, status?: string, page: number = 1, limit: number = 10, noPagination: boolean = false, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
     if (!shelterId) return [];
     const qb = this.roomRepo.createQueryBuilder('r').where('r.deletedAt IS NULL').andWhere('r.shelterId = :shelterId', { shelterId });
     if (roomNumber) qb.andWhere('r.roomNumber ILIKE :rn', { rn: `%${roomNumber}%` });
-    qb.orderBy('r.createdAt', 'DESC');
+    const ROOM_SORT_COLS: Record<string, string> = { roomNumber: 'r.roomNumber', floor: 'r.floor', createdAt: 'r.createdAt' };
+    qb.orderBy(ROOM_SORT_COLS[sortBy || ''] || 'r.roomNumber', sortOrder);
     let rooms = await qb.getMany();
 
     let formattedRooms = rooms.map(room => ({ ...room, beds: this.formatBeds(room.beds || []) }));

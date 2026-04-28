@@ -58,6 +58,8 @@ export class AnnouncementsController {
         @Query('startDate') startDate?: string,
         @Query('endDate') endDate?: string,
         @Query('shelterId') shelterIdParam?: string,
+        @Query('sortBy') sortBy?: string,
+        @Query('sortOrder') sortOrder?: string,
     ) {
         const userRole = req.user?.role;
         const tokenShelterId = req.user?.shelterId;
@@ -67,7 +69,8 @@ export class AnnouncementsController {
             throw new BadRequestException('Page and limit must be positive numbers');
         }
         const filterShelterId = isAdminRole(userRole) ? shelterIdParam : tokenShelterId;
-        return this.announcementsService.findAll(filterShelterId, pageNum, limitNum, startDate, endDate);
+        const sortDir = sortOrder === 'ASC' ? 'ASC' : 'DESC';
+        return this.announcementsService.findAll(filterShelterId, pageNum, limitNum, startDate, endDate, sortBy, sortDir);
     }
 
     @Get(':id')

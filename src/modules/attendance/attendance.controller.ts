@@ -133,6 +133,7 @@ export class AttendanceController {
   @ApiQuery({ name: 'meals', required: false, description: 'Show only meal-related records when present' })
   @ApiQuery({ name: 'remark', required: false, example: 'Breakfast', description: 'Filter by specific remark value' })
   @ApiQuery({ name: 'source', required: false, enum: ['manual', 'automatic'], description: 'Filter by record source' })
+  @ApiQuery({ name: 'event', required: false, example: '4,5', description: 'Comma-separated event values to filter by (e.g. "4,5" for curfew violations)' })
   @ApiResponse({ status: 200, description: 'Paginated attendance records' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findAll(
@@ -153,6 +154,9 @@ export class AttendanceController {
     @Query('meals') meals?: string,
     @Query('remark') remark?: string,
     @Query('source') source?: string,
+    @Query('event') event?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: string,
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
@@ -197,6 +201,9 @@ export class AttendanceController {
       remark,
       roomId,
       source,
+      event,
+      sortBy,
+      sortOrder: sortOrder === 'ASC' ? 'ASC' : 'DESC',
     });
   }
 

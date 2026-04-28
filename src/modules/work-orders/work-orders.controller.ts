@@ -120,11 +120,14 @@ export class WorkOrdersController {
     @Query('status') status?: string,
     @Query('priority') priority?: string,
     @Query('search') search?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: string,
   ) {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 10;
+    const sortDir = sortOrder === 'ASC' ? 'ASC' : 'DESC';
     let employeeId = req.user?.employeeId;
     let filterShelterId: string | undefined;
 
@@ -141,7 +144,7 @@ export class WorkOrdersController {
       throw new ForbiddenException('Unauthorized access');
     }
 
-    return this.workOrdersService.findAll(filterShelterId, pageNum, limitNum, startDate, endDate, employeeId, status, priority, search);
+    return this.workOrdersService.findAll(filterShelterId, pageNum, limitNum, startDate, endDate, employeeId, status, priority, search, sortBy, sortDir);
   }
 
   @Get(':id/history')

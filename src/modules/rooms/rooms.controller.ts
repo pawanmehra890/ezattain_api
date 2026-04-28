@@ -201,19 +201,22 @@ export class RoomsController {
         @Query('page') pageParam?: string,
         @Query('limit') limitParam?: string,
         @Query('noPagination') noPaginationParam?: string,
+        @Query('sortBy') sortBy?: string,
+        @Query('sortOrder') sortOrder?: string,
     ) {
         const tokenShelterId = req.user?.shelterId;
         const userRole = req.user?.role;
         const page = pageParam ? parseInt(pageParam, 10) : 1;
         const limit = limitParam ? parseInt(limitParam, 10) : 10;
         const noPagination = noPaginationParam === 'true';
+        const sortDir = sortOrder === 'ASC' ? 'ASC' : 'DESC';
 
         if (tokenShelterId) {
-            return this.roomsService.findByShelter(tokenShelterId, roomNumber, status, page, limit, noPagination);
+            return this.roomsService.findByShelter(tokenShelterId, roomNumber, status, page, limit, noPagination, sortBy, sortDir);
         }
 
         const includeShelterName = isAdminRole(userRole);
-        return this.roomsService.findAll(shelterIdParam, roomNumber, status, includeShelterName, page, limit, noPagination);
+        return this.roomsService.findAll(shelterIdParam, roomNumber, status, includeShelterName, page, limit, noPagination, sortBy, sortDir);
     }
 
     @Patch(':id/beds/status')

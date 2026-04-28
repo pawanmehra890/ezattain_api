@@ -117,16 +117,19 @@ export class DevicesService {
     }
   }
 
-  async findAll(shelterId?: string, page: number = 1, limit: number = 15) {
-    const qb = this.deviceRepo.createQueryBuilder('d').orderBy('d.name', 'ASC').skip((page - 1) * limit).take(limit);
+  async findAll(shelterId?: string, page: number = 1, limit: number = 15, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'ASC') {
+    const DEV_SORT_COLS: Record<string, string> = { name: 'd.name', series: 'd.series', machineType: 'd.machineType', location: 'd.location', createdAt: 'd.createdAt' };
+    const qb = this.deviceRepo.createQueryBuilder('d').orderBy(DEV_SORT_COLS[sortBy || ''] || 'd.name', sortOrder).skip((page - 1) * limit).take(limit);
     if (shelterId) qb.andWhere('d.shelterId = :shelterId', { shelterId });
     const [devices, total] = await qb.getManyAndCount();
     const enriched = await this.enrichWithShelterName(devices);
     return { statusCode: 200, message: 'Devices fetched successfully', data: enriched, pagination: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
-  async findByShelter(shelterId: string, page: number = 1, limit: number = 15) {
-    const [devices, total] = await this.deviceRepo.findAndCount({ where: { shelterId }, order: { name: 'ASC' }, skip: (page - 1) * limit, take: limit });
+  async findByShelter(shelterId: string, page: number = 1, limit: number = 15, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'ASC') {
+    const DEV_SORT_COLS: Record<string, string> = { name: 'name', series: 'series', machineType: 'machineType', location: 'location', createdAt: 'createdAt' };
+    const sortField = DEV_SORT_COLS[sortBy || ''] || 'name';
+    const [devices, total] = await this.deviceRepo.findAndCount({ where: { shelterId }, order: { [sortField]: sortOrder }, skip: (page - 1) * limit, take: limit });
     const enriched = await this.enrichWithShelterName(devices);
     return { statusCode: 200, message: 'Devices fetched successfully', data: enriched, pagination: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }

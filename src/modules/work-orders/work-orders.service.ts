@@ -117,8 +117,9 @@ export class WorkOrdersService {
     return saved;
   }
 
-  async findAll(shelterId?: string, page = 1, limit = 10, startDate?: string, endDate?: string, employeeId?: string, status?: string, priority?: string, search?: string) {
-    const qb = this.workOrderRepo.createQueryBuilder('wo').orderBy('wo.createdAt', 'DESC');
+  async findAll(shelterId?: string, page = 1, limit = 10, startDate?: string, endDate?: string, employeeId?: string, status?: string, priority?: string, search?: string, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
+    const WO_SORT_COLS: Record<string, string> = { requestDate: 'wo.requestDate', createdAt: 'wo.createdAt', title: 'wo.title', status: 'wo.status', priorityLevel: 'wo.priorityLevel', workOrderNumber: 'wo.workOrderNumber', roomNo: 'wo.roomNo' };
+    const qb = this.workOrderRepo.createQueryBuilder('wo').orderBy(WO_SORT_COLS[sortBy || ''] || 'wo.createdAt', sortOrder);
     if (shelterId) qb.andWhere('wo.shelterId = :shelterId', { shelterId });
     if (employeeId) qb.andWhere('wo.createdBy = :employeeId', { employeeId });
     if (startDate) { const s = new Date(startDate); s.setHours(0, 0, 0, 0); qb.andWhere('wo.requestDate >= :s', { s }); }

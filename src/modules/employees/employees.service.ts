@@ -92,7 +92,7 @@ export class EmployeesService {
     };
   }
 
-  async findAll(shelterId?: string, departmentId?: string, onlyDeleted: boolean = false, search?: string, page: number = 1, limit: number = 10) {
+  async findAll(shelterId?: string, departmentId?: string, onlyDeleted: boolean = false, search?: string, page: number = 1, limit: number = 10, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
     const qb = this.employeeRepo.createQueryBuilder('e');
 
     if (onlyDeleted) {
@@ -107,7 +107,9 @@ export class EmployeesService {
       qb.andWhere('(e.fullName ILIKE :s OR e.phone ILIKE :s OR e.email ILIKE :s)', { s });
     }
 
-    qb.orderBy('e.createdAt', 'DESC').skip((page - 1) * limit).take(limit);
+    const EMP_SORT_COLS: Record<string, string> = { fullName: 'e.fullName', email: 'e.email', department: 'e.department', status: 'e.status', createdAt: 'e.createdAt', shelterId: 'e.shelterId' };
+    const empSortCol = EMP_SORT_COLS[sortBy || ''] || 'e.createdAt';
+    qb.orderBy(empSortCol, sortOrder).skip((page - 1) * limit).take(limit);
     const [employees, total] = await qb.getManyAndCount();
 
     const enriched = await this.enrichWithDepartmentName(employees.map(e => ({ ...e })));
@@ -141,8 +143,8 @@ export class EmployeesService {
     return { ...enriched, status: enriched.isDeleted ? 'deleted' : enriched.status };
   }
 
-  async findByShelter(shelterId: string, departmentId?: string, onlyDeleted: boolean = false, search?: string, page: number = 1, limit: number = 10) {
-    return this.findAll(shelterId, departmentId, onlyDeleted, search, page, limit);
+  async findByShelter(shelterId: string, departmentId?: string, onlyDeleted: boolean = false, search?: string, page: number = 1, limit: number = 10, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
+    return this.findAll(shelterId, departmentId, onlyDeleted, search, page, limit, sortBy, sortOrder);
   }
 
   async getActiveEmployeeEmails(shelterId?: string): Promise<{ employees: Array<{ email: string; fullName: string; shelterId: string }>; count: number }> {

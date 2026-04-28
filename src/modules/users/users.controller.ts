@@ -75,15 +75,18 @@ export class UsersController {
     @Query('search') search?: string,
     @Query('pageNum') pageNum?: string,
     @Query('limit') limit?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: string,
   ) {
     const userRole = req.user?.role;
     const tokenShelterId = req.user?.shelterId;
 
     const page = pageNum ? parseInt(pageNum, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 50;
+    const sortDir = sortOrder === 'ASC' ? 'ASC' : 'DESC';
 
     if (isAdminRole(userRole)) {
-      return this.usersService.findAll(shelterIdParam, clientId, mobile, roomNumber, search, page, limitNum);
+      return this.usersService.findAll(shelterIdParam, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir);
     }
 
     if (!tokenShelterId) {
@@ -91,9 +94,9 @@ export class UsersController {
     }
 
     if (userRole === 'staff') {
-      return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum);
+      return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir);
     } else if (userRole === 'shelter') {
-      return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum);
+      return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir);
     }
 
     throw new BadRequestException('Invalid user role');

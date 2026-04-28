@@ -54,7 +54,7 @@ export class AnnouncementsService {
         }
     }
 
-    async findAll(shelterId?: string, page = 1, limit = 10, startDate?: string, endDate?: string) {
+    async findAll(shelterId?: string, page = 1, limit = 10, startDate?: string, endDate?: string, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
         try {
             const where: any = {};
             if (shelterId) where.shelterId = shelterId;
@@ -71,9 +71,11 @@ export class AnnouncementsService {
                 where.createdAt = LessThanOrEqual(end);
             }
 
+            const ANN_SORT_COLS: Record<string, any> = { createdAt: { createdAt: sortOrder }, subject: { subject: sortOrder }, shelterId: { shelterId: sortOrder } };
+            const sortOpt = ANN_SORT_COLS[sortBy || ''] || { createdAt: sortOrder };
             const [announcements, total] = await this.announcementRepo.findAndCount({
                 where,
-                order: { createdAt: 'DESC' },
+                order: sortOpt,
                 skip: (page - 1) * limit,
                 take: limit,
             });

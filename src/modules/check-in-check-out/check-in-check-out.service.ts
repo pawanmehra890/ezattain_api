@@ -37,9 +37,12 @@ export class CheckInCheckOutService {
     return bedNumber;
   }
 
-  private formatDateTime(d: Date): string {
+  private formatDateTime(d: Date, tzOffsetMinutes?: number): string {
     const pad = (n: number) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    // Shift UTC instant by the caller's timezone offset to get local wall-clock time
+    const offsetMs = (tzOffsetMinutes ?? 0) * 60 * 1000;
+    const local = new Date(d.getTime() + offsetMs);
+    return `${local.getUTCFullYear()}-${pad(local.getUTCMonth() + 1)}-${pad(local.getUTCDate())} ${pad(local.getUTCHours())}:${pad(local.getUTCMinutes())}:${pad(local.getUTCSeconds())}`;
   }
 
   private async getCreatorInfo(user: any) {
@@ -129,7 +132,7 @@ export class CheckInCheckOutService {
     const attendanceRecord = this.attendanceRepo.create({
       attendanceId: uniqueId, staffId: checkInDto.enrollId, staffNumber: user.staffNumber || String(checkInDto.enrollId),
       enrollId: checkInDto.enrollId, staffName: user.name, type: 0,
-      arriveTime: attendanceTime.getTime(), arriveTimeStr: this.formatDateTime(attendanceTime),
+      arriveTime: attendanceTime.getTime(), arriveTimeStr: this.formatDateTime(attendanceTime, checkInDto.tzOffsetMinutes),
       inout: 0, mode: undefined, event: 0, source: 'manual',
       roomNumber: checkInDto.roomNumber, bedNumber: bed.bedNumber,
       deptId: user.departmentId, customerId: user.customerId, shelterId: room.shelterId,
@@ -163,7 +166,7 @@ export class CheckInCheckOutService {
     const attendanceRecord = this.attendanceRepo.create({
       attendanceId: uniqueId, staffId: checkOutDto.enrollId, staffNumber: user.staffNumber || String(checkOutDto.enrollId),
       enrollId: checkOutDto.enrollId, staffName: user.name, type: 0,
-      arriveTime: attendanceTime.getTime(), arriveTimeStr: this.formatDateTime(attendanceTime),
+      arriveTime: attendanceTime.getTime(), arriveTimeStr: this.formatDateTime(attendanceTime, checkOutDto.tzOffsetMinutes),
       inout: 1, mode: undefined, event: 0, source: 'manual',
       roomNumber: checkOutDto.roomNumber, bedNumber: bed.bedNumber,
       deptId: user.departmentId, customerId: user.customerId, shelterId: room.shelterId,

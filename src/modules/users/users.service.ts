@@ -1,4 +1,4 @@
-import { Injectable, Logger, BadRequestException, ConflictException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { HttpService } from '@nestjs/axios';
@@ -201,9 +201,8 @@ export class UsersService {
       qb.where('u."enrollId" = :e', { e: enrollId });
     }
     const users = await qb.getMany();
-    if (!users.length) return { statusCode: 404, message: 'User not found', data: [] };
-    const data = await this.enrichWithShelterName(users);
-    return { statusCode: 200, message: 'Success', data };
+    if (!users.length) throw new NotFoundException('User not found');
+    return this.enrichWithShelterName(users);
   }
 
   private getShelterCredentials(shelter: Shelter | null) {

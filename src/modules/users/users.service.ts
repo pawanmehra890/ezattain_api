@@ -110,8 +110,9 @@ export class UsersService {
 
   async findAll(shelterId?: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
     const USERS_SORT_COLS: Record<string, string> = { name: 'u.name', enrollId: 'u.enrollId', staffNumber: 'u.staffNumber', createdAt: 'u.createdAt', checkInDate: 'u.checkInDate' };
-    const sortCol = USERS_SORT_COLS[sortBy || ''] || 'u.createdAt';
-    const qb = this.userRepo.createQueryBuilder('u').orderBy(sortCol, sortOrder).skip((page - 1) * limit).take(limit);
+    const sortByRoom = sortBy === 'roomNumber';
+    const sortCol = sortByRoom ? 'u.createdAt' : (USERS_SORT_COLS[sortBy || ''] || 'u.createdAt');
+    const qb = this.userRepo.createQueryBuilder('u').orderBy(sortCol, sortByRoom ? 'DESC' : sortOrder).skip((page - 1) * limit).take(limit);
     if (shelterId) qb.andWhere('u.shelterId = :shelterId', { shelterId });
     if (mobile) qb.andWhere('(u.phone ILIKE :m OR u.mobile ILIKE :m)', { m: `%${mobile}%` });
     if (search) {
@@ -124,15 +125,24 @@ export class UsersService {
       qb.andWhere(`(${orConditions.join(' OR ')})`, params);
     }
     const [users, total] = await qb.getManyAndCount();
-    const enriched = await this.enrichWithBedInfo(users, roomNumber);
+    let enriched = await this.enrichWithBedInfo(users, roomNumber);
+    if (sortByRoom) {
+      enriched = enriched.sort((a: any, b: any) => {
+        const rA = a.bed?.roomNumber ?? '';
+        const rB = b.bed?.roomNumber ?? '';
+        const cmp = String(rA).localeCompare(String(rB), undefined, { numeric: true, sensitivity: 'base' });
+        return sortOrder === 'ASC' ? cmp : -cmp;
+      });
+    }
     const data = await this.enrichWithShelterName(enriched);
     return { statusCode: 200, message: 'Success', data, pagination: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
   async findByShelter(shelterId: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
     const USERS_SORT_COLS: Record<string, string> = { name: 'u.name', enrollId: 'u.enrollId', staffNumber: 'u.staffNumber', createdAt: 'u.createdAt', checkInDate: 'u.checkInDate' };
-    const sortCol = USERS_SORT_COLS[sortBy || ''] || 'u.createdAt';
-    const qb = this.userRepo.createQueryBuilder('u').where('u.shelterId = :shelterId', { shelterId }).orderBy(sortCol, sortOrder).skip((page - 1) * limit).take(limit);
+    const sortByRoom = sortBy === 'roomNumber';
+    const sortCol = sortByRoom ? 'u.createdAt' : (USERS_SORT_COLS[sortBy || ''] || 'u.createdAt');
+    const qb = this.userRepo.createQueryBuilder('u').where('u.shelterId = :shelterId', { shelterId }).orderBy(sortCol, sortByRoom ? 'DESC' : sortOrder).skip((page - 1) * limit).take(limit);
     if (mobile) qb.andWhere('(u.phone ILIKE :m OR u.mobile ILIKE :m)', { m: `%${mobile}%` });
     if (search) {
       const sn = parseInt(search, 10);
@@ -144,7 +154,15 @@ export class UsersService {
       qb.andWhere(`(${orConditions.join(' OR ')})`, params);
     }
     const [users, total] = await qb.getManyAndCount();
-    const enriched = await this.enrichWithBedInfo(users, roomNumber);
+    let enriched = await this.enrichWithBedInfo(users, roomNumber);
+    if (sortByRoom) {
+      enriched = enriched.sort((a: any, b: any) => {
+        const rA = a.bed?.roomNumber ?? '';
+        const rB = b.bed?.roomNumber ?? '';
+        const cmp = String(rA).localeCompare(String(rB), undefined, { numeric: true, sensitivity: 'base' });
+        return sortOrder === 'ASC' ? cmp : -cmp;
+      });
+    }
     const data = await this.enrichWithShelterName(enriched);
     return { statusCode: 200, message: 'Success', data, pagination: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
@@ -231,12 +249,15 @@ export class UsersService {
       if (dup && dup.id !== existing?.id) throw new ConflictException(`User with caresId ${addUserDto.caresId} already exists`);
     }
 
+    // Normalize empty caresId to undefined so it's not saved as an empty string
+    const normalizedCaresId = addUserDto.caresId?.trim() || undefined;
+
     const requestBody = { apiToken, cusId: parseInt(customerId, 10), enrollId: addUserDto.enrollId, staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd };
 
     // If user already exists locally, skip Yunatt addUser call (enrollId already registered on device)
     // and just update the local record with any new fields
     if (existing) {
-      const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: addUserDto.caresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId };
+      const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId };
       Object.assign(existing, userData);
       const updated = await this.userRepo.save(existing);
       return { message: 'User already registered on device — local record updated', localUser: updated };
@@ -253,7 +274,7 @@ export class UsersService {
       }
     }
 
-    const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: addUserDto.caresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId };
+    const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId };
     const created = await this.userRepo.save(this.userRepo.create(userData));
     return { message: 'User added successfully', externalApiResponse: response.data, localUser: created };
   }
@@ -365,8 +386,7 @@ export class UsersService {
     if (!updateUserDto.enrollId) throw new BadRequestException('enrollId is required');
     await this.checkRateLimit('CLIENTS');
 
-    const idNum = typeof updateUserDto.enrollId === 'number' ? updateUserDto.enrollId : parseInt(String(updateUserDto.enrollId), 10);
-    const existingUser = await this.userRepo.createQueryBuilder('u').where('u."enrollId" = :e OR u.id = :id', { e: String(updateUserDto.enrollId), id: idNum }).getOne();
+    const existingUser = await this.userRepo.createQueryBuilder('u').where('u."enrollId" = :e', { e: String(updateUserDto.enrollId) }).getOne();
     if (!existingUser) throw new BadRequestException(`User with enrollId ${updateUserDto.enrollId} not found`);
 
     const shelterId = (updateUserDto as any).shelterId || existingUser.shelterId;

@@ -96,9 +96,9 @@ export class EmployeesService {
     const qb = this.employeeRepo.createQueryBuilder('e');
 
     if (onlyDeleted) {
-      qb.where('(e.isDeleted = true OR e.status = :deleted)', { deleted: 'deleted' });
+      qb.where('e.isDeleted = true');
     } else {
-      qb.where('e.isDeleted = false').andWhere("e.status != 'deleted'");
+      qb.where('e.isDeleted = false');
     }
     if (shelterId) qb.andWhere('e.shelterId = :shelterId', { shelterId });
     if (departmentId) qb.andWhere('e.department = :departmentId', { departmentId });
@@ -313,7 +313,6 @@ export class EmployeesService {
     if (shelterId) qb.andWhere('e.shelterId = :shelterId', { shelterId });
     const employee = await qb.getOne();
     if (!employee) throw new NotFoundException(`Employee with ID ${id} not found`);
-    if (employee.isDeleted) throw new NotFoundException(`Employee with ID ${id} is deleted`);
 
     // Capture old state before any mutations (for update email diff)
     const oldData = {
@@ -337,6 +336,11 @@ export class EmployeesService {
     ['fullName','email','phone','department','sex','status','isActive','customRole'].forEach(f => {
       if ((updateEmployeeDto as any)[f] !== undefined) updateData[f] = (updateEmployeeDto as any)[f];
     });
+
+    // If status is being restored to active/inactive, also clear the soft-delete flag
+    if (updateEmployeeDto.status === 'active' || updateEmployeeDto.status === 'inactive') {
+      updateData.isDeleted = false;
+    }
 
     if (updateEmployeeDto.password) {
       const hashed = await bcrypt.hash(updateEmployeeDto.password, 10);

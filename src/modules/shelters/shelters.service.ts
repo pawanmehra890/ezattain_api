@@ -179,7 +179,7 @@ export class SheltersService {
       if (existingShelter && existingShelter.id !== shelter.id) throw new ConflictException(`Shelter with dhsid ${updateProfileDto.dhsid} already exists`);
     }
 
-    const fields = ['name', 'address', 'city', 'phone', 'state', 'country', 'zipCode', 'email', 'billingEmail', 'token', 'customerId', 'dhsid', 'organisationId', 'profileLogo', 'fromEmail', 'fromName', 'firstName', 'lastName', 'mobileNumber'] as const;
+    const fields = ['name', 'address', 'city', 'phone', 'state', 'country', 'zipCode', 'email', 'billingEmail', 'token', 'customerId', 'dhsid', 'organisationId', 'profileLogo', 'fromEmail', 'fromName', 'firstName', 'lastName', 'mobileNumber', 'timezone'] as const;
     for (const f of fields) { if (updateProfileDto[f] !== undefined) (shelter as any)[f] = updateProfileDto[f]; }
 
     if (updateProfileDto.password) {

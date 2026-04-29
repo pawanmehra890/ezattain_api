@@ -219,6 +219,26 @@ export class RoomsController {
         return this.roomsService.findAll(shelterIdParam, roomNumber, status, includeShelterName, page, limit, noPagination, sortBy, sortDir);
     }
 
+    @Patch(':id/room-status')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Mark all beds in a room as out of order or restore to vacant' })
+    @ApiParam({ name: 'id', description: 'Room UUID' })
+    @ApiBody({ schema: { type: 'object', properties: { status: { type: 'string', enum: ['out of order', 'vacant'] } } } })
+    @ApiResponse({ status: 200, description: 'Room status updated successfully' })
+    @ApiResponse({ status: 400, description: 'Room has occupied beds or validation error' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async updateRoomStatus(
+        @Param('id') id: string,
+        @Body('status') status: 'out of order' | 'vacant',
+        @Request() req: any,
+    ) {
+        if (status !== 'out of order' && status !== 'vacant') {
+            throw new BadRequestException('Status must be "out of order" or "vacant"');
+        }
+        const shelterId = req.user?.shelterId;
+        return this.roomsService.updateRoomStatus(id, status, shelterId);
+    }
+
     @Patch(':id/beds/status')
     @HttpCode(HttpStatus.OK)
     @ApiOperation({ summary: 'Update the status of a specific bed in a room (vacant / out of order)' })

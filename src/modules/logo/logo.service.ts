@@ -114,7 +114,7 @@ export class LogoService {
       adminSettings = this.adminSettingsRepo.create({ key: 'default' });
     }
     if (adminSettings.logo) await this.deleteFromS3(adminSettings.logo);
-    const logoUrl = await this.uploadToS3(file, 'admin', 'admin-logo');
+    const logoUrl = await this.uploadToS3(file, 'admin', `admin-logo-${Date.now()}`);
     adminSettings.logo = logoUrl;
     await this.adminSettingsRepo.save(adminSettings);
     return { logo: logoUrl, message: 'Admin logo uploaded successfully' };
@@ -131,7 +131,7 @@ export class LogoService {
     const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
     if (!shelter) throw new BadRequestException(`Shelter with ID ${shelterId} not found`);
     if (shelter.logo) await this.deleteFromS3(shelter.logo);
-    const logoUrl = await this.uploadToS3(file, 'shelters', `shelter-${shelterId}`);
+    const logoUrl = await this.uploadToS3(file, 'shelters', `shelter-${shelterId}-${Date.now()}`);
     shelter.logo = logoUrl;
     await this.shelterRepo.save(shelter);
     return { logo: logoUrl, message: 'Shelter logo uploaded successfully' };

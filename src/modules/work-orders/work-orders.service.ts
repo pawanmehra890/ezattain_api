@@ -205,10 +205,6 @@ export class WorkOrdersService {
   }
 
   async getHistory(workOrderId: string, shelterId?: string, employeeId?: string) {
-    if (employeeId) {
-      const wo = await this.workOrderRepo.findOne({ where: { id: workOrderId, createdBy: employeeId, ...(shelterId ? { shelterId } : {}) } });
-      if (!wo) throw new NotFoundException(`Work order with ID ${workOrderId} not found`);
-    }
     const where: any = { workOrderId };
     if (shelterId) where.shelterId = shelterId;
     return this.historyRepo.find({ where, order: { changedAt: 'ASC', createdAt: 'ASC' } });

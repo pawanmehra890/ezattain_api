@@ -171,6 +171,31 @@ export class RoomsService {
     return this.roomRepo.save(this.roomRepo.create({ ...createRoomDto, shelterId }));
   }
 
+  async updateRoomStatus(roomId: string, status: 'out of order' | 'vacant', shelterId?: string) {
+    const where: any = { id: roomId, deletedAt: IsNull() };
+    if (shelterId) where.shelterId = shelterId;
+    const room = await this.roomRepo.findOne({ where });
+    if (!room) throw new NotFoundException(`Room with ID ${roomId} not found`);
+
+    if (status === 'out of order') {
+      // Cannot mark room out of order if any bed is currently occupied
+      const occupiedBeds = (room.beds || []).filter((b: any) => b.assignedUserId || b.status === 'occupied');
+      if (occupiedBeds.length > 0) {
+        throw new BadRequestException(`Cannot mark room ${room.roomNumber} as out of order. The following beds are currently occupied: ${occupiedBeds.map((b: any) => b.bedNumber).join(', ')}. Please unassign all clients first.`);
+      }
+      room.beds = (room.beds || []).map((b: any) => ({ ...b, status: 'out of order' }));
+    } else {
+      // Restore all out-of-order beds to vacant (leave occupied beds untouched)
+      room.beds = (room.beds || []).map((b: any) => ({
+        ...b,
+        status: b.status === 'out of order' ? 'vacant' : b.status,
+      }));
+    }
+
+    await this.roomRepo.save(room);
+    return { message: `Room ${room.roomNumber} marked as ${status} successfully`, room };
+  }
+
   async update(id: string, updateData: Partial<CreateRoomDto>, shelterId?: string) {
     const where: any = { id };
     if (shelterId) where.shelterId = shelterId;
@@ -231,12 +256,15 @@ export class RoomsService {
 
     const existing = await this.roomRepo.findOne({ where: { roomNumber: createRoomWithBedDto.roomNumber, shelterId } });
     if (existing) {
-      const existingBedNumbers = new Set((existing.beds || []).map((b: any) => b.bedNumber));
-      for (const newBed of beds) {
-        const idx = (existing.beds || []).findIndex((b: any) => b.bedNumber === newBed.bedNumber);
-        if (idx !== -1) existing.beds[idx].status = newBed.status;
-        else existing.beds = [...(existing.beds || []), newBed];
+      const existingBedNumbers = (existing.beds || []).map((b: any) => b.bedNumber);
+      const duplicateBeds = bedNumbers.filter(bn => existingBedNumbers.includes(bn));
+      if (duplicateBeds.length > 0) {
+        throw new BadRequestException(
+          `Room ${createRoomWithBedDto.roomNumber} already has the following bed(s): ${duplicateBeds.join(', ')}. Please use different bed numbers.`
+        );
       }
+      // Room exists but no bed conflicts — add new beds to existing room
+      existing.beds = [...(existing.beds || []), ...beds];
       existing.floor = createRoomWithBedDto.floor;
       return this.roomRepo.save(existing);
     }

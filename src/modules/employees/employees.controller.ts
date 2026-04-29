@@ -14,6 +14,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
+import { IsOptional, IsString } from 'class-validator';
 import { EmployeesService } from './employees.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
@@ -22,6 +23,8 @@ import { UploadExcelDto } from './dto/upload-excel.dto';
 import { isAdminRole } from '../../common/utils/role.utils';
 
 class AssignRoleDto {
+  @IsOptional()
+  @IsString()
   customRole?: string | null;
 }
 
@@ -76,11 +79,13 @@ export class EmployeesController {
 
     const onlyDeleted = isDeletedParam === 'true';
 
+    const validSortOrder = sortOrder === 'ASC' || sortOrder === 'DESC' ? sortOrder : 'DESC';
+
     if (tokenShelterId) {
-      return this.employeesService.findByShelter(tokenShelterId, departmentIdParam, onlyDeleted, search, page, limit);
+      return this.employeesService.findByShelter(tokenShelterId, departmentIdParam, onlyDeleted, search, page, limit, sortBy, validSortOrder);
     }
 
-    return this.employeesService.findAll(shelterIdParam, departmentIdParam, onlyDeleted, search, page, limit);
+    return this.employeesService.findAll(shelterIdParam, departmentIdParam, onlyDeleted, search, page, limit, sortBy, validSortOrder);
   }
 
   @Get('me')

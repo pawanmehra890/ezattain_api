@@ -147,7 +147,7 @@ ${preheader ? `<div style="display:none;max-height:0;overflow:hidden;font-size:1
                 </td>
               </tr>
             </table>
-            <h1 class="email-header" style="color:#ffffff;font-size:22px;font-weight:700;letter-spacing:0.5px;margin-top:12px;">Shelter Management Platform</h1>
+            <h1 class="email-header" style="color:#ffffff;font-size:22px;font-weight:700;letter-spacing:0.5px;margin-top:12px;">Facility Management Platform</h1>
           </td>
         </tr>
 
@@ -309,7 +309,7 @@ export interface AccountCredentialsData {
   name: string;
   email: string;
   password: string;
-  role: 'employee' | 'shelter';
+  role: 'employee' | 'facility' | 'shelter';
   type: 'created' | 'updated';
   phone?: string;
   department?: string;
@@ -318,7 +318,7 @@ export interface AccountCredentialsData {
 
 export function accountCredentialsHtml(data: AccountCredentialsData): string {
   const isNew = data.type === 'created';
-  const roleLabel = data.role === 'employee' ? 'Employee' : 'Shelter';
+  const roleLabel = data.role === 'employee' ? 'Employee' : data.role === 'shelter' ? 'Shelter' : 'Facility';
   const badge = isNew
     ? `<span class="badge badge-success" style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#D1FAE5;color:#065F46;">&#10003; Account Created</span>`
     : `<span class="badge badge-primary" style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#FDE8EE;color:#C01039;">&#8635; Account Updated</span>`;
@@ -347,8 +347,8 @@ export function accountCredentialsHtml(data: AccountCredentialsData): string {
 }
 
 // ─── 5. Password Update (admin changed password) ─────────────────────────────
-export function passwordUpdateHtml(name: string, email: string, password: string, role: 'employee' | 'shelter'): string {
-  const roleLabel = role === 'employee' ? 'Employee' : 'Shelter';
+export function passwordUpdateHtml(name: string, email: string, password: string, role: 'employee' | 'facility' | 'shelter'): string {
+  const roleLabel = role === 'employee' ? 'Employee' : role === 'shelter' ? 'Shelter' : 'Facility';
   const badge = `<span class="badge badge-warning" style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#FEF3C7;color:#92400E;">&#128274; Password Changed</span>`;
 
   const rows = closeInfoBlock([
@@ -448,7 +448,7 @@ export function announcementHtml(subject: string, message: string): string {
     <div class="email-body" style="padding:36px 40px;">
       <div style="margin-bottom:16px;">${badge}</div>
       <h2 class="section-title" style="font-size:20px;font-weight:700;color:#120B1E;margin-bottom:6px;">${subject}</h2>
-      <p class="section-sub" style="font-size:14px;color:#6b7280;margin-bottom:24px;">Important notice from your shelter administrator</p>
+      <p class="section-sub" style="font-size:14px;color:#6b7280;margin-bottom:24px;">Important notice from your facility administrator</p>
 
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"
              style="background:#FAF7FF;border:1px solid #EDE9F5;border-left:4px solid #9B1DCA;border-radius:10px;margin:20px 0;">
@@ -466,7 +466,7 @@ export function announcementHtml(subject: string, message: string): string {
 export interface WorkOrderEmailData {
   title: string;
   category?: string;
-  shelter?: string;
+  facility?: string;
   floor?: string | number;
   roomNo?: string | number;
   bedNo?: string | number;
@@ -512,7 +512,7 @@ export function workOrderEmailHtml(data: WorkOrderEmailData): string {
   const rows = closeInfoBlock([
     infoRow('Title',    `<strong>${data.title}</strong>`),
     data.category ? infoRow('Category', data.category) : '',
-    data.shelter  ? infoRow('Shelter',  data.shelter)  : '',
+    data.facility  ? infoRow('Facility',  data.facility)  : '',
     infoRow('Location', location),
     data.status   ? infoRow('Status',   statusBadge)   : '',
     data.priority ? infoRow('Priority', priorityBadge) : '',
@@ -531,14 +531,14 @@ export function workOrderEmailHtml(data: WorkOrderEmailData): string {
 }
 
 // ─── 10. Device Deletion Request (internal / support) ───────────────────────
-export function deviceDeletionRequestHtml(shelterName: string, shelterCode: string, deviceName: string, deviceSeries: string, shelterId: string): string {
+export function deviceDeletionRequestHtml(facilityName: string, facilityCode: string, deviceName: string, deviceSeries: string, facilityId: string): string {
   const badge = `<span class="badge badge-danger" style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#FEE2E2;color:#991B1B;">&#128465; Deletion Request</span>`;
   const requestedAt = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
 
   const rows = closeInfoBlock([
-    infoRow('Shelter',       `<strong>${shelterName}</strong>`),
-    infoRow('Shelter Code',  shelterCode),
-    infoRow('Shelter ID',    `<span style="font-family:'Courier New',monospace;font-size:12px;">${shelterId}</span>`),
+    infoRow('Facility',       `<strong>${facilityName}</strong>`),
+    infoRow('Facility Code',  facilityCode),
+    infoRow('Facility ID',    `<span style="font-family:'Courier New',monospace;font-size:12px;">${facilityId}</span>`),
     infoRow('Device Name',   deviceName),
     infoRow('Device Series', deviceSeries, true),
     infoRow('Requested At',  `${requestedAt} IST`),
@@ -548,9 +548,9 @@ export function deviceDeletionRequestHtml(shelterName: string, shelterCode: stri
     <div class="email-body" style="padding:36px 40px;">
       <div style="margin-bottom:16px;">${badge}</div>
       <h2 class="section-title" style="font-size:20px;font-weight:700;color:#120B1E;margin-bottom:6px;">Device Deletion Requested</h2>
-      <p class="section-sub" style="font-size:14px;color:#6b7280;margin-bottom:24px;">A shelter has requested removal of a registered device</p>
+      <p class="section-sub" style="font-size:14px;color:#6b7280;margin-bottom:24px;">A facility has requested removal of a registered device</p>
       ${infoBlock(rows, '#EF4444')}
-      ${noticeBlock('warning', '&#9888;&#65039;', 'Please verify this request with the shelter before proceeding with deletion.')}
+      ${noticeBlock('warning', '&#9888;&#65039;', 'Please verify this request with the facility before proceeding with deletion.')}
     </div>
-  `, `Device Deletion Request from ${shelterName}`);
+  `, `Device Deletion Request from ${facilityName}`);
 }

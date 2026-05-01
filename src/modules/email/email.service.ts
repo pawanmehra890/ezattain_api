@@ -171,7 +171,7 @@ export class EmailService {
     email: string,
     password: string,
     type: 'created' | 'updated',
-    role: 'employee' | 'shelter' = 'employee',
+    role: 'employee' | 'facility' | 'shelter' = 'employee',
     employeeData?: { phone?: string; department?: string; sex?: number; status?: string },
     fromEmail?: string,
     fromName?: string,
@@ -186,7 +186,7 @@ export class EmailService {
       department: employeeData?.department,
       status: employeeData?.status,
     };
-    const roleLabel = role === 'employee' ? 'Employee' : 'Shelter';
+    const roleLabel = role === 'employee' ? 'Employee' : 'Facility';
     const result = await this._send({
       to,
       subject: `Account ${type === 'created' ? 'Created' : 'Updated'} — EZAttain ${roleLabel} Account`,
@@ -204,7 +204,7 @@ export class EmailService {
     name: string,
     email: string,
     password: string,
-    role: 'employee' | 'shelter' = 'employee',
+    role: 'employee' | 'facility' | 'shelter' = 'employee',
   ): Promise<{ success: boolean; messageId?: string; demo?: boolean; error?: string }> {
     if (!this.hasCredentials || !this.transporter) {
       this.logger.log(`📧 DEMO MODE — Password update to ${to}`);
@@ -291,7 +291,7 @@ export class EmailService {
       to,
       subject: `Work Order Updated — ${data.title}${data.category ? ` [${data.category}]` : ''}`,
       html: workOrderEmailHtml({ ...data, mode: 'updated' }),
-      text: `Work Order Updated: ${data.title}\nShelter: ${data.shelter || 'N/A'}`,
+      text: `Work Order Updated: ${data.title}\nFacility: ${data.facility || 'N/A'}`,
       fromEmail,
       fromName,
     });
@@ -308,7 +308,7 @@ export class EmailService {
       to,
       subject: `Work Order Details — ${data.title}${data.category ? ` [${data.category}]` : ''}`,
       html: workOrderEmailHtml({ ...data, mode: 'details' }),
-      text: `Work Order Details: ${data.title}\nShelter: ${data.shelter || 'N/A'}`,
+      text: `Work Order Details: ${data.title}\nFacility: ${data.facility || 'N/A'}`,
       fromEmail,
       fromName,
     });
@@ -316,17 +316,17 @@ export class EmailService {
 
   // ─── 10. Device Deletion Request ─────────────────────────────────────────
   async sendDeviceDeletionRequestEmail(
-    shelterName: string,
-    shelterCode: string,
+    facilityName: string,
+    facilityCode: string,
     deviceName: string,
     deviceSeries: string,
-    shelterId: string,
+    facilityId: string,
   ): Promise<{ success: boolean; messageId?: string; error?: string }> {
     return this._send({
       to: 'support@ezattain.com',
-      subject: `Device Deletion Request — ${shelterName}`,
-      html: deviceDeletionRequestHtml(shelterName, shelterCode, deviceName, deviceSeries, shelterId),
-      text: `Device deletion request from ${shelterName} (${shelterCode}) for device ${deviceName} (series: ${deviceSeries}).`,
+      subject: `Device Deletion Request — ${facilityName}`,
+      html: deviceDeletionRequestHtml(facilityName, facilityCode, deviceName, deviceSeries, facilityId),
+      text: `Device deletion request from ${facilityName} (${facilityCode}) for device ${deviceName} (series: ${deviceSeries}).`,
     });
   }
 

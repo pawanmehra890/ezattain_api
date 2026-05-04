@@ -98,6 +98,9 @@ export class MonthReport {
   @Column({ nullable: true })
   remark?: string;
 
+  @Column({ nullable: true })
+  shelterId?: string;
+
   @CreateDateColumn()
   createdAt: Date;
 

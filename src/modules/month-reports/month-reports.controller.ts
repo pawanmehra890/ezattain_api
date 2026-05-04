@@ -4,12 +4,13 @@ import {
   Get,
   Body,
   Param,
+  Query,
   HttpCode,
   HttpStatus,
   HttpException,
   Request,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { MonthReportsService } from './month-reports.service';
 import { MonthReportsCronService } from './month-reports-cron.service';
 import { CreateMonthReportDto } from './dto/create-month-report.dto';
@@ -104,11 +105,27 @@ export class MonthReportsController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'List all month reports' })
-  @ApiResponse({ status: 200, description: 'Array of month reports' })
+  @ApiOperation({ summary: 'List month reports with full filtering (shelter-scoped)' })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'month', required: false })
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'departmentIds', required: false })
+  @ApiResponse({ status: 200, description: 'Paginated month reports' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async findAll() {
-    return this.monthReportsService.findAll();
+  async findAll(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('month') month?: string,
+    @Query('search') search?: string,
+    @Query('departmentIds') departmentIds?: string,
+    @Request() req?: any,
+  ) {
+    const pageNum = page ? parseInt(page, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 15;
+    const shelterId = req?.user?.shelterId;
+    const deptIds = departmentIds ? departmentIds.split(',').map(Number).filter(Boolean) : undefined;
+    return this.monthReportsService.findAll(pageNum, limitNum, shelterId, month, search, deptIds);
   }
 
   @Get(':id')

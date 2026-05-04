@@ -7,7 +7,7 @@ import { Employee } from './entities/employee.entity';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { UpdateEmployeeProfileDto } from './dto/update-employee-profile.dto';
-import { UploadExcelDto } from './dto/upload-excel.dto';
+import { EmployeesUploadExcelDto } from './dto/upload-excel.dto';
 import { AuthUser } from '../auth/entities/auth-user.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { Department } from '../departments/entities/department.entity';
@@ -254,7 +254,7 @@ export class EmployeesService {
     return { message: 'Employee profile updated successfully', employee: enriched };
   }
 
-  async bulkUpload(uploadExcelDto: UploadExcelDto, shelterId: string) {
+  async bulkUpload(uploadExcelDto: EmployeesUploadExcelDto, shelterId: string) {
     if (!shelterId) throw new BadRequestException('Shelter ID is required for bulk upload');
     const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
     if (!shelter) throw new NotFoundException(`Shelter with ID ${shelterId} not found`);

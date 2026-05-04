@@ -7,7 +7,7 @@ import { CreateRoomDto } from './dto/create-room.dto';
 import { CreateRoomWithBedDto } from './dto/create-room-with-bed.dto';
 import { AddBedToRoomDto } from './dto/add-bed-to-room.dto';
 import { UpdateBedStatusDto } from './dto/update-bed-status.dto';
-import { UploadExcelDto } from './dto/upload-excel.dto';
+import { RoomsUploadExcelDto } from './dto/upload-excel.dto';
 import { AssignUserToBedDto } from './dto/assign-user-to-bed.dto';
 import { StaffUser } from '../users/entities/user.entity';
 import { BedAssignmentHistory } from './entities/bed-assignment-history.entity';
@@ -38,7 +38,7 @@ export class RoomsService {
     return undefined;
   }
 
-  async uploadExcel(uploadExcelDto: UploadExcelDto, shelterId: string) {
+  async uploadExcel(uploadExcelDto: RoomsUploadExcelDto, shelterId: string) {
     if (!shelterId) throw new BadRequestException('Shelter ID is required for bulk upload');
     try {
       let base64Data = uploadExcelDto.file;

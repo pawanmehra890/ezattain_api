@@ -7,6 +7,7 @@ import { WorkOrderEmail } from './entities/work-order-email-template.entity';
 import { WorkOrderCategory } from './entities/work-order-category.entity';
 import { WorkOrderHistory } from './entities/work-order-history.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
+import { Employee } from '../employees/entities/employee.entity';
 import { EmailModule } from '../email/email.module';
 import { WorkOrderEmailController } from './work-order-email-template.controller';
 import { WorkOrderEmailService } from './work-order-email-template.service';
@@ -15,7 +16,7 @@ import { WorkOrderCategoryService } from './work-order-category.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([WorkOrder, WorkOrderEmail, WorkOrderCategory, WorkOrderHistory, Shelter]),
+    TypeOrmModule.forFeature([WorkOrder, WorkOrderEmail, WorkOrderCategory, WorkOrderHistory, Shelter, Employee]),
     EmailModule,
   ],
   controllers: [WorkOrderEmailController, WorkOrderCategoryController, WorkOrdersController],

@@ -225,6 +225,8 @@ export class AttendanceController {
   @ApiQuery({ name: 'meals', required: false, description: 'Show only meal-related records when present' })
   @ApiQuery({ name: 'remark', required: false, example: 'Lunch', description: 'Filter by specific remark value' })
   @ApiQuery({ name: 'roomNumber', required: false, example: '101', description: 'Filter by room number' })
+  @ApiQuery({ name: 'sortBy', required: false, description: 'Sort field (e.g. roomNumber, arriveTime)' })
+  @ApiQuery({ name: 'sortOrder', required: false, enum: ['ASC', 'DESC'], description: 'Sort direction' })
   @ApiResponse({ status: 200, description: 'Paginated manual attendance records' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getManualAttendance(
@@ -243,6 +245,8 @@ export class AttendanceController {
     @Query('meals') meals?: string,
     @Query('remark') remark?: string,
     @Query('roomNumber') roomNumber?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: string,
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
@@ -282,6 +286,8 @@ export class AttendanceController {
       meals: meals !== undefined,
       remark,
       roomId,
+      sortBy,
+      sortOrder: sortOrder as 'ASC' | 'DESC' | undefined,
     });
   }
 

@@ -37,10 +37,39 @@ export class DayReportsService {
     return { message: 'Day report records processed successfully', results };
   }
 
-  async findAll(page: number = 1, limit: number = 15, shelterId?: string) {
-    const where: any = {};
-    if (shelterId) where.shelterId = shelterId;
-    const [rows, total] = await this.dayReportRepo.findAndCount({ where, order: { dateStr: 'DESC' }, skip: (page - 1) * limit, take: limit });
+  async findAll(
+    page: number = 1,
+    limit: number = 15,
+    shelterId?: string,
+    startDate?: string,
+    endDate?: string,
+    search?: string,
+    departmentIds?: number[],
+    late?: number,
+    lv?: number,
+    absent?: number,
+    overtime?: number,
+    leave?: number,
+  ) {
+    const qb = this.dayReportRepo.createQueryBuilder('dr');
+
+    if (shelterId) qb.andWhere('dr.shelterId = :shelterId', { shelterId });
+    if (startDate) qb.andWhere('dr.dateStr >= :startDate', { startDate });
+    if (endDate) qb.andWhere('dr.dateStr <= :endDate', { endDate });
+    if (search) {
+      qb.andWhere('(dr.staffName ILIKE :search OR dr.staffNumber ILIKE :search)', { search: `%${search}%` });
+    }
+    if (departmentIds && departmentIds.length > 0) {
+      qb.andWhere('dr.departmentId IN (:...departmentIds)', { departmentIds });
+    }
+    if (late === 1) qb.andWhere('dr.totalLate > 0');
+    if (lv === 1) qb.andWhere('dr.totalLv > 0');
+    if (absent === 1) qb.andWhere('dr.totalAbsent > 0');
+    if (overtime === 1) qb.andWhere('(dr.totalNormalOvertimeHour > 0 OR dr.totalWeekendOvertimeHour > 0 OR dr.totalHolidayOvertimeHour > 0)');
+    if (leave === 1) qb.andWhere('dr.totalLeave > 0');
+
+    qb.orderBy('dr.dateStr', 'DESC').skip((page - 1) * limit).take(limit);
+    const [rows, total] = await qb.getManyAndCount();
     return { total, page, limit, rows };
   }
 

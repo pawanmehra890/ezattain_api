@@ -7,6 +7,7 @@ import { CreateWorkOrderDto } from './dto/create-work-order.dto';
 import { UpdateWorkOrderDto } from './dto/update-work-order.dto';
 import { SendWorkOrderEmailDto } from './dto/send-work-order-email.dto';
 import { Shelter } from '../shelters/entities/shelter.entity';
+import { Employee } from '../employees/entities/employee.entity';
 import { EmailService } from '../email/email.service';
 import { WorkOrderEmailService } from './work-order-email-template.service';
 import { WorkOrderCategoryService } from './work-order-category.service';
@@ -19,6 +20,7 @@ export class WorkOrdersService {
     @InjectRepository(WorkOrder) private workOrderRepo: Repository<WorkOrder>,
     @InjectRepository(WorkOrderHistory) private historyRepo: Repository<WorkOrderHistory>,
     @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
+    @InjectRepository(Employee) private employeeRepo: Repository<Employee>,
     private readonly emailService: EmailService,
     private readonly workOrderEmailService: WorkOrderEmailService,
     private readonly workOrderCategoryService: WorkOrderCategoryService,
@@ -196,6 +198,39 @@ export class WorkOrdersService {
         await this.historyRepo.save(history);
       } catch (err: any) {
         this.logger.error(`Failed to record work order history: ${err.message}`);
+      }
+
+      // Send status change email to work order creator (via createdBy employee lookup)
+      if (updated.createdBy) {
+        const creator = await this.employeeRepo.findOne({ where: { id: updated.createdBy } });
+        if (creator?.email) {
+          const shelter = await this.shelterRepo.findOne({ where: { id: updated.shelterId } });
+          let categoryName: string | undefined;
+          if (updated.categoryId) {
+            try {
+              const cat = await this.workOrderCategoryService.findOne(updated.categoryId, updated.shelterId);
+              categoryName = (cat as any).name || undefined;
+            } catch { }
+          }
+          const woData = {
+            title: updated.title,
+            category: categoryName,
+            facility: shelter?.name,
+            floor: updated.floor,
+            roomNo: updated.roomNo,
+            bedNo: updated.bedNo,
+            status: updated.status,
+            priority: updated.priorityLevel,
+            description: updated.description,
+            mode: 'updated' as const,
+          };
+          this.emailService.sendWorkOrderUpdatedEmail(
+            creator.email,
+            woData,
+            shelter?.fromEmail || undefined,
+            shelter?.fromName || undefined,
+          ).catch(err => this.logger.error(`Failed to send status change email to creator: ${err.message}`));
+        }
       }
     }
 

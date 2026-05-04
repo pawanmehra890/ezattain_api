@@ -19,7 +19,7 @@ import { BulkCreateUserDto } from './dto/bulk-create-user.dto';
 import { AddUserDto } from './dto/add-user.dto';
 import { RemoveUserDto } from './dto/remove-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
-import { UploadExcelDto } from './dto/upload-excel.dto';
+import { UsersUploadExcelDto } from './dto/upload-excel.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 import { isAdminRole } from '../../common/utils/role.utils';
 
@@ -277,11 +277,11 @@ export class UsersController {
   @Post('bulk-upload')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Bulk-add clients from a Base64-encoded Excel file (shelter/staff only)' })
-  @ApiBody({ type: UploadExcelDto })
+  @ApiBody({ type: UsersUploadExcelDto })
   @ApiResponse({ status: 200, description: 'Bulk upload result with created/skipped counts' })
   @ApiResponse({ status: 400, description: 'Role restriction, missing shelter ID, or invalid file' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async bulkUpload(@Body() uploadExcelDto: UploadExcelDto, @Request() req: any) {
+  async bulkUpload(@Body() uploadExcelDto: UsersUploadExcelDto, @Request() req: any) {
     try {
       const shelterId = req.user?.shelterId;
       const employeeId = req.user?.employeeId;

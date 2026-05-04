@@ -293,9 +293,16 @@ export class AttendanceService {
       enrollId: 'a.enrollId',
       remark: 'a.remark',
     };
-    const sortCol = ATTENDANCE_SORT_COLS[filters.sortBy || ''] || 'a.arriveTime';
     const sortDir = filters.sortOrder === 'ASC' ? 'ASC' : 'DESC';
-    qb.orderBy(sortCol, sortDir).skip((page - 1) * limit).take(limit);
+    if (filters.sortBy === 'roomNumber') {
+      // Natural numeric sort: extract leading digits, fall back to string sort
+      qb.orderBy(`CAST(NULLIF(regexp_replace(a.roomNumber, '\\D', '', 'g'), '') AS INTEGER)`, sortDir, 'NULLS LAST')
+        .addOrderBy('a.roomNumber', sortDir);
+    } else {
+      const sortCol = ATTENDANCE_SORT_COLS[filters.sortBy || ''] || 'a.arriveTime';
+      qb.orderBy(sortCol, sortDir);
+    }
+    qb.skip((page - 1) * limit).take(limit);
     const [rows, total] = await qb.getManyAndCount();
 
     // Enrich with device info, bed assignments, shelter names

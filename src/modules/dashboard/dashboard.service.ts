@@ -167,15 +167,23 @@ export class DashboardService {
     const period = query.period || 'month';
     const targetShelterId = role === 'admin' ? filterShelterId : userShelterId;
 
-    const shelterFilter = targetShelterId ? `WHERE r."shelterId" = $1` : '';
+    const shelterFilter = targetShelterId
+      ? `WHERE r."deletedAt" IS NULL AND r."shelterId" = $1`
+      : `WHERE r."deletedAt" IS NULL`;
     const params = targetShelterId ? [targetShelterId] : [];
 
     const overallResult = await this.roomRepo.query(
       `SELECT
-        COALESCE(SUM(jsonb_array_length(r.beds)), 0) AS "totalCapacity",
-        COUNT(*) FILTER (WHERE (b->>'assignedUserId') IS NOT NULL AND (b->>'assignedUserId') != '') AS occupied,
+        (SELECT COALESCE(SUM(jsonb_array_length(r2.beds)), 0) FROM rooms r2 WHERE ${targetShelterId ? 'r2."deletedAt" IS NULL AND r2."shelterId" = $1' : 'r2."deletedAt" IS NULL'}) AS "totalCapacity",
+        COUNT(*) FILTER (WHERE
+          b->>'status' = 'occupied' OR
+          ((b->>'status' IS NULL OR b->>'status' = '') AND (b->>'assignedUserId') IS NOT NULL AND (b->>'assignedUserId') != '')
+        ) AS occupied,
         COUNT(*) FILTER (WHERE b->>'status' = 'out of order') AS "outOfOrder",
-        COUNT(*) FILTER (WHERE ((b->>'assignedUserId') IS NULL OR (b->>'assignedUserId') = '') AND b->>'status' != 'out of order') AS vacant
+        COUNT(*) FILTER (WHERE
+          b->>'status' = 'vacant' OR
+          ((b->>'status' IS NULL OR b->>'status' = '') AND ((b->>'assignedUserId') IS NULL OR (b->>'assignedUserId') = ''))
+        ) AS vacant
       FROM rooms r
       CROSS JOIN LATERAL jsonb_array_elements(r.beds) AS b
       ${shelterFilter}`,
@@ -188,7 +196,10 @@ export class DashboardService {
     const shelterBreakdownResult = await this.roomRepo.query(
       `SELECT r."shelterId", s.name,
         COUNT(*) AS "totalCapacity",
-        COUNT(*) FILTER (WHERE (b->>'assignedUserId') IS NOT NULL AND (b->>'assignedUserId') != '') AS occupied,
+        COUNT(*) FILTER (WHERE
+          b->>'status' = 'occupied' OR
+          ((b->>'status' IS NULL OR b->>'status' = '') AND (b->>'assignedUserId') IS NOT NULL AND (b->>'assignedUserId') != '')
+        ) AS occupied,
         COUNT(*) FILTER (WHERE b->>'status' = 'out of order') AS "outOfOrder"
       FROM rooms r
       LEFT JOIN shelters s ON s.id = r."shelterId"::uuid
@@ -206,13 +217,65 @@ export class DashboardService {
 
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const currentMonthIndex = new Date().getMonth();
-    const trendData = Array.from({ length: 6 }, (_, i) => {
-      let monthIdx = currentMonthIndex - (5 - i); if (monthIdx < 0) monthIdx += 12;
-      const rate = i < 5 ? Math.max(0, Math.min(100, occupancyRate + ((monthIdx * 7) % 10) - 5)) : occupancyRate;
-      return { month: months[monthIdx], occupancyRate: rate };
+    const currentYear = new Date().getFullYear();
+
+    // Real trend: unique clients checked in per month (inout=0) over last 6 months
+    const trendPoints = Array.from({ length: 6 }, (_, i) => {
+      let monthIdx = currentMonthIndex - (5 - i);
+      let year = currentYear;
+      if (monthIdx < 0) { monthIdx += 12; year -= 1; }
+      return { monthIdx, year, month: months[monthIdx] };
     });
 
-    return { period, stats: { totalCapacity: stats.totalCapacity, currentlyOccupied: stats.occupied, availableBeds: stats.totalCapacity - stats.occupied - stats.outOfOrder, outOfOrderBeds: stats.outOfOrder, vacantBeds: stats.vacant, occupancyRate }, breakdown: { byShelter: shelterBreakdown }, trend: trendData };
+    const trendData = await Promise.all(trendPoints.map(async ({ monthIdx, year, month }) => {
+      const start = new Date(year, monthIdx, 1);
+      const end = new Date(year, monthIdx + 1, 1);
+      const shelterWhere = targetShelterId ? `AND a."shelterId" = '${targetShelterId}'` : '';
+      const result = await this.attendanceRepo.query(
+        `SELECT COUNT(DISTINCT a."enrollId") AS checked_in
+         FROM attendance a
+         WHERE a.inout = 0 AND a."createdAt" >= $1 AND a."createdAt" < $2 ${shelterWhere}`,
+        [start, end]
+      );
+      const checkedIn = parseInt(result[0]?.checked_in, 10) || 0;
+      const rate = stats.totalCapacity > 0 ? Math.min(100, Math.round((checkedIn / stats.totalCapacity) * 100)) : 0;
+      return { month, occupancyRate: rate, checkedIn };
+    }));
+
+    // byRoom breakdown
+    const roomFilter = targetShelterId
+      ? `WHERE r."deletedAt" IS NULL AND r."shelterId" = $1`
+      : `WHERE r."deletedAt" IS NULL`;
+    const roomRows = await this.roomRepo.query(
+      `SELECT r.id, r."roomNumber", r.floor, r."shelterId", s.name AS "shelterName",
+        jsonb_array_length(r.beds) AS "totalBeds",
+        COUNT(*) FILTER (WHERE b->>'status' = 'occupied' OR ((b->>'status' IS NULL OR b->>'status' = '') AND (b->>'assignedUserId') IS NOT NULL AND (b->>'assignedUserId') != '')) AS "occupiedBeds",
+        COUNT(*) FILTER (WHERE b->>'status' = 'out of order') AS "outOfOrderBeds",
+        COUNT(*) FILTER (WHERE b->>'status' = 'vacant' OR ((b->>'status' IS NULL OR b->>'status' = '') AND ((b->>'assignedUserId') IS NULL OR (b->>'assignedUserId') = ''))) AS "vacantBeds",
+        jsonb_agg(jsonb_build_object('bedNumber', b->>'bedNumber', 'status', COALESCE(b->>'status', CASE WHEN (b->>'assignedUserId') IS NOT NULL AND (b->>'assignedUserId') != '' THEN 'occupied' ELSE 'vacant' END))) AS beds
+      FROM rooms r
+      LEFT JOIN shelters s ON s.id = r."shelterId"::uuid
+      CROSS JOIN LATERAL jsonb_array_elements(r.beds) AS b
+      ${roomFilter}
+      GROUP BY r.id, r."roomNumber", r.floor, r."shelterId", s.name
+      ORDER BY r."roomNumber"`,
+      params
+    );
+
+    const byRoom = roomRows.map((row: any) => ({
+      _id: row.id,
+      roomNumber: row.roomNumber,
+      floor: row.floor,
+      shelterId: row.shelterId,
+      shelterName: row.shelterName,
+      totalBeds: parseInt(row.totalBeds, 10) || 0,
+      occupiedBeds: parseInt(row.occupiedBeds, 10) || 0,
+      outOfOrderBeds: parseInt(row.outOfOrderBeds, 10) || 0,
+      vacantBeds: parseInt(row.vacantBeds, 10) || 0,
+      beds: row.beds || [],
+    }));
+
+    return { period, stats: { totalCapacity: stats.totalCapacity, currentlyOccupied: stats.occupied, availableBeds: stats.totalCapacity - stats.occupied - stats.outOfOrder, outOfOrderBeds: stats.outOfOrder, vacantBeds: stats.vacant, occupancyRate }, breakdown: { byShelter: shelterBreakdown, byRoom }, trend: trendData };
   }
 
   async getClientsReport(period: string = 'month', shelterId?: string) {

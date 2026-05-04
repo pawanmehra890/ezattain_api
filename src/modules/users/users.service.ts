@@ -11,7 +11,7 @@ import { BulkCreateUserDto } from './dto/bulk-create-user.dto';
 import { AddUserDto } from './dto/add-user.dto';
 import { RemoveUserDto } from './dto/remove-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
-import { UploadExcelDto } from './dto/upload-excel.dto';
+import { UsersUploadExcelDto } from './dto/upload-excel.dto';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { Room } from '../rooms/entities/room.entity';
 import { CheckInCheckOut } from '../check-in-check-out/entities/check-in-check-out.entity';
@@ -427,7 +427,7 @@ export class UsersService {
     return result;
   }
 
-  async bulkUpload(uploadExcelDto: UploadExcelDto, shelterId: string, employeeId?: string) {
+  async bulkUpload(uploadExcelDto: UsersUploadExcelDto, shelterId: string, employeeId?: string) {
     try {
       let base64Data = uploadExcelDto.file;
       if (base64Data.includes(',')) base64Data = base64Data.split(',')[1];

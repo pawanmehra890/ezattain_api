@@ -9,6 +9,8 @@ import {
   HttpCode,
   HttpStatus,
   HttpException,
+  ParseIntPipe,
+  Optional,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { DayReportsService } from './day-reports.service';
@@ -117,16 +119,47 @@ export class DayReportsController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'List all day reports with pagination (shelter-scoped)' })
-  @ApiQuery({ name: 'page',  required: false, example: 1 })
-  @ApiQuery({ name: 'limit', required: false, example: 15 })
+  @ApiOperation({ summary: 'List day reports with full filtering (shelter-scoped)' })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'startDate', required: false })
+  @ApiQuery({ name: 'endDate', required: false })
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'departmentIds', required: false })
+  @ApiQuery({ name: 'late', required: false })
+  @ApiQuery({ name: 'lv', required: false })
+  @ApiQuery({ name: 'absent', required: false })
+  @ApiQuery({ name: 'overtime', required: false })
+  @ApiQuery({ name: 'leave', required: false })
   @ApiResponse({ status: 200, description: 'Paginated day reports' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async findAll(@Query('page') page?: string, @Query('limit') limit?: string, @Request() req?: any) {
+  async findAll(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
+    @Query('search') search?: string,
+    @Query('departmentIds') departmentIds?: string,
+    @Query('late') late?: string,
+    @Query('lv') lv?: string,
+    @Query('absent') absent?: string,
+    @Query('overtime') overtime?: string,
+    @Query('leave') leave?: string,
+    @Request() req?: any,
+  ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 15;
     const shelterId = req?.user?.shelterId;
-    return this.dayReportsService.findAll(pageNum, limitNum, shelterId);
+    const deptIds = departmentIds ? departmentIds.split(',').map(Number).filter(Boolean) : undefined;
+    return this.dayReportsService.findAll(
+      pageNum, limitNum, shelterId,
+      startDate, endDate, search, deptIds,
+      late !== undefined ? parseInt(late, 10) : undefined,
+      lv !== undefined ? parseInt(lv, 10) : undefined,
+      absent !== undefined ? parseInt(absent, 10) : undefined,
+      overtime !== undefined ? parseInt(overtime, 10) : undefined,
+      leave !== undefined ? parseInt(leave, 10) : undefined,
+    );
   }
 
   @Get(':id')

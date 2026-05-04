@@ -19,7 +19,7 @@ import { EmployeesService } from './employees.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { UpdateEmployeeProfileDto } from './dto/update-employee-profile.dto';
-import { UploadExcelDto } from './dto/upload-excel.dto';
+import { EmployeesUploadExcelDto } from './dto/upload-excel.dto';
 import { isAdminRole } from '../../common/utils/role.utils';
 
 class AssignRoleDto {
@@ -163,11 +163,11 @@ export class EmployeesController {
   @Post('bulk-upload')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Bulk-create employees from a Base64-encoded Excel file (shelter role only)' })
-  @ApiBody({ type: UploadExcelDto })
+  @ApiBody({ type: EmployeesUploadExcelDto })
   @ApiResponse({ status: 200, description: 'Bulk upload result with created/skipped counts' })
   @ApiResponse({ status: 400, description: 'Shelter ID missing from token or invalid file' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async bulkUpload(@Body() uploadExcelDto: UploadExcelDto, @Request() req: any) {
+  async bulkUpload(@Body() uploadExcelDto: EmployeesUploadExcelDto, @Request() req: any) {
     const shelterId = req.user?.shelterId;
     if (!shelterId) {
       throw new Error('Shelter ID not found in token. Only shelter users can upload employees.');

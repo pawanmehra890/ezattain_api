@@ -18,7 +18,7 @@ import { CreateRoomDto } from './dto/create-room.dto';
 import { CreateRoomWithBedDto } from './dto/create-room-with-bed.dto';
 import { AddBedToRoomDto } from './dto/add-bed-to-room.dto';
 import { UpdateBedStatusDto } from './dto/update-bed-status.dto';
-import { UploadExcelDto } from './dto/upload-excel.dto';
+import { RoomsUploadExcelDto } from './dto/upload-excel.dto';
 import { UploadExcelAdminDto } from './dto/upload-excel-admin.dto';
 import { AssignUserToBedDto } from './dto/assign-user-to-bed.dto';
 import { isAdminRole } from '../../common/utils/role.utils';
@@ -44,18 +44,18 @@ export class RoomsController {
         if (!uploadExcelAdminDto.shelterId) {
             throw new BadRequestException('Shelter ID is required');
         }
-        const uploadExcelDto: UploadExcelDto = { file: uploadExcelAdminDto.file };
+        const uploadExcelDto: RoomsUploadExcelDto = { file: uploadExcelAdminDto.file };
         return this.roomsService.uploadExcel(uploadExcelDto, uploadExcelAdminDto.shelterId);
     }
 
     @Post('upload-excel')
     @HttpCode(HttpStatus.OK)
     @ApiOperation({ summary: 'Upload rooms Excel (shelter role only – shelterId taken from token)' })
-    @ApiBody({ type: UploadExcelDto })
+    @ApiBody({ type: RoomsUploadExcelDto })
     @ApiResponse({ status: 200, description: 'Rooms imported successfully' })
     @ApiResponse({ status: 400, description: 'Shelter ID missing from token' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
-    async uploadExcel(@Body() uploadExcelDto: UploadExcelDto, @Request() req: any) {
+    async uploadExcel(@Body() uploadExcelDto: RoomsUploadExcelDto, @Request() req: any) {
         const shelterId = req.user?.shelterId;
         if (!shelterId) {
             throw new BadRequestException('Shelter ID not found in token. Only shelter users can upload rooms.');

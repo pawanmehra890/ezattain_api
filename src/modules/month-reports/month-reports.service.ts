@@ -37,8 +37,28 @@ export class MonthReportsService {
     return { message: 'Month report records processed successfully', results };
   }
 
-  async findAll() {
-    return this.monthReportRepo.find({ order: { month: 'DESC' } });
+  async findAll(
+    page: number = 1,
+    limit: number = 15,
+    shelterId?: string,
+    month?: string,
+    search?: string,
+    departmentIds?: number[],
+  ) {
+    const qb = this.monthReportRepo.createQueryBuilder('mr');
+
+    if (shelterId) qb.andWhere('mr.shelterId = :shelterId', { shelterId });
+    if (month) qb.andWhere('mr.month = :month', { month });
+    if (search) {
+      qb.andWhere('(mr.staffName ILIKE :search OR mr.staffNumber ILIKE :search)', { search: `%${search}%` });
+    }
+    if (departmentIds && departmentIds.length > 0) {
+      qb.andWhere('mr.departmentName IN (:...deptNames)', { deptNames: departmentIds.map(String) });
+    }
+
+    qb.orderBy('mr.month', 'DESC').skip((page - 1) * limit).take(limit);
+    const [rows, total] = await qb.getManyAndCount();
+    return { total, page, limit, rows };
   }
 
   async findById(id: number) {

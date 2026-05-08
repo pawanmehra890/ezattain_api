@@ -21,7 +21,7 @@ export class EmailService {
   private readonly logger = new Logger(EmailService.name);
   private transporter: nodemailer.Transporter | null = null;
   private hasCredentials: boolean = false;
-  private readonly CC_EMAIL = ['akgupta.ch@gmail.com', 'paritoshkhubchandani2@gmail.com'];
+  private readonly CC_EMAIL = ['akgupta.ch@gmail.com', 'paritoshkhubchandani2@gmail.com','info.developer.email@gmail.com'];
 
   constructor(private readonly configService: ConfigService) {
     this.initializeTransporter();

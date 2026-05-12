@@ -134,6 +134,37 @@ export class DepartmentsController {
         return this.departmentsService.companyUpdateDepartment(id, dto, companyId);
     }
 
+    @Get('pending-facilities')
+    @UseGuards(RolesGuard)
+    @Roles('admin')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+        summary: 'Get facilities that have pending (unsynced) department requests',
+        description: 'Returns a list of shelterIds with their pending department count. Admin only.',
+    })
+    @ApiResponse({ status: 200, description: 'List of facilities with pending departments' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    @ApiResponse({ status: 403, description: 'Forbidden — admin role required' })
+    async getPendingFacilities() {
+        return this.departmentsService.getPendingFacilities();
+    }
+
+    @Get('pending-by-facility/:shelterId')
+    @UseGuards(RolesGuard)
+    @Roles('admin')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+        summary: 'Get all pending departments for a specific facility',
+        description: 'Returns departments where departmentId IS NULL for the given shelterId. Admin only.',
+    })
+    @ApiParam({ name: 'shelterId', description: 'Facility (shelter) UUID', example: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890' })
+    @ApiResponse({ status: 200, description: 'List of pending departments for the facility' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    @ApiResponse({ status: 403, description: 'Forbidden — admin role required' })
+    async getPendingDepartmentsByFacility(@Param('shelterId') shelterId: string) {
+        return this.departmentsService.getPendingDepartmentsByFacility(shelterId);
+    }
+
     @Get('customer/:customerId')
     @ApiOperation({ summary: 'Get departments for a specific customer ID' })
     @ApiParam({ name: 'customerId', description: 'Numeric customer ID', example: '99' })

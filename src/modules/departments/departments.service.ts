@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, NotFoundException, ForbiddenException 
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Department } from './entities/department.entity';
+import { Shelter } from '../shelters/entities/shelter.entity';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { BulkCreateDepartmentDto } from './dto/bulk-create-department.dto';
 import { CompanyCreateDepartmentDto } from './dto/company-create-department.dto';
@@ -11,6 +12,7 @@ import { UpdateDepartmentDto } from './dto/update-department.dto';
 export class DepartmentsService {
     constructor(
         @InjectRepository(Department) private departmentRepo: Repository<Department>,
+        @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
     ) { }
 
     async create(createDepartmentDto: CreateDepartmentDto, shelterId?: string) {
@@ -73,6 +75,64 @@ export class DepartmentsService {
             where.shelterId = shelterId;
         }
         return this.departmentRepo.find({ where, order: { name: 'ASC' } });
+    }
+
+    /**
+     * Returns shelters that have at least one pending department (departmentId IS NULL),
+     * joined with the shelters table to include the facility name.
+     * Used by the admin "Department Requests" page.
+     */
+    async getPendingFacilities(): Promise<{
+        statusCode: number;
+        message: string;
+        data: { shelterId: string; facilityName: string; pendingCount: number }[];
+    }> {
+        const rows = await this.departmentRepo
+            .createQueryBuilder('d')
+            .select('d.shelterId', 'shelterId')
+            .addSelect('s.name', 'facilityName')
+            .addSelect('COUNT(d.id)', 'pendingCount')
+            .innerJoin(Shelter, 's', 's.id::text = d.shelterId')
+            .where('d.departmentId IS NULL')
+            .andWhere('d.shelterId IS NOT NULL')
+            .groupBy('d.shelterId')
+            .addGroupBy('s.name')
+            .getRawMany();
+
+        return {
+            statusCode: 200,
+            message: 'Pending facilities fetched successfully',
+            data: rows.map((r) => ({
+                shelterId: r.shelterId,
+                facilityName: r.facilityName ?? r.shelterId,
+                pendingCount: Number(r.pendingCount),
+            })),
+        };
+    }
+
+    /**
+     * Returns all pending departments (departmentId IS NULL) for a given shelterId.
+     * Used by the admin "Department Requests" page when viewing a facility's requests.
+     */
+    async getPendingDepartmentsByFacility(shelterId: string): Promise<{ statusCode: number; message: string; data: Department[] }> {
+        const depts = await this.departmentRepo.find({
+            where: { shelterId, departmentId: undefined },
+            order: { createdAt: 'DESC' },
+        });
+
+        // TypeORM `undefined` in where clause is ignored — use QueryBuilder for IS NULL
+        const pending = await this.departmentRepo
+            .createQueryBuilder('d')
+            .where('d.shelterId = :shelterId', { shelterId })
+            .andWhere('d.departmentId IS NULL')
+            .orderBy('d.createdAt', 'DESC')
+            .getMany();
+
+        return {
+            statusCode: 200,
+            message: 'Pending departments fetched successfully',
+            data: pending,
+        };
     }
 
     async findById(id: number) {

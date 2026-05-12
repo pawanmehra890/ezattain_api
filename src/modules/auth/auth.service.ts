@@ -6,6 +6,7 @@ import * as bcrypt from 'bcrypt';
 import { AuthUser } from './entities/auth-user.entity';
 import { CreateTeamMemberDto, UpdateTeamMemberDto } from './dto/team-member.dto';
 import { LoginDto } from './dto/login.dto';
+import { SignupDto } from './dto/signup.dto';
 import { UpdateAdminPasswordDto } from './dto/update-admin-password.dto';
 import { UpdateAdminProfileDto } from './dto/update-admin-profile.dto';
 import { RequestOtpDto } from './dto/request-otp.dto';
@@ -50,6 +51,27 @@ export class AuthService {
             await this.userRepo.save(this.userRepo.create({ email: adminEmail, password: hashedPassword, role: 'admin', isActive: true }));
             console.log('✅ Admin user created: ezattain@gmail.com / Nature@12345');
         }
+    }
+
+    async signup(dto: SignupDto): Promise<Omit<AuthUser, 'password'>> {
+        const existing = await this.userRepo.findOne({ where: { email: dto.email } });
+        if (existing) throw new ConflictException(`An account with email "${dto.email}" already exists`);
+
+        const hashedPassword = await bcrypt.hash(dto.password, 10);
+        const user = this.userRepo.create({
+            email: dto.email,
+            password: hashedPassword,
+            role: dto.role ?? 'company',
+            firstName: dto.firstName,
+            lastName: dto.lastName,
+            mobileNumber: dto.mobileNumber,
+            isActive: true,
+        });
+
+        const saved = await this.userRepo.save(user);
+        this.logger.log(`New company account created: ${saved.email}`);
+        const { password: _, ...result } = saved;
+        return result;
     }
 
     async validateUser(email: string, password: string): Promise<any> {
@@ -125,7 +147,7 @@ export class AuthService {
         let stored = otpKey ? this.loginOtpStore.get(otpKey) : undefined;
 
         if (!stored) {
-            for (const r of ['admin', 'shelter', 'staff', 'team_member']) {
+            for (const r of ['admin', 'shelter', 'staff', 'team_member', 'company']) {
                 const k = `login_${email}_${r}`;
                 const data = this.loginOtpStore.get(k);
                 if (data && data.otp === otp) { stored = data; otpKey = k; break; }

@@ -5,7 +5,10 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   Index,
+  ManyToOne,
+  JoinColumn,
 } from 'typeorm';
+import { AuthUser } from '../../auth/entities/auth-user.entity';
 
 @Entity('shelters')
 export class Shelter {
@@ -92,6 +95,13 @@ export class Shelter {
 
   @Column({ nullable: true, default: 'America/New_York' })
   timezone?: string;
+
+  @Column({ nullable: true, name: 'company_id' })
+  companyId?: string;
+
+  @ManyToOne(() => AuthUser, { nullable: true, onDelete: 'SET NULL', eager: false })
+  @JoinColumn({ name: 'company_id' })
+  company?: AuthUser;
 
   @CreateDateColumn()
   createdAt: Date;

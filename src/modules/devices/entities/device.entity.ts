@@ -5,7 +5,10 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   Index,
+  ManyToOne,
+  JoinColumn,
 } from 'typeorm';
+import { AuthUser } from '../../auth/entities/auth-user.entity';
 
 @Entity('devices')
 @Index(['series', 'shelterId'], { unique: true })
@@ -54,6 +57,13 @@ export class Device {
 
   @Column()
   shelterId: string;
+
+  @Column({ nullable: true, name: 'company_id' })
+  companyId?: string;
+
+  @ManyToOne(() => AuthUser, { nullable: true, onDelete: 'SET NULL', eager: false })
+  @JoinColumn({ name: 'company_id' })
+  company?: AuthUser;
 
   @CreateDateColumn()
   createdAt: Date;

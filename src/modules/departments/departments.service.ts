@@ -1,9 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Department } from './entities/department.entity';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { BulkCreateDepartmentDto } from './dto/bulk-create-department.dto';
+import { CompanyCreateDepartmentDto } from './dto/company-create-department.dto';
+import { UpdateDepartmentDto } from './dto/update-department.dto';
 
 @Injectable()
 export class DepartmentsService {
@@ -62,9 +64,14 @@ export class DepartmentsService {
         return { message: 'Department records processed successfully', results };
     }
 
-    async findAll(shelterId?: string) {
+    async findAll(shelterId?: string, companyId?: string) {
         const where: any = {};
-        if (shelterId) where.shelterId = shelterId;
+        if (companyId) {
+            // Company users only see departments they created
+            where.companyId = companyId;
+        } else if (shelterId) {
+            where.shelterId = shelterId;
+        }
         return this.departmentRepo.find({ where, order: { name: 'ASC' } });
     }
 
@@ -74,5 +81,86 @@ export class DepartmentsService {
 
     async findByCustomerId(customerId: number) {
         return this.departmentRepo.find({ where: { customerId }, order: { name: 'ASC' } });
+    }
+
+    /**
+     * Create one or more departments for a company user.
+     * - facilityId  → shelterId
+     * - companyId   → req.user.userId (current logged-in company user)
+     * - status      → 'pending' (default)
+     * - All YUNATT-specific fields (departmentId, customerId, createDate, parentId, etc.) are left null.
+     */
+    async companyCreateDepartments(
+        dto: CompanyCreateDepartmentDto,
+        companyId: string,
+    ): Promise<{ statusCode: number; message: string; data: Department[] }> {
+        if (!dto.departments?.length) {
+            throw new BadRequestException('At least one department row is required');
+        }
+
+        const created: Department[] = [];
+
+        for (const row of dto.departments) {
+            const dept = this.departmentRepo.create({
+                name: row.name,
+                code: row.code ?? undefined,
+                phone: row.phone ?? undefined,
+                remark: row.remark ?? undefined,
+                shelterId: dto.facilityId,
+                companyId,
+                // YUNATT fields intentionally left null until synced
+                departmentId: undefined,
+                customerId: undefined,
+                parentId: undefined,
+                createDate: undefined,
+                createDateStr: undefined,
+            });
+            const saved = await this.departmentRepo.save(dept);
+            created.push(saved as Department);
+        }
+
+        return {
+            statusCode: 201,
+            message: `${created.length} department(s) created successfully`,
+            data: created,
+        };
+    }
+
+    /**
+     * Update a pending (not-yet-synced) department created by the company user.
+     * Only the owning company user can update their own department.
+     * Departments that have already been synced (departmentId is set) cannot be edited.
+     */
+    async companyUpdateDepartment(
+        id: string,
+        dto: UpdateDepartmentDto,
+        companyId: string,
+    ): Promise<{ statusCode: number; message: string; data: Department }> {
+        const dept = await this.departmentRepo.findOne({ where: { id } });
+
+        if (!dept) {
+            throw new NotFoundException('Department not found');
+        }
+
+        if (dept.companyId !== companyId) {
+            throw new ForbiddenException('You do not have permission to edit this department');
+        }
+
+        if (dept.departmentId != null) {
+            throw new ForbiddenException('Synced departments cannot be edited');
+        }
+
+        dept.name = dto.name;
+        dept.code = dto.code ?? dept.code;
+        dept.phone = dto.phone ?? dept.phone;
+        dept.remark = dto.remark ?? dept.remark;
+
+        const updated = await this.departmentRepo.save(dept);
+
+        return {
+            statusCode: 200,
+            message: 'Department updated successfully',
+            data: updated,
+        };
     }
 }

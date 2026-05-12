@@ -53,7 +53,7 @@ export class DevicesService {
     return devices.map(d => ({ ...d, shelterName: d.shelterId ? (shelterMap.get(d.shelterId) || null) : null }));
   }
 
-  async addDevice(addDeviceDto: AddDeviceDto, shelterId: string) {
+  async addDevice(addDeviceDto: AddDeviceDto, shelterId: string, companyId?: string) {
     if (!shelterId) throw new BadRequestException('Shelter ID is required');
     await this.checkRateLimit('DEVICES', shelterId);
 
@@ -100,7 +100,7 @@ export class DevicesService {
       // ── Case 4: success in Yunatt — save/update locally ──────────────────
       await this.logSync({ shelterId, url: `${baseUrl}/addDevice`, startTime: new Date(startTime), endTime: new Date(endTime), durationMs: endTime - startTime, status: 'SUCCESS', statusCode: 200, module: 'DEVICES', requestPayload: requestBody, responseBody: trimResponseBody(response.data) });
 
-      const deviceData = { series: addDeviceDto.series, type: addDeviceDto.type, name: addDeviceDto.name, departmentIds: addDeviceDto.departmentIds, modelname: addDeviceDto.modelname, location: addDeviceDto.location, machineType: addDeviceDto.machineType, machineFor: addDeviceDto.machineFor, customerId: parseInt(customerId, 10), shelterId };
+      const deviceData = { series: addDeviceDto.series, type: addDeviceDto.type, name: addDeviceDto.name, departmentIds: addDeviceDto.departmentIds, modelname: addDeviceDto.modelname, location: addDeviceDto.location, machineType: addDeviceDto.machineType, machineFor: addDeviceDto.machineFor, customerId: parseInt(customerId, 10), shelterId, ...(companyId ? { companyId } : {}) };
 
       let localDevice: any;
       if (existingInDb) { Object.assign(existingInDb, deviceData); localDevice = await this.deviceRepo.save(existingInDb); }
@@ -130,6 +130,14 @@ export class DevicesService {
     const DEV_SORT_COLS: Record<string, string> = { name: 'name', series: 'series', machineType: 'machineType', location: 'location', createdAt: 'createdAt' };
     const sortField = DEV_SORT_COLS[sortBy || ''] || 'name';
     const [devices, total] = await this.deviceRepo.findAndCount({ where: { shelterId }, order: { [sortField]: sortOrder }, skip: (page - 1) * limit, take: limit });
+    const enriched = await this.enrichWithShelterName(devices);
+    return { statusCode: 200, message: 'Devices fetched successfully', data: enriched, pagination: { total, page, limit, totalPages: Math.ceil(total / limit) } };
+  }
+
+  async findByCompany(companyId: string, page: number = 1, limit: number = 15, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'ASC') {
+    const DEV_SORT_COLS: Record<string, string> = { name: 'name', series: 'series', machineType: 'machineType', location: 'location', createdAt: 'createdAt' };
+    const sortField = DEV_SORT_COLS[sortBy || ''] || 'name';
+    const [devices, total] = await this.deviceRepo.findAndCount({ where: { companyId }, order: { [sortField]: sortOrder }, skip: (page - 1) * limit, take: limit });
     const enriched = await this.enrichWithShelterName(devices);
     return { statusCode: 200, message: 'Devices fetched successfully', data: enriched, pagination: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }

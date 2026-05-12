@@ -41,7 +41,7 @@ export class SheltersService {
           if (existing) throw new ConflictException(`Shelter with DHSID ${createShelterDto.dhsid} already exists`);
         }
 
-        const fields = ['name', 'code', 'address', 'city', 'phone', 'state', 'country', 'token', 'customerId', 'isActive', 'dhsid', 'zipCode', 'billingEmail', 'organisationId'] as const;
+        const fields = ['name', 'code', 'address', 'city', 'phone', 'state', 'country', 'token', 'customerId', 'isActive', 'dhsid', 'zipCode', 'billingEmail', 'organisationId', 'companyId'] as const;
         for (const f of fields) { if (createShelterDto[f] !== undefined) (shelter as any)[f] = createShelterDto[f]; }
         const updated = await this.shelterRepo.save(shelter);
         const { password, ...rest } = updated;
@@ -63,7 +63,7 @@ export class SheltersService {
       }
 
       const shelterData: Partial<Shelter> = { name: createShelterDto.name, code: createShelterDto.code, role: 'shelter', isActive: createShelterDto.isActive ?? true };
-      const optionalFields = ['address', 'city', 'phone', 'state', 'country', 'token', 'customerId', 'dhsid', 'zipCode', 'billingEmail', 'organisationId'] as const;
+      const optionalFields = ['address', 'city', 'phone', 'state', 'country', 'token', 'customerId', 'dhsid', 'zipCode', 'billingEmail', 'organisationId', 'companyId'] as const;
       for (const f of optionalFields) { if (createShelterDto[f] != null) (shelterData as any)[f] = createShelterDto[f]; }
 
       const shelter = this.shelterRepo.create(shelterData);
@@ -123,13 +123,14 @@ export class SheltersService {
     return { message: 'Shelter credentials updated successfully', shelter: shelterWithoutPassword, authUser: { email: authUser.email, role: authUser.role, isActive: authUser.isActive } };
   }
 
-  async findAll(search?: string, organisationId?: string, page = 1, limit = 10, noPagination = false, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
+  async findAll(search?: string, organisationId?: string, page = 1, limit = 10, noPagination = false, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC', companyId?: string) {
     const qb = this.shelterRepo.createQueryBuilder('s').select(['s.id', 's.name', 's.code', 's.address', 's.city', 's.phone', 's.state', 's.country', 's.token', 's.customerId', 's.email', 's.role', 's.isActive', 's.isDeleted', 's.logo', 's.profileLogo', 's.fromEmail', 's.fromName', 's.dhsid', 's.zipCode', 's.billingEmail', 's.organisationId', 's.firstName', 's.lastName', 's.mobileNumber', 's.createdAt', 's.updatedAt']);
     if (search?.trim()) {
       const s = `%${search.trim()}%`;
       qb.where('(s.name ILIKE :s OR s.code ILIKE :s OR s.city ILIKE :s OR s.state ILIKE :s OR s.phone ILIKE :s OR s.dhsid ILIKE :s OR s.zipCode ILIKE :s OR s.email ILIKE :s)', { s });
     }
     if (organisationId?.trim()) qb.andWhere('s.organisationId = :organisationId', { organisationId: organisationId.trim() });
+    if (companyId?.trim()) qb.andWhere('s.companyId = :companyId', { companyId: companyId.trim() });
 
     const SHELTER_SORT_COLS: Record<string, string> = { name: 's.name', code: 's.code', city: 's.city', state: 's.state', createdAt: 's.createdAt', dhsid: 's.dhsid' };
     const sortCol = SHELTER_SORT_COLS[sortBy || ''] || 's.createdAt';

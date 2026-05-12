@@ -2,6 +2,7 @@ import { Controller, Post, Get, Patch, Delete, Body, HttpCode, HttpStatus, Reque
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
+import { SignupDto } from './dto/signup.dto';
 import { CreateTeamMemberDto, UpdateTeamMemberDto } from './dto/team-member.dto';
 import { UpdateAdminPasswordDto } from './dto/update-admin-password.dto';
 import { UpdateAdminProfileDto } from './dto/update-admin-profile.dto';
@@ -15,6 +16,17 @@ import { Public } from '../../common/decorators/public.decorator';
 @Controller('auth')
 export class AuthController {
     constructor(private readonly authService: AuthService) { }
+
+    @Post('signup')
+    @Public()
+    @HttpCode(HttpStatus.CREATED)
+    @ApiOperation({ summary: 'Company signup – create a new company account' })
+    @ApiBody({ type: SignupDto })
+    @ApiResponse({ status: 201, description: 'Company account created successfully' })
+    @ApiResponse({ status: 409, description: 'Email already in use' })
+    async signup(@Body() signupDto: SignupDto) {
+        return this.authService.signup(signupDto);
+    }
 
     @Post('login')
     @Public()

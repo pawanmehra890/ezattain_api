@@ -38,6 +38,12 @@ export class AddDeviceDto {
   @IsOptional()
   machineType?: string;
 
+  @ApiPropertyOptional({ example: 'uuid-of-shelter', description: 'Facility (shelter) ID — required for company role users instead of token shelterId' })
+  @IsString()
+  @IsOptional()
+  facilityId?: string;
+
+
   @ApiPropertyOptional({ example: 'client', description: 'Purpose of the machine (e.g. client, staff, visitor)' })
   @IsString()
   @IsOptional()

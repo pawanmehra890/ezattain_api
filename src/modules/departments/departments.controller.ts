@@ -177,15 +177,27 @@ export class DepartmentsController {
     @Get()
     @ApiOperation({ summary: 'List all departments (filtered by role: company sees own, shelter sees by customerId, admin sees all)' })
     @ApiQuery({ name: 'shelterId', required: false, description: 'Override shelter ID (admin)' })
+    @ApiQuery({ name: 'customerId', required: false, description: 'Filter by numeric customer ID (used by company role when a facility is selected)' })
     @ApiResponse({ status: 200, description: 'Array of departments' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
-    async findAll(@Request() req: any, @Query('shelterId') queryShelterId?: string) {
+    async findAll(
+        @Request() req: any,
+        @Query('shelterId') queryShelterId?: string,
+        @Query('customerId') queryCustomerId?: string,
+    ) {
         const role: string = req.user?.role;
         const userId: string = req.user?.userId;
-        console.log('role>>',role)
-        // Company users: return only departments they created (matched by companyId)
+
+        // Company users: if a specific facility's customerId is provided, return departments
+        // for that customerId only; otherwise return all departments visible to this company.
         if (role === 'company') {
-            return this.departmentsService.findAll(undefined, userId); 
+            if (queryCustomerId) {
+                const cid = parseInt(queryCustomerId, 10);
+                if (!isNaN(cid)) {
+                    return this.departmentsService.findByCustomerId(cid);
+                }
+            }
+            return this.departmentsService.findAll(undefined, userId);
         }
 
         const userShelterId = req.user?.shelterId;

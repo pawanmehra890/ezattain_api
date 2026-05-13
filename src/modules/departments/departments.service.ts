@@ -7,6 +7,7 @@ import { CreateDepartmentDto } from './dto/create-department.dto';
 import { BulkCreateDepartmentDto } from './dto/bulk-create-department.dto';
 import { CompanyCreateDepartmentDto } from './dto/company-create-department.dto';
 import { UpdateDepartmentDto } from './dto/update-department.dto';
+import { Not, IsNull } from 'typeorm';
 
 @Injectable()
 export class DepartmentsService {
@@ -42,6 +43,29 @@ export class DepartmentsService {
         const results = { created: 0, updated: 0, errors: [] as string[] };
         if (!bulkCreateDto.rows.length) return { message: 'No records to process', results };
 
+        // Delete any existing records that share the same (name, shelterId) as the incoming
+        // synced records — this clears out company-created pending departments with the same
+        // name before the authoritative YUNATT record is inserted.
+        if (shelterId) {
+            const incomingNames = bulkCreateDto.rows
+                .map(r => (r as any).name)
+                .filter((n): n is string => !!n);
+
+            if (incomingNames.length > 0) {
+                try {
+                    await this.departmentRepo
+                        .createQueryBuilder()
+                        .delete()
+                        .from('departments')
+                        .where('shelterId = :shelterId', { shelterId })
+                        .andWhere('name IN (:...names)', { names: incomingNames })
+                        .execute();
+                } catch (error) {
+                    results.errors.push(`Pre-delete error: ${error.message}`);
+                }
+            }
+        }
+
         // Bulk upsert — single SQL statement for all rows
         try {
             const values = bulkCreateDto.rows.map(r => {
@@ -67,13 +91,37 @@ export class DepartmentsService {
     }
 
     async findAll(shelterId?: string, companyId?: string) {
-        const where: any = {};
         if (companyId) {
-            // Company users only see departments they created
-            where.companyId = companyId;
-        } else if (shelterId) {
+            // Company users see:
+            // 1. Departments they created directly (companyId matches)
+            // 2. Departments whose customerId matches any shelter that belongs to this company
+            const companyShelters = await this.shelterRepo.find({
+                where: { companyId },
+                select: ['customerId'],
+            });
+
+            const customerIds = companyShelters
+                .map(s => s.customerId)
+                .filter((cid): cid is string => !!cid)
+                .map(cid => Number(cid))
+                .filter(cid => !isNaN(cid));
+
+            const qb = this.departmentRepo
+                .createQueryBuilder('d')
+                .where('d.companyId = :companyId', { companyId });
+
+            if (customerIds.length > 0) {
+                qb.orWhere('d.customerId IN (:...customerIds)', { customerIds });
+            }
+
+            return qb.orderBy('d.name', 'ASC').getMany();
+        } 
+
+        const where: any = {};
+        if (shelterId) {
             where.shelterId = shelterId;
         }
+        where.customerId = Not(IsNull());
         return this.departmentRepo.find({ where, order: { name: 'ASC' } });
     }
 

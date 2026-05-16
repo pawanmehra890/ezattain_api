@@ -36,9 +36,13 @@ export class SheltersController {
   @ApiResponse({ status: 201, description: 'Shelter created successfully' })
   @ApiResponse({ status: 400, description: 'Validation error' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async create(@Body() createShelterDto: CreateShelterDto) {
+  async create(@Request() req: any, @Body() createShelterDto: CreateShelterDto) {
     try {
       this.logger.log(`[POST /api/shelters] Received request: ${JSON.stringify(createShelterDto)}`);
+      // Auto-assign companyId when a company user creates a shelter
+      if (req.user?.role === 'company' && req.user?.userId && !createShelterDto.companyId) {
+        createShelterDto.companyId = req.user.userId;
+      }
       const result = await this.sheltersService.create(createShelterDto);
       this.logger.log(`[POST /api/shelters] Success: ${JSON.stringify(result)}`);
       return result;
@@ -83,6 +87,14 @@ export class SheltersController {
 
     if (isAdminRole(userRole)) {
       return this.sheltersService.findAll(search, organisationId, page, limit, noPagination, sortBy, sortDir);
+    }
+
+    if (userRole === 'company') {
+      const companyId = req.user?.userId;
+      if (!companyId) {
+        throw new BadRequestException('Company ID not found in token');
+      }
+      return this.sheltersService.findAll(search, organisationId, page, limit, noPagination, sortBy, sortDir, companyId);
     }
 
     if (userRole === 'shelter') {

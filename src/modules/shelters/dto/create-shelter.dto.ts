@@ -78,4 +78,9 @@ export class CreateShelterDto {
     @IsString()
     @IsOptional()
     organisationId?: string;
+
+    @ApiPropertyOptional({ example: 'company-uuid-1234', description: 'Company (auth user) ID this shelter belongs to' })
+    @IsString()
+    @IsOptional()
+    companyId?: string;
 }

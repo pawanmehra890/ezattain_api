@@ -1,14 +1,19 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Department } from './entities/department.entity';
+import { Shelter } from '../shelters/entities/shelter.entity';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { BulkCreateDepartmentDto } from './dto/bulk-create-department.dto';
+import { CompanyCreateDepartmentDto } from './dto/company-create-department.dto';
+import { UpdateDepartmentDto } from './dto/update-department.dto';
+import { Not, IsNull } from 'typeorm';
 
 @Injectable()
 export class DepartmentsService {
     constructor(
         @InjectRepository(Department) private departmentRepo: Repository<Department>,
+        @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
     ) { }
 
     async create(createDepartmentDto: CreateDepartmentDto, shelterId?: string) {
@@ -38,6 +43,29 @@ export class DepartmentsService {
         const results = { created: 0, updated: 0, errors: [] as string[] };
         if (!bulkCreateDto.rows.length) return { message: 'No records to process', results };
 
+        // Delete any existing records that share the same (name, shelterId) as the incoming
+        // synced records — this clears out company-created pending departments with the same
+        // name before the authoritative YUNATT record is inserted.
+        if (shelterId) {
+            const incomingNames = bulkCreateDto.rows
+                .map(r => (r as any).name)
+                .filter((n): n is string => !!n);
+
+            if (incomingNames.length > 0) {
+                try {
+                    await this.departmentRepo
+                        .createQueryBuilder()
+                        .delete()
+                        .from('departments')
+                        .where('shelterId = :shelterId', { shelterId })
+                        .andWhere('name IN (:...names)', { names: incomingNames })
+                        .execute();
+                } catch (error) {
+                    results.errors.push(`Pre-delete error: ${error.message}`);
+                }
+            }
+        }
+
         // Bulk upsert — single SQL statement for all rows
         try {
             const values = bulkCreateDto.rows.map(r => {
@@ -62,10 +90,97 @@ export class DepartmentsService {
         return { message: 'Department records processed successfully', results };
     }
 
-    async findAll(shelterId?: string) {
+    async findAll(shelterId?: string, companyId?: string) {
+        if (companyId) {
+            // Company users see:
+            // 1. Departments they created directly (companyId matches)
+            // 2. Departments whose customerId matches any shelter that belongs to this company
+            const companyShelters = await this.shelterRepo.find({
+                where: { companyId },
+                select: ['customerId'],
+            });
+
+            const customerIds = companyShelters
+                .map(s => s.customerId)
+                .filter((cid): cid is string => !!cid)
+                .map(cid => Number(cid))
+                .filter(cid => !isNaN(cid));
+
+            const qb = this.departmentRepo
+                .createQueryBuilder('d')
+                .where('d.companyId = :companyId', { companyId });
+
+            if (customerIds.length > 0) {
+                qb.orWhere('d.customerId IN (:...customerIds)', { customerIds });
+            }
+
+            return qb.orderBy('d.name', 'ASC').getMany();
+        } 
+
         const where: any = {};
-        if (shelterId) where.shelterId = shelterId;
+        if (shelterId) {
+            where.shelterId = shelterId;
+        }
+        where.customerId = Not(IsNull());
         return this.departmentRepo.find({ where, order: { name: 'ASC' } });
+    }
+
+    /**
+     * Returns shelters that have at least one pending department (departmentId IS NULL),
+     * joined with the shelters table to include the facility name.
+     * Used by the admin "Department Requests" page.
+     */
+    async getPendingFacilities(): Promise<{
+        statusCode: number;
+        message: string;
+        data: { shelterId: string; facilityName: string; pendingCount: number }[];
+    }> {
+        const rows = await this.departmentRepo
+            .createQueryBuilder('d')
+            .select('d.shelterId', 'shelterId')
+            .addSelect('s.name', 'facilityName')
+            .addSelect('COUNT(d.id)', 'pendingCount')
+            .innerJoin(Shelter, 's', 's.id::text = d.shelterId')
+            .where('d.departmentId IS NULL')
+            .andWhere('d.shelterId IS NOT NULL')
+            .groupBy('d.shelterId')
+            .addGroupBy('s.name')
+            .getRawMany();
+
+        return {
+            statusCode: 200,
+            message: 'Pending facilities fetched successfully',
+            data: rows.map((r) => ({
+                shelterId: r.shelterId,
+                facilityName: r.facilityName ?? r.shelterId,
+                pendingCount: Number(r.pendingCount),
+            })),
+        };
+    }
+
+    /**
+     * Returns all pending departments (departmentId IS NULL) for a given shelterId.
+     * Used by the admin "Department Requests" page when viewing a facility's requests.
+     */
+    async getPendingDepartmentsByFacility(shelterId: string): Promise<{ statusCode: number; message: string; data: Department[] }> {
+        const depts = await this.departmentRepo.find({
+            where: { shelterId, departmentId: undefined },
+            order: { createdAt: 'DESC' },
+        });
+
+        // TypeORM `undefined` in where clause is ignored — use QueryBuilder for IS NULL
+        const pending = await this.departmentRepo
+            .createQueryBuilder('d')
+            .where('d.shelterId = :shelterId', { shelterId })
+            .andWhere('d.departmentId IS NULL')
+            .orderBy('d.createdAt', 'DESC')
+            .getMany();
+
+        return {
+            statusCode: 200,
+            message: 'Pending departments fetched successfully',
+            data: pending,
+        };
     }
 
     async findById(id: number) {
@@ -74,5 +189,86 @@ export class DepartmentsService {
 
     async findByCustomerId(customerId: number) {
         return this.departmentRepo.find({ where: { customerId }, order: { name: 'ASC' } });
+    }
+
+    /**
+     * Create one or more departments for a company user.
+     * - facilityId  → shelterId
+     * - companyId   → req.user.userId (current logged-in company user)
+     * - status      → 'pending' (default)
+     * - All YUNATT-specific fields (departmentId, customerId, createDate, parentId, etc.) are left null.
+     */
+    async companyCreateDepartments(
+        dto: CompanyCreateDepartmentDto,
+        companyId: string,
+    ): Promise<{ statusCode: number; message: string; data: Department[] }> {
+        if (!dto.departments?.length) {
+            throw new BadRequestException('At least one department row is required');
+        }
+
+        const created: Department[] = [];
+
+        for (const row of dto.departments) {
+            const dept = this.departmentRepo.create({
+                name: row.name,
+                code: row.code ?? undefined,
+                phone: row.phone ?? undefined,
+                remark: row.remark ?? undefined,
+                shelterId: dto.facilityId,
+                companyId,
+                // YUNATT fields intentionally left null until synced
+                departmentId: undefined,
+                customerId: undefined,
+                parentId: undefined,
+                createDate: undefined,
+                createDateStr: undefined,
+            });
+            const saved = await this.departmentRepo.save(dept);
+            created.push(saved as Department);
+        }
+
+        return {
+            statusCode: 201,
+            message: `${created.length} department(s) created successfully`,
+            data: created,
+        };
+    }
+
+    /**
+     * Update a pending (not-yet-synced) department created by the company user.
+     * Only the owning company user can update their own department.
+     * Departments that have already been synced (departmentId is set) cannot be edited.
+     */
+    async companyUpdateDepartment(
+        id: string,
+        dto: UpdateDepartmentDto,
+        companyId: string,
+    ): Promise<{ statusCode: number; message: string; data: Department }> {
+        const dept = await this.departmentRepo.findOne({ where: { id } });
+
+        if (!dept) {
+            throw new NotFoundException('Department not found');
+        }
+
+        if (dept.companyId !== companyId) {
+            throw new ForbiddenException('You do not have permission to edit this department');
+        }
+
+        if (dept.departmentId != null) {
+            throw new ForbiddenException('Synced departments cannot be edited');
+        }
+
+        dept.name = dto.name;
+        dept.code = dto.code ?? dept.code;
+        dept.phone = dto.phone ?? dept.phone;
+        dept.remark = dto.remark ?? dept.remark;
+
+        const updated = await this.departmentRepo.save(dept);
+
+        return {
+            statusCode: 200,
+            message: 'Department updated successfully',
+            data: updated,
+        };
     }
 }

@@ -96,7 +96,7 @@ export class DepartmentCronService {
         const finalApiToken = apiToken || this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
         const finalCustomerId = customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
         const pageLimit = parseInt(this.configService.get<string>('YUNATT_PAGE_LIMIT') || '50', 10);
-
+        
         const now = new Date();
         const currentDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
@@ -110,6 +110,10 @@ export class DepartmentCronService {
             try {
                 this.logger.log(finalApiToken, finalCustomerId, shelterId);
                 url = `${baseUrl}/getDepartment?apiToken=${finalApiToken}&cusId=${finalCustomerId}&startDate=${currentDate}&endDate=${currentDate}&pageNum=${pageNum}&limit=${pageLimit}`;
+
+                console.log('url>>>>', url)
+
+
                 // Throttle — enforce global min gap between all Yunatt API calls
                 await this.yunattThrottle.acquireSlot(`departments:${shelterId}:page${pageNum}`);
                 const response = await firstValueFrom(this.httpService.get<YunattDepartmentApiResponse>(url));

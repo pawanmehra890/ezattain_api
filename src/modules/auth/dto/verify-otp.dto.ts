@@ -12,8 +12,8 @@ export class VerifyOtpDto {
   @IsNotEmpty({ message: 'OTP is required' })
   otp: string;
 
-  @ApiPropertyOptional({ enum: ['admin', 'shelter', 'employee', 'staff', 'team_member'], example: 'admin', description: 'User role (used for OTP context)' })
-  @IsIn(['admin', 'shelter', 'employee', 'staff', 'team_member'], { message: 'Role must be admin, shelter, employee, staff, or team_member' })
+  @ApiPropertyOptional({ enum: ['admin', 'shelter', 'employee', 'staff', 'team_member', 'company'], example: 'admin', description: 'User role (used for OTP context)' })
+  @IsIn(['admin', 'shelter', 'employee', 'staff', 'team_member', 'company'], { message: 'Role must be admin, shelter, employee, staff, team_member, or company' })
   @IsOptional()
-  role?: 'admin' | 'shelter' | 'employee' | 'staff' | 'team_member';
+  role?: 'admin' | 'shelter' | 'employee' | 'staff' | 'team_member' | 'company';
 }

@@ -2,6 +2,7 @@ import {
     Controller,
     Post,
     Get,
+    Patch,
     Body,
     Param,
     Query,
@@ -21,6 +22,8 @@ import { DepartmentsService } from './departments.service';
 import { DepartmentCronService } from './departments-cron.service';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { BulkCreateDepartmentDto } from './dto/bulk-create-department.dto';
+import { CompanyCreateDepartmentDto } from './dto/company-create-department.dto';
+import { UpdateDepartmentDto } from './dto/update-department.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 import { Shelter } from '../shelters/entities/shelter.entity';
 
@@ -84,6 +87,84 @@ export class DepartmentsController {
         return this.departmentsService.create(createDepartmentDto, shelterId);
     }
 
+    @Post('company')
+    @UseGuards(RolesGuard)
+    @Roles('company')
+    @HttpCode(HttpStatus.CREATED)
+    @ApiOperation({
+        summary: 'Create one or more departments for a company user',
+        description:
+            'Accepts a facilityId (mapped to shelterId) and an array of department rows. ' +
+            'companyId is set from the JWT token.',
+    })
+    @ApiBody({ type: CompanyCreateDepartmentDto })
+    @ApiResponse({ status: 201, description: 'Departments created successfully' })
+    @ApiResponse({ status: 400, description: 'Validation error' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    @ApiResponse({ status: 403, description: 'Forbidden — company role required' })
+    async companyCreate(
+        @Body() dto: CompanyCreateDepartmentDto,
+        @Request() req: any,
+    ) {
+        const companyId: string = req.user?.userId;
+        return this.departmentsService.companyCreateDepartments(dto, companyId);
+    }
+
+    @Patch('company/:id')
+    @UseGuards(RolesGuard)
+    @Roles('company')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+        summary: 'Update a pending department created by the company user',
+        description: 'Only pending (not-yet-synced) departments can be edited. The record must belong to the logged-in company user.',
+    })
+    @ApiParam({ name: 'id', description: 'MongoDB UUID of the department record', example: '522cfe94-05ba-475e-b0ea-de57ec3123bc' })
+    @ApiBody({ type: UpdateDepartmentDto })
+    @ApiResponse({ status: 200, description: 'Department updated successfully' })
+    @ApiResponse({ status: 400, description: 'Validation error' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    @ApiResponse({ status: 403, description: 'Forbidden — not owner or already synced' })
+    @ApiResponse({ status: 404, description: 'Department not found' })
+    async companyUpdate(
+        @Param('id') id: string,
+        @Body() dto: UpdateDepartmentDto,
+        @Request() req: any,
+    ) {
+        const companyId: string = req.user?.userId;
+        return this.departmentsService.companyUpdateDepartment(id, dto, companyId);
+    }
+
+    @Get('pending-facilities')
+    @UseGuards(RolesGuard)
+    @Roles('admin')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+        summary: 'Get facilities that have pending (unsynced) department requests',
+        description: 'Returns a list of shelterIds with their pending department count. Admin only.',
+    })
+    @ApiResponse({ status: 200, description: 'List of facilities with pending departments' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    @ApiResponse({ status: 403, description: 'Forbidden — admin role required' })
+    async getPendingFacilities() {
+        return this.departmentsService.getPendingFacilities();
+    }
+
+    @Get('pending-by-facility/:shelterId')
+    @UseGuards(RolesGuard)
+    @Roles('admin')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+        summary: 'Get all pending departments for a specific facility',
+        description: 'Returns departments where departmentId IS NULL for the given shelterId. Admin only.',
+    })
+    @ApiParam({ name: 'shelterId', description: 'Facility (shelter) UUID', example: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890' })
+    @ApiResponse({ status: 200, description: 'List of pending departments for the facility' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    @ApiResponse({ status: 403, description: 'Forbidden — admin role required' })
+    async getPendingDepartmentsByFacility(@Param('shelterId') shelterId: string) {
+        return this.departmentsService.getPendingDepartmentsByFacility(shelterId);
+    }
+
     @Get('customer/:customerId')
     @ApiOperation({ summary: 'Get departments for a specific customer ID' })
     @ApiParam({ name: 'customerId', description: 'Numeric customer ID', example: '99' })
@@ -94,11 +175,31 @@ export class DepartmentsController {
     }
 
     @Get()
-    @ApiOperation({ summary: 'List all departments (filtered by shelter customer ID if token has shelterId)' })
+    @ApiOperation({ summary: 'List all departments (filtered by role: company sees own, shelter sees by customerId, admin sees all)' })
     @ApiQuery({ name: 'shelterId', required: false, description: 'Override shelter ID (admin)' })
+    @ApiQuery({ name: 'customerId', required: false, description: 'Filter by numeric customer ID (used by company role when a facility is selected)' })
     @ApiResponse({ status: 200, description: 'Array of departments' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
-    async findAll(@Request() req: any, @Query('shelterId') queryShelterId?: string) {
+    async findAll(
+        @Request() req: any,
+        @Query('shelterId') queryShelterId?: string,
+        @Query('customerId') queryCustomerId?: string,
+    ) {
+        const role: string = req.user?.role;
+        const userId: string = req.user?.userId;
+
+        // Company users: if a specific facility's customerId is provided, return departments
+        // for that customerId only; otherwise return all departments visible to this company.
+        if (role === 'company') {
+            if (queryCustomerId) {
+                const cid = parseInt(queryCustomerId, 10);
+                if (!isNaN(cid)) {
+                    return this.departmentsService.findByCustomerId(cid);
+                }
+            }
+            return this.departmentsService.findAll(undefined, userId);
+        }
+
         const userShelterId = req.user?.shelterId;
         const shelterId = userShelterId || queryShelterId || undefined;
         if (shelterId) {

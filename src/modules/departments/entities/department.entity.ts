@@ -5,7 +5,10 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   Unique,
+  ManyToOne,
+  JoinColumn,
 } from 'typeorm';
+import { AuthUser } from '../../auth/entities/auth-user.entity';
 
 @Entity('departments')
 @Unique('UQ_department_customer', ['customerId', 'departmentId'])
@@ -42,6 +45,13 @@ export class Department {
 
   @Column({ nullable: true })
   shelterId?: string;
+
+  @Column({ nullable: true, name: 'company_id' })
+  companyId?: string;
+
+  @ManyToOne(() => AuthUser, { nullable: true, onDelete: 'SET NULL', eager: false })
+  @JoinColumn({ name: 'company_id' })
+  company?: AuthUser;
 
   @CreateDateColumn()
   createdAt: Date;

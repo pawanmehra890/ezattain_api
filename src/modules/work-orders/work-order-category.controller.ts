@@ -6,12 +6,13 @@ import {
   Delete,
   Body,
   Param,
+  Query,
   Request,
   HttpCode,
   HttpStatus,
   BadRequestException,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { WorkOrderCategoryService } from './work-order-category.service';
 import { CreateWorkOrderCategoryDto } from './dto/create-work-order-category.dto';
 import { UpdateWorkOrderCategoryDto } from './dto/update-work-order-category.dto';
@@ -38,11 +39,12 @@ export class WorkOrderCategoryController {
   @Get('active')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get all active work order categories for the current shelter' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Shelter ID (admin override)' })
   @ApiResponse({ status: 200, description: 'Array of active categories' })
   @ApiResponse({ status: 400, description: 'Shelter ID missing' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async findActive(@Request() req: any) {
-    const shelterId = req.user?.shelterId;
+  async findActive(@Request() req: any, @Query('shelterId') queryShelterId?: string) {
+    const shelterId = req.user?.shelterId || queryShelterId;
     if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
     return this.workOrderCategoryService.findActiveCategories(shelterId);
   }
@@ -50,11 +52,12 @@ export class WorkOrderCategoryController {
   @Get()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get all work order categories for the current shelter (active and inactive)' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Shelter ID (admin override)' })
   @ApiResponse({ status: 200, description: 'Array of all categories' })
   @ApiResponse({ status: 400, description: 'Shelter ID missing' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async findAll(@Request() req: any) {
-    const shelterId = req.user?.shelterId;
+  async findAll(@Request() req: any, @Query('shelterId') queryShelterId?: string) {
+    const shelterId = req.user?.shelterId || queryShelterId;
     if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
     return this.workOrderCategoryService.findAll(shelterId);
   }
@@ -63,11 +66,12 @@ export class WorkOrderCategoryController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get a single work order category by ID' })
   @ApiParam({ name: 'id', description: 'Category UUID' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Shelter ID (admin override)' })
   @ApiResponse({ status: 200, description: 'Category object' })
   @ApiResponse({ status: 400, description: 'Shelter ID missing' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async findOne(@Param('id') id: string, @Request() req: any) {
-    const shelterId = req.user?.shelterId;
+  async findOne(@Param('id') id: string, @Request() req: any, @Query('shelterId') queryShelterId?: string) {
+    const shelterId = req.user?.shelterId || queryShelterId;
     if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
     return this.workOrderCategoryService.findOne(id, shelterId);
   }

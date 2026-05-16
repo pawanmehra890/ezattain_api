@@ -134,10 +134,12 @@ export class DevicesService {
     return { statusCode: 200, message: 'Devices fetched successfully', data: enriched, pagination: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
-  async findByCompany(companyId: string, page: number = 1, limit: number = 15, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'ASC') {
+  async findByCompany(companyId: string, page: number = 1, limit: number = 15, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'ASC', shelterId?: string) {
     const DEV_SORT_COLS: Record<string, string> = { name: 'name', series: 'series', machineType: 'machineType', location: 'location', createdAt: 'createdAt' };
     const sortField = DEV_SORT_COLS[sortBy || ''] || 'name';
-    const [devices, total] = await this.deviceRepo.findAndCount({ where: { companyId }, order: { [sortField]: sortOrder }, skip: (page - 1) * limit, take: limit });
+    const where: any = { companyId };
+    if (shelterId) where.shelterId = shelterId;
+    const [devices, total] = await this.deviceRepo.findAndCount({ where, order: { [sortField]: sortOrder }, skip: (page - 1) * limit, take: limit });
     const enriched = await this.enrichWithShelterName(devices);
     return { statusCode: 200, message: 'Devices fetched successfully', data: enriched, pagination: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }

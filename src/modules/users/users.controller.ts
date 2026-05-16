@@ -89,13 +89,18 @@ export class UsersController {
       return this.usersService.findAll(shelterIdParam, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir);
     }
 
-    if (!tokenShelterId) {
+    if (!tokenShelterId && userRole !== 'company') {
       throw new BadRequestException('Shelter ID not found in token');
+    }
+
+    if (userRole === 'company') {
+      // Company sees clients across all their shelters; shelterIdParam can narrow it down
+      return this.usersService.findAll(shelterIdParam, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir);
     }
 
     if (userRole === 'staff') {
       return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir);
-    } else if (userRole === 'shelter') {
+    } else if (userRole === 'shelter' || userRole === 'company') {
       return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir);
     }
 
@@ -151,7 +156,7 @@ export class UsersController {
     const userRole = req.user?.role;
     const tokenShelterId = req.user?.shelterId;
 
-    if (!isAdminRole(userRole) && userRole !== 'shelter' && userRole !== 'staff') {
+    if (!isAdminRole(userRole) && userRole !== 'shelter' && userRole !== 'staff' && userRole !== 'company') {
       throw new BadRequestException('Only admin, shelter, and staff users can access bed history');
     }
 
@@ -175,7 +180,7 @@ export class UsersController {
     const userRole = req.user?.role;
     const tokenShelterId = req.user?.shelterId;
 
-    if (!isAdminRole(userRole) && userRole !== 'shelter' && userRole !== 'staff') {
+    if (!isAdminRole(userRole) && userRole !== 'shelter' && userRole !== 'staff' && userRole !== 'company') {
       throw new BadRequestException('Only admin, shelter, and staff users can access bed history');
     }
 

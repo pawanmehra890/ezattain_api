@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { isAdminRole } from '../../common/utils/role.utils';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { Employee } from '../employees/entities/employee.entity';
 import { Device } from '../devices/entities/device.entity';
@@ -243,7 +244,11 @@ export class DashboardService {
     const { role, shelterId: userShelterId } = user;
     const filterShelterId = query.shelterId;
     const period = query.period || 'month';
-    const targetShelterId = role === 'admin' ? filterShelterId : userShelterId;
+    const targetShelterId = isAdminRole(role)
+      ? filterShelterId
+      : role === 'company'
+        ? (filterShelterId || userShelterId)
+        : userShelterId;
 
     const shelterFilter = targetShelterId
       ? `WHERE r."deletedAt" IS NULL AND r."shelterId" = $1`

@@ -9,6 +9,7 @@ import {
     HttpCode,
     HttpStatus,
     HttpException,
+    BadRequestException,
     UseGuards,
     Request,
 } from '@nestjs/common';
@@ -70,8 +71,8 @@ export class DepartmentsController {
     @ApiBody({ type: BulkCreateDepartmentDto })
     @ApiResponse({ status: 200, description: 'Departments created' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
-    async bulkCreate(@Body() bulkCreateDto: BulkCreateDepartmentDto) {
-        return this.departmentsService.bulkCreate(bulkCreateDto);
+    async bulkCreate(@Body() bulkCreateDto: BulkCreateDepartmentDto, @Request() req?: any) {
+        return this.departmentsService.bulkCreate(bulkCreateDto, req?.user?.shelterId, req?.user);
     }
 
     @Post()
@@ -84,7 +85,7 @@ export class DepartmentsController {
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     async create(@Body() createDepartmentDto: CreateDepartmentDto, @Request() req: any) {
         const shelterId = req.user?.shelterId;
-        return this.departmentsService.create(createDepartmentDto, shelterId);
+        return this.departmentsService.create(createDepartmentDto, shelterId, req.user);
     }
 
     @Post('company')
@@ -188,9 +189,16 @@ export class DepartmentsController {
         const role: string = req.user?.role;
         const userId: string = req.user?.userId;
 
-        // Company users: if a specific facility's customerId is provided, return departments
-        // for that customerId only; otherwise return all departments visible to this company.
         if (role === 'company') {
+            if (queryShelterId) {
+                const shelter = await this.shelterRepo.findOne({ where: { id: queryShelterId, companyId: userId } });
+                if (!shelter) {
+                    throw new BadRequestException('Shelter not found or does not belong to your company');
+                }
+                if (shelter.customerId) {
+                    return this.departmentsService.findByCustomerId(parseInt(shelter.customerId, 10));
+                }
+            }
             if (queryCustomerId) {
                 const cid = parseInt(queryCustomerId, 10);
                 if (!isNaN(cid)) {

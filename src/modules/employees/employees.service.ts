@@ -12,6 +12,7 @@ import { AuthUser } from '../auth/entities/auth-user.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { Department } from '../departments/entities/department.entity';
 import { EmailService } from '../email/email.service';
+import { resolveCompanyIdForInsert, applyCompanyScopeToQueryBuilder, type CompanyListScope } from '../../common/utils/company-scope.utils';
 
 @Injectable()
 export class EmployeesService {
@@ -25,7 +26,7 @@ export class EmployeesService {
     private readonly emailService: EmailService,
   ) { }
 
-  async create(createEmployeeDto: CreateEmployeeDto, shelterId: string) {
+  async create(createEmployeeDto: CreateEmployeeDto, shelterId: string, user?: { role?: string; userId?: string }) {
     if (!shelterId) throw new BadRequestException('Shelter ID is required.');
 
     const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
@@ -39,6 +40,9 @@ export class EmployeesService {
 
     const existingUser = await this.authUserRepo.findOne({ where: { email: createEmployeeDto.email } });
     if (existingUser) throw new ConflictException(`User with email ${createEmployeeDto.email} already exists`);
+
+    // Resolve companyId: from JWT (company role) or from shelter's companyId
+    const companyId = await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId);
 
     const hashedPassword = await bcrypt.hash(createEmployeeDto.password, 10);
 
@@ -58,6 +62,7 @@ export class EmployeesService {
       department: createEmployeeDto.department,
       sex: createEmployeeDto.sex,
       shelterId,
+      companyId: companyId || undefined,
       status: createEmployeeDto.status || 'active',
       password: hashedPassword,
       role: 'staff',
@@ -145,6 +150,39 @@ export class EmployeesService {
 
   async findByShelter(shelterId: string, departmentId?: string, onlyDeleted: boolean = false, search?: string, page: number = 1, limit: number = 10, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
     return this.findAll(shelterId, departmentId, onlyDeleted, search, page, limit, sortBy, sortOrder);
+  }
+
+  /** Company role: scope by companyId + optional shelterId. */
+  async findAllByCompany(companyId: string, departmentId?: string, onlyDeleted: boolean = false, search?: string, page: number = 1, limit: number = 10, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC', shelterId?: string) {
+    const qb = this.employeeRepo.createQueryBuilder('e');
+    qb.where(onlyDeleted ? 'e.isDeleted = true' : 'e.isDeleted = false');
+
+    // Apply company scope: if shelterId provided, filter by both companyId AND shelterId
+    // Otherwise filter by companyId only (all shelters of this company)
+    const scope: CompanyListScope = { companyId, ...(shelterId ? { shelterId } : {}) };
+    applyCompanyScopeToQueryBuilder(qb, 'e', scope);
+
+    if (departmentId) qb.andWhere('e.department = :departmentId', { departmentId });
+    if (search) {
+      const s = `%${search.trim()}%`;
+      qb.andWhere('(e.fullName ILIKE :s OR e.phone ILIKE :s OR e.email ILIKE :s)', { s });
+    }
+    const EMP_SORT_COLS: Record<string, string> = { fullName: 'e.fullName', email: 'e.email', department: 'e.department', status: 'e.status', createdAt: 'e.createdAt', shelterId: 'e.shelterId' };
+    qb.orderBy(EMP_SORT_COLS[sortBy || ''] || 'e.createdAt', sortOrder).skip((page - 1) * limit).take(limit);
+    const [employees, total] = await qb.getManyAndCount();
+    const enriched = await this.enrichWithDepartmentName(employees.map(e => ({ ...e })));
+    const uniqueShelterIds = [...new Set(enriched.map(e => e.shelterId).filter((id): id is string => typeof id === 'string' && !!id))];
+    const shelterMap = new Map<string, { id: string; name: string; code: string }>();
+    if (uniqueShelterIds.length > 0) {
+      const shelterEntities = await this.shelterRepo.findBy({ id: In(uniqueShelterIds) });
+      for (const s of shelterEntities) shelterMap.set(s.id, { id: s.id, name: s.name, code: s.code });
+    }
+    const data = enriched.map(emp => ({
+      ...emp,
+      shelterId: typeof emp.shelterId === 'string' ? (shelterMap.get(emp.shelterId) ?? emp.shelterId) : emp.shelterId,
+      status: emp.isDeleted ? 'deleted' : emp.status,
+    }));
+    return { data, total, page, limit };
   }
 
   async getActiveEmployeeEmails(shelterId?: string): Promise<{ employees: Array<{ email: string; fullName: string; shelterId: string }>; count: number }> {

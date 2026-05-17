@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, SelectQueryBuilder } from 'typeorm';
 import { Attendance } from './entities/attendance.entity';
 import { CreateAttendanceDto } from './dto/create-attendance.dto';
 import { BulkCreateAttendanceDto } from './dto/bulk-create-attendance.dto';
@@ -10,6 +10,13 @@ import { Shelter } from '../shelters/entities/shelter.entity';
 import { Employee } from '../employees/entities/employee.entity';
 import { ClientPass } from '../passes/entities/client-pass.entity';
 import { StaffUser } from '../users/entities/user.entity';
+import {
+  CompanyListScope,
+  JwtUserLike,
+  buildShelterCompanyIdMap,
+  enrichWithCompanyIdFromShelter,
+  withCompanyId,
+} from '../../common/utils/company-scope.utils';
 
 @Injectable()
 export class AttendanceService {
@@ -81,16 +88,17 @@ export class AttendanceService {
     return null;
   }
 
-  async create(createAttendanceDto: CreateAttendanceDto): Promise<Attendance> {
+  async create(createAttendanceDto: CreateAttendanceDto, user?: JwtUserLike): Promise<Attendance> {
     if (createAttendanceDto.series && !createAttendanceDto.shelterId) {
       const device = await this.deviceRepo.findOne({ where: { series: createAttendanceDto.series.trim() } });
       if (device?.shelterId) createAttendanceDto.shelterId = device.shelterId;
     }
+    const payload = await enrichWithCompanyIdFromShelter(this.shelterRepo, createAttendanceDto, user);
     const existing = createAttendanceDto.id != null
       ? await this.attendanceRepo.findOne({ where: { attendanceId: Number(createAttendanceDto.id) } })
       : null;
-    if (existing) { Object.assign(existing, createAttendanceDto); return this.attendanceRepo.save(existing); }
-    return this.attendanceRepo.save(this.attendanceRepo.create(createAttendanceDto as any)) as unknown as Promise<Attendance>;
+    if (existing) { Object.assign(existing, payload); return this.attendanceRepo.save(existing); }
+    return this.attendanceRepo.save(this.attendanceRepo.create(payload as any)) as unknown as Promise<Attendance>;
   }
 
   async bulkCreate(
@@ -100,6 +108,7 @@ export class AttendanceService {
       seriesToShelter: Map<string, string>;
       seriesToMachine: Map<string, string>;
     },
+    user?: JwtUserLike,
   ) {
     // Only hit the DB if the caller didn't pass pre-built maps
     let seriesToShelter: Map<string, string>;
@@ -131,6 +140,8 @@ export class AttendanceService {
     // enrollId has no matching client are silently dropped.
     const uniqueEnrollIds = [...new Set(rows.map(r => r.enrollId).filter(v => v != null))] as number[];
     const uniqueShelterIds = [...new Set(rows.map(r => r.shelterId).filter(Boolean))] as string[];
+    const shelterCompanyMap = await buildShelterCompanyIdMap(this.shelterRepo, uniqueShelterIds);
+    const defaultCompanyId = user?.role === 'company' && user.userId ? user.userId : undefined;
 
     const knownEnrollIds = new Set<number>();
     if (uniqueEnrollIds.length > 0) {
@@ -164,13 +175,13 @@ export class AttendanceService {
       try {
         // Map DTO (field: id) → entity (field: attendanceId). Explicitly omit the DTO `id`
         // field so TypeORM doesn't try to write it to the UUID primary key column.
-        const insertValues = withId.map(r => {
+        const insertValues = await Promise.all(withId.map(async r => {
           const { id, ...rest } = r as any;
-          return {
-            ...rest,
-            attendanceId: Number(id),
-          };
-        });
+          const enriched = await enrichWithCompanyIdFromShelter(this.shelterRepo, rest, user, shelterCompanyMap);
+          const companyId = enriched.companyId || defaultCompanyId
+            || (rest.shelterId ? shelterCompanyMap.get(rest.shelterId) : undefined);
+          return withCompanyId({ ...enriched, attendanceId: Number(id) }, companyId);
+        }));
         await this.attendanceRepo
           .createQueryBuilder()
           .insert()
@@ -179,7 +190,7 @@ export class AttendanceService {
           .orUpdate(
             // columns to update on conflict — all mutable fields
             ['staffId', 'staffNumber', 'enrollId', 'staffName', 'type', 'arriveTime',
-             'arriveTimeStr', 'series', 'mode', 'inout', 'event', 'shelterId',
+             'arriveTimeStr', 'series', 'mode', 'inout', 'event', 'shelterId', 'company_id',
              'temperature', 'deptId', 'deptName', 'remark', 'checkpointId',
              'longitude', 'latitude', 'address', 'customerId'],
             // conflict target — matches the @Unique('uq_attendance_attendance_id') constraint
@@ -196,7 +207,10 @@ export class AttendanceService {
     // Insert genuinely new rows (no id) individually — rare case
     for (const data of withoutId) {
       try {
-        await this.attendanceRepo.save(this.attendanceRepo.create(data as any));
+        const enriched = await enrichWithCompanyIdFromShelter(this.shelterRepo, data, user, shelterCompanyMap);
+        const companyId = enriched.companyId || defaultCompanyId
+          || (data.shelterId ? shelterCompanyMap.get(data.shelterId) : undefined);
+        await this.attendanceRepo.save(this.attendanceRepo.create(withCompanyId(enriched, companyId) as any));
         results.created++;
       } catch (error) {
         results.errors.push(`Error inserting record: ${error.message}`);
@@ -206,8 +220,41 @@ export class AttendanceService {
     return { message: 'Attendance records processed successfully', results };
   }
 
+  /** Apply company/shelter access rules for attendance queries. */
+  private async applyAttendanceAccessScope(qb: SelectQueryBuilder<Attendance>, scope: CompanyListScope): Promise<void> {
+    if (scope.companyId && scope.shelterId) {
+      qb.andWhere('a.companyId = :companyId', { companyId: scope.companyId });
+      const seriesList = (await this.deviceRepo.find({ where: { shelterId: scope.shelterId } }))
+        .map(d => d.series).filter(Boolean) as string[];
+      if (seriesList.length > 0) {
+        qb.andWhere('(a.shelterId = :shelterId OR a.series IN (:...seriesList))', { shelterId: scope.shelterId, seriesList });
+      } else {
+        qb.andWhere('a.shelterId = :shelterId', { shelterId: scope.shelterId });
+      }
+    } else if (scope.companyId) {
+      qb.andWhere('a.companyId = :companyId', { companyId: scope.companyId });
+    } else if (scope.shelterId) {
+      const seriesList = (await this.deviceRepo.find({ where: { shelterId: scope.shelterId } }))
+        .map(d => d.series).filter(Boolean) as string[];
+      if (seriesList.length > 0) {
+        qb.andWhere('(a.shelterId = :shelterId OR a.series IN (:...seriesList))', { shelterId: scope.shelterId, seriesList });
+      } else {
+        qb.andWhere('a.shelterId = :shelterId', { shelterId: scope.shelterId });
+      }
+    }
+  }
+
+  /** Resolve all active shelter IDs belonging to a company user */
+  async getCompanyShelterIds(companyId: string): Promise<string[]> {
+    const shelters = await this.shelterRepo.find({
+      where: { companyId, isDeleted: false },
+      select: ['id'],
+    });
+    return shelters.map(s => s.id);
+  }
+
   async findAll(filters: {
-    page?: number; limit?: number; shelterId?: string; startDate?: string; endDate?: string;
+    page?: number; limit?: number; shelterId?: string; shelterIds?: string[]; companyId?: string; startDate?: string; endDate?: string;
     machineType?: string; machineFor?: string; enrollId?: number; clientName?: string;
     checkIn?: number; series?: string; bedNumber?: string; roomId?: string;
     source?: string; atten?: boolean; meals?: boolean; remark?: string; roomNumber?: string;
@@ -217,24 +264,64 @@ export class AttendanceService {
     const page = filters.page || 1, limit = filters.limit || 10;
     const qb = this.attendanceRepo.createQueryBuilder('a');
 
-    // Shelter + source filtering
-    if (filters.shelterId) {
+    const effectiveShelterId = filters.shelterId;
+    const effectiveShelterIds = filters.shelterIds;
+    const companyId = filters.companyId;
+
+    const applyShelterOnlyScope = async (shelterId: string) => {
       if (filters.source === 'manual') {
-        qb.andWhere('a.shelterId = :shelterId', { shelterId: filters.shelterId });
+        qb.andWhere('a.shelterId = :shelterId', { shelterId });
+        return;
+      }
+      const deviceQb = this.deviceRepo.createQueryBuilder('d').select('d.series').where('d.shelterId = :shelterId', { shelterId });
+      if (filters.machineType) deviceQb.andWhere('d.machineType = :machineType', { machineType: filters.machineType });
+      if (filters.machineFor) deviceQb.andWhere('d.machineFor ILIKE :machineFor', { machineFor: filters.machineFor });
+      const seriesList = (await deviceQb.getMany()).map(d => d.series).filter(Boolean) as string[];
+      if (seriesList.length > 0) {
+        qb.andWhere('(a.shelterId = :shelterId OR a.series IN (:...seriesList))', { shelterId, seriesList });
       } else {
-        // Get device series for this shelter
-        const deviceQb = this.deviceRepo.createQueryBuilder('d').select('d.series').where('d.shelterId = :shelterId', { shelterId: filters.shelterId });
+        qb.andWhere('a.shelterId = :shelterId', { shelterId });
+      }
+    };
+
+    const applyMultiShelterScope = async (shelterIds: string[]) => {
+      if (filters.source === 'manual') {
+        qb.andWhere('a.shelterId IN (:...shelterIds)', { shelterIds });
+        return;
+      }
+      const deviceQb = this.deviceRepo.createQueryBuilder('d').select('d.series').where('d.shelterId IN (:...shelterIds)', { shelterIds });
+      if (filters.machineType) deviceQb.andWhere('d.machineType = :machineType', { machineType: filters.machineType });
+      if (filters.machineFor) deviceQb.andWhere('d.machineFor ILIKE :machineFor', { machineFor: filters.machineFor });
+      const seriesList = (await deviceQb.getMany()).map(d => d.series).filter(Boolean) as string[];
+      if (seriesList.length > 0) {
+        qb.andWhere('(a.shelterId IN (:...shelterIds) OR a.series IN (:...seriesList))', { shelterIds, seriesList });
+      } else {
+        qb.andWhere('a.shelterId IN (:...shelterIds)', { shelterIds });
+      }
+    };
+
+    // Company role: shelterId + companyId (AND), or companyId only
+    if (companyId && effectiveShelterId) {
+      qb.andWhere('a.companyId = :companyId', { companyId });
+      if (filters.source === 'manual') {
+        qb.andWhere('a.shelterId = :shelterId', { shelterId: effectiveShelterId });
+      } else {
+        const deviceQb = this.deviceRepo.createQueryBuilder('d').select('d.series').where('d.shelterId = :shelterId', { shelterId: effectiveShelterId });
         if (filters.machineType) deviceQb.andWhere('d.machineType = :machineType', { machineType: filters.machineType });
         if (filters.machineFor) deviceQb.andWhere('d.machineFor ILIKE :machineFor', { machineFor: filters.machineFor });
-        const devices = await deviceQb.getMany();
-        const seriesList = devices.map(d => d.series).filter(Boolean);
-
+        const seriesList = (await deviceQb.getMany()).map(d => d.series).filter(Boolean) as string[];
         if (seriesList.length > 0) {
-          qb.andWhere('(a.shelterId = :shelterId OR a.series IN (:...seriesList))', { shelterId: filters.shelterId, seriesList });
+          qb.andWhere('(a.shelterId = :shelterId OR a.series IN (:...seriesList))', { shelterId: effectiveShelterId, seriesList });
         } else {
-          qb.andWhere('a.shelterId = :shelterId', { shelterId: filters.shelterId });
+          qb.andWhere('a.shelterId = :shelterId', { shelterId: effectiveShelterId });
         }
       }
+    } else if (companyId) {
+      qb.andWhere('a.companyId = :companyId', { companyId });
+    } else if (effectiveShelterId) {
+      await applyShelterOnlyScope(effectiveShelterId);
+    } else if (effectiveShelterIds && effectiveShelterIds.length > 0) {
+      await applyMultiShelterScope(effectiveShelterIds);
     }
 
     if (filters.source) qb.andWhere('a.source = :source', { source: filters.source });
@@ -266,6 +353,7 @@ export class AttendanceService {
       const nb = filters.bedNumber.trim();
       const roomQb = this.roomRepo.createQueryBuilder('r');
       if (filters.shelterId) roomQb.andWhere('r.shelterId = :shelterId', { shelterId: filters.shelterId });
+      else if (filters.shelterIds && filters.shelterIds.length > 0) roomQb.andWhere('r.shelterId IN (:...shelterIds)', { shelterIds: filters.shelterIds });
       if (filters.roomId) roomQb.andWhere('r.id = :roomId', { roomId: filters.roomId });
       const rooms = await roomQb.getMany();
       const enrollIds: number[] = [];
@@ -320,6 +408,7 @@ export class AttendanceService {
     if (enrollIds.length > 0) {
       const roomQb = this.roomRepo.createQueryBuilder('r');
       if (filters.shelterId) roomQb.andWhere('r.shelterId = :shelterId', { shelterId: filters.shelterId });
+      else if (filters.shelterIds && filters.shelterIds.length > 0) roomQb.andWhere('r.shelterId IN (:...shelterIds)', { shelterIds: filters.shelterIds });
       if (filters.roomId) roomQb.andWhere('r.id = :roomId', { roomId: filters.roomId });
       const rooms = await roomQb.getMany();
       rooms.forEach(r => (r.beds || []).forEach((b: any) => {
@@ -402,45 +491,29 @@ export class AttendanceService {
     return { total, rows: enriched, timezone: { filter: 'UTC', note: 'Date filtering uses UTC timestamps.' } };
   }
 
-  async findByStaffId(staffId: number, shelterId?: string) {
+  async findByStaffId(staffId: number, scope: CompanyListScope = {}) {
     const qb = this.attendanceRepo.createQueryBuilder('a').where('a.staffId = :staffId', { staffId }).orderBy('a.arriveTimeStr', 'DESC');
-    if (shelterId) {
-      const seriesList = (await this.deviceRepo.find({ where: { shelterId } })).map(d => d.series).filter(Boolean);
-      if (seriesList.length > 0) qb.andWhere('(a.shelterId = :shelterId OR a.series IN (:...seriesList))', { shelterId, seriesList });
-      else qb.andWhere('a.shelterId = :shelterId', { shelterId });
-    }
+    await this.applyAttendanceAccessScope(qb, scope);
     return qb.getMany();
   }
 
-  async findByStaffNumber(staffNumber: string, shelterId?: string) {
+  async findByStaffNumber(staffNumber: string, scope: CompanyListScope = {}) {
     const qb = this.attendanceRepo.createQueryBuilder('a').where('a.staffNumber = :staffNumber', { staffNumber }).orderBy('a.arriveTimeStr', 'DESC');
-    if (shelterId) {
-      const seriesList = (await this.deviceRepo.find({ where: { shelterId } })).map(d => d.series).filter(Boolean);
-      if (seriesList.length > 0) qb.andWhere('(a.shelterId = :shelterId OR a.series IN (:...seriesList))', { shelterId, seriesList });
-      else qb.andWhere('a.shelterId = :shelterId', { shelterId });
-    }
+    await this.applyAttendanceAccessScope(qb, scope);
     return qb.getMany();
   }
 
-  async findByDateRange(startDate: string, endDate: string, shelterId?: string) {
+  async findByDateRange(startDate: string, endDate: string, scope: CompanyListScope = {}) {
     const qb = this.attendanceRepo.createQueryBuilder('a')
       .where('a.arriveTimeStr >= :start AND a.arriveTimeStr <= :end', { start: startDate, end: endDate })
       .orderBy('a.arriveTimeStr', 'DESC');
-    if (shelterId) {
-      const seriesList = (await this.deviceRepo.find({ where: { shelterId } })).map(d => d.series).filter(Boolean);
-      if (seriesList.length > 0) qb.andWhere('(a.shelterId = :shelterId OR a.series IN (:...seriesList))', { shelterId, seriesList });
-      else qb.andWhere('a.shelterId = :shelterId', { shelterId });
-    }
+    await this.applyAttendanceAccessScope(qb, scope);
     return qb.getMany();
   }
 
-  async findByCustomerId(customerId: number, shelterId?: string) {
+  async findByCustomerId(customerId: number, scope: CompanyListScope = {}) {
     const qb = this.attendanceRepo.createQueryBuilder('a').where('a.customerId = :customerId', { customerId }).orderBy('a.arriveTimeStr', 'DESC');
-    if (shelterId) {
-      const seriesList = (await this.deviceRepo.find({ where: { shelterId } })).map(d => d.series).filter(Boolean);
-      if (seriesList.length > 0) qb.andWhere('(a.shelterId = :shelterId OR a.series IN (:...seriesList))', { shelterId, seriesList });
-      else qb.andWhere('a.shelterId = :shelterId', { shelterId });
-    }
+    await this.applyAttendanceAccessScope(qb, scope);
     return qb.getMany();
   }
 
@@ -458,19 +531,24 @@ export class AttendanceService {
     return { message: 'Backfill completed', totalRecords: records.length, updated, skipped, skippedSeries: Array.from(skippedSeries) };
   }
 
-  async getAttendanceReport(filters: { page?: number; limit?: number; shelterId?: string; enrollId?: number; clientName?: string; machineType?: string; machineFor?: string; checkIn?: number; series?: string; startDate?: string; endDate?: string }) {
+  async getAttendanceReport(filters: { page?: number; limit?: number; companyId?: string; shelterId?: string; enrollId?: number; clientName?: string; machineType?: string; machineFor?: string; checkIn?: number; series?: string; startDate?: string; endDate?: string }) {
     const page = filters.page || 1, limit = filters.limit || 50;
     const qb = this.attendanceRepo.createQueryBuilder('a');
+    const scope: CompanyListScope = { companyId: filters.companyId, shelterId: filters.shelterId };
 
-    if (filters.shelterId) {
-      const deviceQb = this.deviceRepo.createQueryBuilder('d').select('d.series').where('d.shelterId = :shelterId', { shelterId: filters.shelterId });
+    if (scope.companyId && scope.shelterId) {
+      await this.applyAttendanceAccessScope(qb, scope);
+    } else if (scope.companyId) {
+      qb.andWhere('a.companyId = :companyId', { companyId: scope.companyId });
+    } else if (scope.shelterId) {
+      const deviceQb = this.deviceRepo.createQueryBuilder('d').select('d.series').where('d.shelterId = :shelterId', { shelterId: scope.shelterId });
       if (filters.machineType) deviceQb.andWhere('d.machineType = :machineType', { machineType: filters.machineType });
       if (filters.machineFor) deviceQb.andWhere('d.machineFor = :machineFor', { machineFor: filters.machineFor });
       const devices = await deviceQb.getMany();
       const seriesList = devices.map(d => d.series).filter(Boolean);
       if (seriesList.length > 0 && (filters.machineFor || filters.machineType)) qb.andWhere('a.series IN (:...seriesList)', { seriesList });
-      else if (seriesList.length > 0) qb.andWhere('(a.shelterId = :shelterId OR a.series IN (:...seriesList))', { shelterId: filters.shelterId, seriesList });
-      else qb.andWhere('a.shelterId = :shelterId', { shelterId: filters.shelterId });
+      else if (seriesList.length > 0) qb.andWhere('(a.shelterId = :shelterId OR a.series IN (:...seriesList))', { shelterId: scope.shelterId, seriesList });
+      else qb.andWhere('a.shelterId = :shelterId', { shelterId: scope.shelterId });
     }
 
     if (filters.enrollId) qb.andWhere('a.enrollId = :enrollId', { enrollId: filters.enrollId });

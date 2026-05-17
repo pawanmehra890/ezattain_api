@@ -22,6 +22,7 @@ import { RoomsUploadExcelDto } from './dto/upload-excel.dto';
 import { UploadExcelAdminDto } from './dto/upload-excel-admin.dto';
 import { AssignUserToBedDto } from './dto/assign-user-to-bed.dto';
 import { isAdminRole } from '../../common/utils/role.utils';
+import { resolveListScope } from '../../common/utils/company-scope.utils';
 
 @ApiTags('Rooms & Beds')
 @ApiBearerAuth()
@@ -75,7 +76,7 @@ export class RoomsController {
         if (!shelterId) {
             throw new BadRequestException('Shelter ID not found in token. Only shelter users can create rooms.');
         }
-        return this.roomsService.createRoomWithBed(createRoomWithBedDto, shelterId);
+        return this.roomsService.createRoomWithBed(createRoomWithBedDto, shelterId, req.user);
     }
 
     @Post()
@@ -90,7 +91,7 @@ export class RoomsController {
         if (!shelterId) {
             throw new BadRequestException('Shelter ID not found in token. Only shelter users can create rooms.');
         }
-        return this.roomsService.create(createRoomDto, shelterId);
+        return this.roomsService.create(createRoomDto, shelterId, req.user);
     }
 
     @Get('assignments')
@@ -211,12 +212,18 @@ export class RoomsController {
         const noPagination = noPaginationParam === 'true';
         const sortDir = sortOrder === 'ASC' ? 'ASC' : 'DESC';
 
+        if (userRole === 'company') {
+            const scope = resolveListScope(userRole, req.user?.userId, tokenShelterId, shelterIdParam);
+            const includeShelterName = true;
+            return this.roomsService.findAll(scope, roomNumber, status, includeShelterName, page, limit, noPagination, sortBy, sortDir);
+        }
+
         if (tokenShelterId) {
             return this.roomsService.findByShelter(tokenShelterId, roomNumber, status, page, limit, noPagination, sortBy, sortDir);
         }
 
         const includeShelterName = isAdminRole(userRole);
-        return this.roomsService.findAll(shelterIdParam, roomNumber, status, includeShelterName, page, limit, noPagination, sortBy, sortDir);
+        return this.roomsService.findAll({ shelterId: shelterIdParam }, roomNumber, status, includeShelterName, page, limit, noPagination, sortBy, sortDir);
     }
 
     @Patch(':id/room-status')

@@ -18,6 +18,15 @@ import { CheckInCheckOut } from '../check-in-check-out/entities/check-in-check-o
 import { Client } from '../clients/entities/client.entity';
 import { Attendance } from '../attendance/entities/attendance.entity';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
+import {
+  CompanyListScope,
+  JwtUserLike,
+  applyCompanyScopeToQueryBuilder,
+  buildShelterCompanyIdMap,
+  enrichWithCompanyIdFromShelter,
+  resolveCompanyIdForInsert,
+  withCompanyId,
+} from '../../common/utils/company-scope.utils';
 
 @Injectable()
 export class UsersService {
@@ -49,17 +58,22 @@ export class UsersService {
     }
   }
 
-  async create(createUserDto: CreateUserDto): Promise<StaffUser> {
+  async create(createUserDto: CreateUserDto, user?: JwtUserLike): Promise<StaffUser> {
+    const payload = await enrichWithCompanyIdFromShelter(this.shelterRepo, createUserDto, user);
     const existing = createUserDto.id != null
       ? await this.userRepo.findOne({ where: { staffUserId: Number(createUserDto.id) } })
       : null;
-    if (existing) { Object.assign(existing, createUserDto); return this.userRepo.save(existing); }
-    return this.userRepo.save(this.userRepo.create(createUserDto as any)) as unknown as Promise<StaffUser>;
+    if (existing) { Object.assign(existing, payload); return this.userRepo.save(existing); }
+    return this.userRepo.save(this.userRepo.create(payload as any)) as unknown as Promise<StaffUser>;
   }
 
-  async bulkCreate(bulkCreateDto: BulkCreateUserDto) {
+  async bulkCreate(bulkCreateDto: BulkCreateUserDto, user?: JwtUserLike) {
     const results = { created: 0, updated: 0, errors: [] as string[] };
     if (!bulkCreateDto.rows.length) return { message: 'No records to process', results };
+
+    const shelterIds = [...new Set(bulkCreateDto.rows.map(r => r.shelterId).filter(Boolean))] as string[];
+    const shelterCompanyMap = await buildShelterCompanyIdMap(this.shelterRepo, shelterIds);
+    const defaultCompanyId = user?.role === 'company' && user.userId ? user.userId : undefined;
 
     const withId = bulkCreateDto.rows.filter(r => r.id != null);
     const withoutId = bulkCreateDto.rows.filter(r => r.id == null);
@@ -67,15 +81,21 @@ export class UsersService {
     // Bulk upsert rows that have an id (single SQL statement)
     if (withId.length > 0) {
       try {
+        const values = await Promise.all(withId.map(async r => {
+          const enriched = await enrichWithCompanyIdFromShelter(this.shelterRepo, r, user, shelterCompanyMap);
+          const companyId = enriched.companyId || defaultCompanyId
+            || (r.shelterId ? shelterCompanyMap.get(r.shelterId) : undefined);
+          return withCompanyId({ ...enriched, staffUserId: Number(r.id) }, companyId);
+        }));
         await this.userRepo
           .createQueryBuilder()
           .insert()
           .into('staff_users')
-          .values(withId.map(r => ({ ...r, staffUserId: Number(r.id) })) as any[])
+          .values(values as any[])
           .orUpdate(
             ['enrollId', 'staffNumber', 'name', 'departmentId', 'staffStatus',
               'sex', 'email', 'phone', 'mobile', 'idNumber', 'icCard', 'punchPwd',
-              'leave', 'leaveType', 'leaveDate', 'photo', 'customerId'],
+              'leave', 'leaveType', 'leaveDate', 'photo', 'customerId', 'company_id'],
             ['staffUserId'],
           )
           .execute();
@@ -87,7 +107,10 @@ export class UsersService {
 
     for (const data of withoutId) {
       try {
-        await this.userRepo.save(this.userRepo.create(data as any));
+        const enriched = await enrichWithCompanyIdFromShelter(this.shelterRepo, data, user, shelterCompanyMap);
+        const companyId = enriched.companyId || defaultCompanyId
+          || (data.shelterId ? shelterCompanyMap.get(data.shelterId) : undefined);
+        await this.userRepo.save(this.userRepo.create(withCompanyId(enriched, companyId) as any));
         results.created++;
       } catch (e) { results.errors.push(`Error inserting record: ${e.message}`); }
     }
@@ -108,12 +131,13 @@ export class UsersService {
     return enrollIds;
   }
 
-  async findAll(shelterId?: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
+  async findAll(scope: CompanyListScope = {}, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
     const USERS_SORT_COLS: Record<string, string> = { name: 'u.name', enrollId: 'u.enrollId', staffNumber: 'u.staffNumber', createdAt: 'u.createdAt', checkInDate: 'u.checkInDate' };
     const sortByRoom = sortBy === 'roomNumber';
     const sortCol = sortByRoom ? 'u.createdAt' : (USERS_SORT_COLS[sortBy || ''] || 'u.createdAt');
     const qb = this.userRepo.createQueryBuilder('u').orderBy(sortCol, sortByRoom ? 'DESC' : sortOrder).skip((page - 1) * limit).take(limit);
-    if (shelterId) qb.andWhere('u.shelterId = :shelterId', { shelterId });
+    applyCompanyScopeToQueryBuilder(qb, 'u', scope);
+    const shelterId = scope.shelterId;
     if (mobile) qb.andWhere('(u.phone ILIKE :m OR u.mobile ILIKE :m)', { m: `%${mobile}%` });
     if (search) {
       const sn = parseInt(search, 10);
@@ -231,10 +255,11 @@ export class UsersService {
     };
   }
 
-  async addUser(addUserDto: AddUserDto, shelterId: string, employeeId?: string) {
+  async addUser(addUserDto: AddUserDto, shelterId: string, employeeId?: string, user?: JwtUserLike) {
     await this.checkRateLimit('CLIENTS', shelterId);
     const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
     if (!shelter) throw new BadRequestException(`Shelter ${shelterId} not found`);
+    const companyId = (await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId)) || shelter.companyId || undefined;
     const { baseUrl, apiToken, customerId } = this.getShelterCredentials(shelter);
     const existing = addUserDto.enrollId != null
       ? await this.userRepo.findOne({ where: { staffUserId: Number(addUserDto.enrollId) } })
@@ -257,7 +282,7 @@ export class UsersService {
     // If user already exists locally, skip Yunatt addUser call (enrollId already registered on device)
     // and just update the local record with any new fields
     if (existing) {
-      const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId };
+      const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId, ...(companyId ? { companyId } : {}) };
       Object.assign(existing, userData);
       const updated = await this.userRepo.save(existing);
       return { message: 'User already registered on device — local record updated', localUser: updated };
@@ -274,7 +299,7 @@ export class UsersService {
       }
     }
 
-    const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId };
+    const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId, ...(companyId ? { companyId } : {}) };
     const created = await this.userRepo.save(this.userRepo.create(userData));
     return { message: 'User added successfully', externalApiResponse: response.data, localUser: created };
   }

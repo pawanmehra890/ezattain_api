@@ -11,6 +11,7 @@ import { Employee } from '../employees/entities/employee.entity';
 import { EmailService } from '../email/email.service';
 import { WorkOrderEmailService } from './work-order-email-template.service';
 import { WorkOrderCategoryService } from './work-order-category.service';
+import { CompanyListScope, applyCompanyScopeToQueryBuilder, buildCompanyScopeWhere } from '../../common/utils/company-scope.utils';
 
 @Injectable()
 export class WorkOrdersService {
@@ -72,9 +73,10 @@ export class WorkOrdersService {
     return result;
   }
 
-  async create(createWorkOrderDto: CreateWorkOrderDto, shelterId: string, employeeId?: string) {
+  async create(createWorkOrderDto: CreateWorkOrderDto, shelterId: string, employeeId?: string, companyId?: string) {
     const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
     if (!shelter) throw new NotFoundException(`Shelter with ID ${shelterId} not found`);
+    const resolvedCompanyId = companyId || shelter.companyId || undefined;
     if (!shelter.isActive || shelter.isDeleted) throw new BadRequestException('Shelter is inactive or deleted');
 
     // Generate work order number
@@ -109,6 +111,7 @@ export class WorkOrdersService {
       shelterId,
       status: 'pending',
       createdBy: employeeId || undefined,
+      ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}),
     });
     const saved = await this.workOrderRepo.save(workOrder);
     this.logger.log(`Work order created: ${saved.id} for shelter ${shelterId}`);
@@ -119,10 +122,10 @@ export class WorkOrdersService {
     return saved;
   }
 
-  async findAll(shelterId?: string, page = 1, limit = 10, startDate?: string, endDate?: string, employeeId?: string, status?: string, priority?: string, search?: string, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
+  async findAll(scope: CompanyListScope = {}, page = 1, limit = 10, startDate?: string, endDate?: string, employeeId?: string, status?: string, priority?: string, search?: string, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
     const WO_SORT_COLS: Record<string, string> = { requestDate: 'wo.requestDate', createdAt: 'wo.createdAt', title: 'wo.title', status: 'wo.status', priorityLevel: 'wo.priorityLevel', workOrderNumber: 'wo.workOrderNumber', roomNo: 'wo.roomNo' };
     const qb = this.workOrderRepo.createQueryBuilder('wo').orderBy(WO_SORT_COLS[sortBy || ''] || 'wo.createdAt', sortOrder);
-    if (shelterId) qb.andWhere('wo.shelterId = :shelterId', { shelterId });
+    applyCompanyScopeToQueryBuilder(qb, 'wo', scope);
     if (employeeId) qb.andWhere('wo.createdBy = :employeeId', { employeeId });
     if (startDate) { const s = new Date(startDate); s.setHours(0, 0, 0, 0); qb.andWhere('wo.requestDate >= :s', { s }); }
     if (endDate) { const e = new Date(endDate); e.setHours(23, 59, 59, 999); qb.andWhere('wo.requestDate <= :e', { e }); }
@@ -135,18 +138,16 @@ export class WorkOrdersService {
     return { total, page, limit, totalPages: Math.ceil(total / limit), data };
   }
 
-  async findOne(id: string, shelterId?: string, employeeId?: string) {
-    const where: any = { id };
-    if (shelterId) where.shelterId = shelterId;
+  async findOne(id: string, scope: CompanyListScope = {}, employeeId?: string) {
+    const where: any = { id, ...buildCompanyScopeWhere(scope) };
     if (employeeId) where.createdBy = employeeId;
     const workOrder = await this.workOrderRepo.findOne({ where });
     if (!workOrder) throw new NotFoundException(`Work order with ID ${id} not found`);
     return workOrder;
   }
 
-  async update(id: string, updateWorkOrderDto: UpdateWorkOrderDto, shelterId?: string, employeeId?: string) {
-    const where: any = { id };
-    if (shelterId) where.shelterId = shelterId;
+  async update(id: string, updateWorkOrderDto: UpdateWorkOrderDto, scope: CompanyListScope = {}, employeeId?: string) {
+    const where: any = { id, ...buildCompanyScopeWhere(scope) };
     if (employeeId) where.createdBy = employeeId;
     const workOrder = await this.workOrderRepo.findOne({ where });
     if (!workOrder) throw new NotFoundException(`Work order with ID ${id} not found`);
@@ -155,7 +156,7 @@ export class WorkOrdersService {
 
     // Validate category if provided
     if (updateWorkOrderDto.categoryId !== undefined && updateWorkOrderDto.categoryId) {
-      const sid = shelterId || workOrder.shelterId;
+      const sid = scope.shelterId || workOrder.shelterId;
       try { await this.workOrderCategoryService.findOne(updateWorkOrderDto.categoryId, sid); }
       catch (error) {
         if (error instanceof NotFoundException) throw new BadRequestException(`Category not found or does not belong to this shelter`);
@@ -239,10 +240,11 @@ export class WorkOrdersService {
     return updated;
   }
 
-  async getHistory(workOrderId: string, shelterId?: string, employeeId?: string) {
-    const where: any = { workOrderId };
-    if (shelterId) where.shelterId = shelterId;
-    return this.historyRepo.find({ where, order: { changedAt: 'ASC', createdAt: 'ASC' } });
+  async getHistory(workOrderId: string, scope: CompanyListScope = {}, employeeId?: string) {
+    const woWhere: any = { id: workOrderId, ...buildCompanyScopeWhere(scope) };
+    const workOrder = await this.workOrderRepo.findOne({ where: woWhere });
+    if (!workOrder) throw new NotFoundException(`Work order with ID ${workOrderId} not found`);
+    return this.historyRepo.find({ where: { workOrderId }, order: { changedAt: 'ASC', createdAt: 'ASC' } });
   }
 
   async getAllHistory(shelterId?: string, page = 1, limit = 10) {
@@ -251,9 +253,8 @@ export class WorkOrdersService {
     return { total, page, limit, totalPages: Math.ceil(total / limit), data };
   }
 
-  async findAllWithHistory(shelterId?: string, page = 1, limit = 10, employeeId?: string) {
-    const where: any = {};
-    if (shelterId) where.shelterId = shelterId;
+  async findAllWithHistory(scope: CompanyListScope = {}, page = 1, limit = 10, employeeId?: string) {
+    const where: any = { ...buildCompanyScopeWhere(scope) };
     if (employeeId) where.createdBy = employeeId;
     const [workOrders, total] = await this.workOrderRepo.findAndCount({ where, order: { createdAt: 'DESC' }, skip: (page - 1) * limit, take: limit });
     const data = await Promise.all(workOrders.map(async (wo) => {
@@ -263,9 +264,8 @@ export class WorkOrdersService {
     return { total, page, limit, totalPages: Math.ceil(total / limit), data };
   }
 
-  async remove(id: string, shelterId?: string, employeeId?: string) {
-    const where: any = { id };
-    if (shelterId) where.shelterId = shelterId;
+  async remove(id: string, scope: CompanyListScope = {}, employeeId?: string) {
+    const where: any = { id, ...buildCompanyScopeWhere(scope) };
     if (employeeId) where.createdBy = employeeId;
     const workOrder = await this.workOrderRepo.findOne({ where });
     if (!workOrder) throw new NotFoundException(`Work order with ID ${id} not found`);

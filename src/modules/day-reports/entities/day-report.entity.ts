@@ -107,6 +107,9 @@ export class DayReport {
   @Column({ nullable: true })
   shelterId?: string;
 
+  @Column({ nullable: true, name: 'company_id' })
+  companyId?: string;
+
   @CreateDateColumn()
   createdAt: Date;
 

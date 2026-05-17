@@ -100,7 +100,8 @@ export class DevicesService {
       // ── Case 4: success in Yunatt — save/update locally ──────────────────
       await this.logSync({ shelterId, url: `${baseUrl}/addDevice`, startTime: new Date(startTime), endTime: new Date(endTime), durationMs: endTime - startTime, status: 'SUCCESS', statusCode: 200, module: 'DEVICES', requestPayload: requestBody, responseBody: trimResponseBody(response.data) });
 
-      const deviceData = { series: addDeviceDto.series, type: addDeviceDto.type, name: addDeviceDto.name, departmentIds: addDeviceDto.departmentIds, modelname: addDeviceDto.modelname, location: addDeviceDto.location, machineType: addDeviceDto.machineType, machineFor: addDeviceDto.machineFor, customerId: parseInt(customerId, 10), shelterId, ...(companyId ? { companyId } : {}) };
+      const resolvedCompanyId = companyId || shelter.companyId || undefined;
+      const deviceData = { series: addDeviceDto.series, type: addDeviceDto.type, name: addDeviceDto.name, departmentIds: addDeviceDto.departmentIds, modelname: addDeviceDto.modelname, location: addDeviceDto.location, machineType: addDeviceDto.machineType, machineFor: addDeviceDto.machineFor, customerId: parseInt(customerId, 10), shelterId, ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}) };
 
       let localDevice: any;
       if (existingInDb) { Object.assign(existingInDb, deviceData); localDevice = await this.deviceRepo.save(existingInDb); }

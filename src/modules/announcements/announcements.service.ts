@@ -6,6 +6,13 @@ import { Shelter } from '../shelters/entities/shelter.entity';
 import { CreateAnnouncementDto } from './dto/create-announcement.dto';
 import { UpdateAnnouncementDto } from './dto/update-announcement.dto';
 import { EmailService } from '../email/email.service';
+import {
+  CompanyListScope,
+  JwtUserLike,
+  buildCompanyScopeWhere,
+  resolveCompanyIdForInsert,
+  withCompanyId,
+} from '../../common/utils/company-scope.utils';
 
 @Injectable()
 export class AnnouncementsService {
@@ -19,13 +26,14 @@ export class AnnouncementsService {
         private emailService: EmailService,
     ) { }
 
-    async create(createAnnouncementDto: CreateAnnouncementDto, shelterId?: string, userId?: string) {
+    async create(createAnnouncementDto: CreateAnnouncementDto, shelterId?: string, userId?: string, user?: JwtUserLike) {
         try {
-            const announcement = this.announcementRepo.create({
+            const companyId = await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId);
+            const announcement = this.announcementRepo.create(withCompanyId({
                 ...createAnnouncementDto,
                 shelterId: shelterId || undefined,
                 createdBy: userId || undefined,
-            });
+            }, companyId));
             const saved = await this.announcementRepo.save(announcement);
 
             let customFromEmail: string | undefined;
@@ -54,10 +62,9 @@ export class AnnouncementsService {
         }
     }
 
-    async findAll(shelterId?: string, page = 1, limit = 10, startDate?: string, endDate?: string, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
+    async findAll(scope: CompanyListScope = {}, page = 1, limit = 10, startDate?: string, endDate?: string, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
         try {
-            const where: any = {};
-            if (shelterId) where.shelterId = shelterId;
+            const where: any = { ...buildCompanyScopeWhere(scope) };
 
             if (startDate && endDate) {
                 const end = new Date(endDate);
@@ -96,10 +103,9 @@ export class AnnouncementsService {
         }
     }
 
-    async findOne(id: string, shelterId?: string) {
+    async findOne(id: string, scope: CompanyListScope = {}) {
         try {
-            const where: any = { id };
-            if (shelterId) where.shelterId = shelterId;
+            const where: any = { id, ...buildCompanyScopeWhere(scope) };
             const announcement = await this.announcementRepo.findOne({ where });
             if (!announcement) throw new NotFoundException('Announcement not found');
 
@@ -115,10 +121,9 @@ export class AnnouncementsService {
         }
     }
 
-    async update(id: string, updateAnnouncementDto: UpdateAnnouncementDto, shelterId?: string) {
+    async update(id: string, updateAnnouncementDto: UpdateAnnouncementDto, scope: CompanyListScope = {}) {
         try {
-            const where: any = { id };
-            if (shelterId) where.shelterId = shelterId;
+            const where: any = { id, ...buildCompanyScopeWhere(scope) };
             const announcement = await this.announcementRepo.findOne({ where });
             if (!announcement) throw new NotFoundException('Announcement not found');
 
@@ -127,7 +132,7 @@ export class AnnouncementsService {
 
             let customFromEmail: string | undefined;
             let customFromName: string | undefined;
-            const sid = updated.shelterId || shelterId;
+            const sid = updated.shelterId || scope.shelterId;
             if (sid) {
                 const shelter = await this.shelterRepo.findOne({ where: { id: sid }, select: ['fromEmail', 'fromName'] });
                 if (shelter) {
@@ -149,10 +154,9 @@ export class AnnouncementsService {
         }
     }
 
-    async remove(id: string, shelterId?: string) {
+    async remove(id: string, scope: CompanyListScope = {}) {
         try {
-            const where: any = { id };
-            if (shelterId) where.shelterId = shelterId;
+            const where: any = { id, ...buildCompanyScopeWhere(scope) };
             const announcement = await this.announcementRepo.findOne({ where });
             if (!announcement) throw new NotFoundException('Announcement not found');
             await this.announcementRepo.remove(announcement);

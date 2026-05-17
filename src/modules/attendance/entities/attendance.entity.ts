@@ -91,6 +91,9 @@ export class Attendance {
   @Column({ nullable: true })
   shelterId?: string;
 
+  @Column({ nullable: true, name: 'company_id' })
+  companyId?: string;
+
   @Column({ nullable: true, default: 'automatic' })
   source?: string;
 

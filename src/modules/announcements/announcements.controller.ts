@@ -19,6 +19,7 @@ import { AnnouncementsService } from './announcements.service';
 import { CreateAnnouncementDto } from './dto/create-announcement.dto';
 import { UpdateAnnouncementDto } from './dto/update-announcement.dto';
 import { isAdminRole } from '../../common/utils/role.utils';
+import { resolveListScope } from '../../common/utils/company-scope.utils';
 
 @ApiTags('Announcements')
 @ApiBearerAuth()
@@ -37,7 +38,7 @@ export class AnnouncementsController {
     async create(@Body() createAnnouncementDto: CreateAnnouncementDto, @Request() req: any) {
         const shelterId = req.user?.shelterId;
         const userId = req.user?.userId;
-        return this.announcementsService.create(createAnnouncementDto, shelterId, userId);
+        return this.announcementsService.create(createAnnouncementDto, shelterId, userId, req.user);
     }
 
     @Get()
@@ -62,19 +63,14 @@ export class AnnouncementsController {
         @Query('sortOrder') sortOrder?: string,
     ) {
         const userRole = req.user?.role;
-        const tokenShelterId = req.user?.shelterId;
         const pageNum = page ? parseInt(page, 10) : 1;
         const limitNum = limit ? parseInt(limit, 10) : 10;
         if (pageNum < 1 || limitNum < 1) {
             throw new BadRequestException('Page and limit must be positive numbers');
         }
-        const filterShelterId = isAdminRole(userRole)
-            ? shelterIdParam
-            : userRole === 'company'
-                ? (shelterIdParam || tokenShelterId)
-                : tokenShelterId;
+        const scope = resolveListScope(userRole, req.user?.userId, req.user?.shelterId, shelterIdParam);
         const sortDir = sortOrder === 'ASC' ? 'ASC' : 'DESC';
-        return this.announcementsService.findAll(filterShelterId, pageNum, limitNum, startDate, endDate, sortBy, sortDir);
+        return this.announcementsService.findAll(scope, pageNum, limitNum, startDate, endDate, sortBy, sortDir);
     }
 
     @Get(':id')
@@ -84,10 +80,8 @@ export class AnnouncementsController {
     @ApiResponse({ status: 200, description: 'Announcement object' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     async findOne(@Param('id') id: string, @Request() req: any) {
-        const userRole = req.user?.role;
-        const shelterId = req.user?.shelterId;
-        const filterShelterId = isAdminRole(userRole) ? undefined : shelterId;
-        return this.announcementsService.findOne(id, filterShelterId);
+        const scope = isAdminRole(req.user?.role) ? {} : resolveListScope(req.user?.role, req.user?.userId, req.user?.shelterId);
+        return this.announcementsService.findOne(id, scope);
     }
 
     @Put(':id')
@@ -98,10 +92,8 @@ export class AnnouncementsController {
     @ApiResponse({ status: 200, description: 'Announcement updated' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     async update(@Param('id') id: string, @Body() updateAnnouncementDto: UpdateAnnouncementDto, @Request() req: any) {
-        const userRole = req.user?.role;
-        const shelterId = req.user?.shelterId;
-        const filterShelterId = isAdminRole(userRole) ? undefined : shelterId;
-        return this.announcementsService.update(id, updateAnnouncementDto, filterShelterId);
+        const scope = isAdminRole(req.user?.role) ? {} : resolveListScope(req.user?.role, req.user?.userId, req.user?.shelterId);
+        return this.announcementsService.update(id, updateAnnouncementDto, scope);
     }
 
     @Delete(':id')
@@ -111,9 +103,7 @@ export class AnnouncementsController {
     @ApiResponse({ status: 200, description: 'Announcement deleted' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     async remove(@Param('id') id: string, @Request() req: any) {
-        const userRole = req.user?.role;
-        const shelterId = req.user?.shelterId;
-        const filterShelterId = isAdminRole(userRole) ? undefined : shelterId;
-        return this.announcementsService.remove(id, filterShelterId);
+        const scope = isAdminRole(req.user?.role) ? {} : resolveListScope(req.user?.role, req.user?.userId, req.user?.shelterId);
+        return this.announcementsService.remove(id, scope);
     }
 }

@@ -16,6 +16,7 @@ import { LeaveRecordsCronService } from './leave-records-cron.service';
 import { CreateLeaveRecordDto } from './dto/create-leave-record.dto';
 import { BulkCreateLeaveRecordDto } from './dto/bulk-create-leave-record.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
+import { resolveListScope } from '../../common/utils/company-scope.utils';
 
 @ApiTags('Leave Records')
 @ApiBearerAuth()
@@ -54,8 +55,8 @@ export class LeaveRecordsController {
   @ApiBody({ type: BulkCreateLeaveRecordDto })
   @ApiResponse({ status: 200, description: 'Leave records created' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async bulkCreate(@Body() bulkCreateDto: BulkCreateLeaveRecordDto) {
-    return this.leaveRecordsService.bulkCreate(bulkCreateDto);
+  async bulkCreate(@Body() bulkCreateDto: BulkCreateLeaveRecordDto, @Request() req?: any) {
+    return this.leaveRecordsService.bulkCreate(bulkCreateDto, req?.user);
   }
 
   @Post()
@@ -64,8 +65,8 @@ export class LeaveRecordsController {
   @ApiBody({ type: CreateLeaveRecordDto })
   @ApiResponse({ status: 201, description: 'Leave record created' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async create(@Body() createLeaveRecordDto: CreateLeaveRecordDto) {
-    return this.leaveRecordsService.create(createLeaveRecordDto);
+  async create(@Body() createLeaveRecordDto: CreateLeaveRecordDto, @Request() req?: any) {
+    return this.leaveRecordsService.create(createLeaveRecordDto, req?.user);
   }
 
   @Get('date-range')
@@ -81,12 +82,13 @@ export class LeaveRecordsController {
     @Query('endDate') endDate: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('shelterId') shelterIdParam?: string,
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 15;
-    const shelterId = req?.user?.shelterId;
-    return this.leaveRecordsService.findByDateRange(startDate, endDate, pageNum, limitNum, shelterId);
+    const scope = resolveListScope(req?.user?.role, req?.user?.userId, req?.user?.shelterId, shelterIdParam);
+    return this.leaveRecordsService.findByDateRange(startDate, endDate, pageNum, limitNum, scope);
   }
 
   @Get('customer/:customerId')
@@ -120,13 +122,19 @@ export class LeaveRecordsController {
   @ApiOperation({ summary: 'List all leave records with pagination (shelter-scoped)' })
   @ApiQuery({ name: 'page',  required: false, example: 1 })
   @ApiQuery({ name: 'limit', required: false, example: 15 })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin or company)' })
   @ApiResponse({ status: 200, description: 'Paginated leave records' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async findAll(@Query('page') page?: string, @Query('limit') limit?: string, @Request() req?: any) {
+  async findAll(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('shelterId') shelterIdParam?: string,
+    @Request() req?: any,
+  ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 15;
-    const shelterId = req?.user?.shelterId;
-    return this.leaveRecordsService.findAll(pageNum, limitNum, shelterId);
+    const scope = resolveListScope(req?.user?.role, req?.user?.userId, req?.user?.shelterId, shelterIdParam);
+    return this.leaveRecordsService.findAll(pageNum, limitNum, scope);
   }
 
   @Get(':id')

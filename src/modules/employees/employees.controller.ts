@@ -21,6 +21,7 @@ import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { UpdateEmployeeProfileDto } from './dto/update-employee-profile.dto';
 import { EmployeesUploadExcelDto } from './dto/upload-excel.dto';
 import { isAdminRole } from '../../common/utils/role.utils';
+import { resolveListScope } from '../../common/utils/company-scope.utils';
 
 class AssignRoleDto {
   @IsOptional()
@@ -46,7 +47,7 @@ export class EmployeesController {
     if (!shelterId) {
       throw new BadRequestException('Shelter ID not found in token. Only shelter users can create employees. Please ensure you are authenticated with a shelter token.');
     }
-    return this.employeesService.create(createEmployeeDto, shelterId);
+    return this.employeesService.create(createEmployeeDto, shelterId, req.user);
   }
 
   @Get()
@@ -80,6 +81,22 @@ export class EmployeesController {
     const onlyDeleted = isDeletedParam === 'true';
 
     const validSortOrder = sortOrder === 'ASC' || sortOrder === 'DESC' ? sortOrder : 'DESC';
+
+    if (userRole === 'company') {
+      const scope = resolveListScope(userRole, req.user?.userId, tokenShelterId, shelterIdParam);
+      // Always use findAllByCompany — it handles both shelterId+companyId and companyId-only cases
+      return this.employeesService.findAllByCompany(
+        req.user.userId,
+        departmentIdParam,
+        onlyDeleted,
+        search,
+        page,
+        limit,
+        sortBy,
+        validSortOrder,
+        scope.shelterId,  // undefined = all company shelters; set = scoped to that shelter
+      );
+    }
 
     if (tokenShelterId) {
       return this.employeesService.findByShelter(tokenShelterId, departmentIdParam, onlyDeleted, search, page, limit, sortBy, validSortOrder);

@@ -12,6 +12,13 @@ import { AssignUserToBedDto } from './dto/assign-user-to-bed.dto';
 import { StaffUser } from '../users/entities/user.entity';
 import { BedAssignmentHistory } from './entities/bed-assignment-history.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
+import {
+  CompanyListScope,
+  JwtUserLike,
+  applyCompanyScopeToQueryBuilder,
+  resolveCompanyIdForInsert,
+  withCompanyId,
+} from '../../common/utils/company-scope.utils';
 
 @Injectable()
 export class RoomsService {
@@ -112,9 +119,9 @@ export class RoomsService {
     });
   }
 
-  async findAll(shelterId?: string, roomNumber?: string, status?: string, includeShelterName: boolean = false, page: number = 1, limit: number = 10, noPagination: boolean = false, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
+  async findAll(scope: CompanyListScope = {}, roomNumber?: string, status?: string, includeShelterName: boolean = false, page: number = 1, limit: number = 10, noPagination: boolean = false, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
     const qb = this.roomRepo.createQueryBuilder('r').where('r.deletedAt IS NULL');
-    if (shelterId) qb.andWhere('r.shelterId = :shelterId', { shelterId });
+    applyCompanyScopeToQueryBuilder(qb, 'r', scope);
     if (roomNumber) qb.andWhere('r.roomNumber ILIKE :rn', { rn: `%${roomNumber}%` });
     const ROOM_SORT_COLS: Record<string, string> = { roomNumber: 'r.roomNumber', floor: 'r.floor', createdAt: 'r.createdAt' };
     const roomSortCol = ROOM_SORT_COLS[sortBy || ''] || 'r.roomNumber';
@@ -161,14 +168,15 @@ export class RoomsService {
     return this.roomRepo.findOne({ where });
   }
 
-  async create(createRoomDto: CreateRoomDto, shelterId: string) {
+  async create(createRoomDto: CreateRoomDto, shelterId: string, user?: JwtUserLike) {
     if (!shelterId) throw new BadRequestException('Shelter ID is required');
+    const companyId = await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId);
     const existing = await this.roomRepo.findOne({ where: { roomNumber: createRoomDto.roomNumber, shelterId } });
     if (existing) {
-      Object.assign(existing, createRoomDto);
+      Object.assign(existing, withCompanyId({ ...createRoomDto, shelterId }, companyId));
       return this.roomRepo.save(existing);
     }
-    return this.roomRepo.save(this.roomRepo.create({ ...createRoomDto, shelterId }));
+    return this.roomRepo.save(this.roomRepo.create(withCompanyId({ ...createRoomDto, shelterId }, companyId)));
   }
 
   async updateRoomStatus(roomId: string, status: 'out of order' | 'vacant', shelterId?: string) {
@@ -246,8 +254,9 @@ export class RoomsService {
     return { status: 'success', message: `Room ${room.roomNumber} deleted successfully`, deletedRoom: { roomNumber: room.roomNumber, floor: room.floor, totalBeds: (room.beds || []).length } };
   }
 
-  async createRoomWithBed(createRoomWithBedDto: CreateRoomWithBedDto, shelterId: string) {
+  async createRoomWithBed(createRoomWithBedDto: CreateRoomWithBedDto, shelterId: string, user?: JwtUserLike) {
     if (!shelterId) throw new BadRequestException('Shelter ID is required');
+    const companyId = await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId);
     if (!createRoomWithBedDto.beds?.length) throw new BadRequestException('At least one bed is required');
 
     const beds = createRoomWithBedDto.beds.map(bed => ({ bedNumber: bed.bedNumber, status: bed.status || 'vacant' }));
@@ -266,9 +275,15 @@ export class RoomsService {
       // Room exists but no bed conflicts — add new beds to existing room
       existing.beds = [...(existing.beds || []), ...beds];
       existing.floor = createRoomWithBedDto.floor;
+      if (companyId) existing.companyId = companyId;
       return this.roomRepo.save(existing);
     }
-    return this.roomRepo.save(this.roomRepo.create({ roomNumber: createRoomWithBedDto.roomNumber, floor: createRoomWithBedDto.floor, beds, shelterId }));
+    return this.roomRepo.save(this.roomRepo.create(withCompanyId({
+      roomNumber: createRoomWithBedDto.roomNumber,
+      floor: createRoomWithBedDto.floor,
+      beds,
+      shelterId,
+    }, companyId)));
   }
 
   async addBedToRoom(roomId: string, addBedToRoomDto: AddBedToRoomDto, shelterId?: string) {

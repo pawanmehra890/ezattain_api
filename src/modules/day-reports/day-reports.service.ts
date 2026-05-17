@@ -2,35 +2,55 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DayReport } from './entities/day-report.entity';
+import { Shelter } from '../shelters/entities/shelter.entity';
 import { CreateDayReportDto } from './dto/create-day-report.dto';
 import { BulkCreateDayReportDto } from './dto/bulk-create-day-report.dto';
+import {
+  CompanyListScope,
+  JwtUserLike,
+  applyCompanyScopeToQueryBuilder,
+  buildShelterCompanyIdMap,
+  enrichWithCompanyIdFromShelter,
+  withCompanyId,
+} from '../../common/utils/company-scope.utils';
 
 @Injectable()
 export class DayReportsService {
   constructor(
     @InjectRepository(DayReport) private dayReportRepo: Repository<DayReport>,
+    @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
   ) {}
 
-  async create(createDayReportDto: CreateDayReportDto): Promise<DayReport> {
+  async create(createDayReportDto: CreateDayReportDto, user?: JwtUserLike): Promise<DayReport> {
+    const payload = await enrichWithCompanyIdFromShelter(this.shelterRepo, createDayReportDto, user);
     const existing = createDayReportDto.id != null
       ? await this.dayReportRepo.findOne({ where: { reportId: Number(createDayReportDto.id) } })
       : null;
-    if (existing) { Object.assign(existing, createDayReportDto); return this.dayReportRepo.save(existing); }
-    return this.dayReportRepo.save(this.dayReportRepo.create(createDayReportDto as any)) as unknown as Promise<DayReport>;
+    if (existing) { Object.assign(existing, payload); return this.dayReportRepo.save(existing); }
+    return this.dayReportRepo.save(this.dayReportRepo.create(payload as any)) as unknown as Promise<DayReport>;
   }
 
-  async bulkCreate(bulkCreateDto: BulkCreateDayReportDto) {
+  async bulkCreate(bulkCreateDto: BulkCreateDayReportDto, user?: JwtUserLike) {
     const results = { created: 0, updated: 0, errors: [] as string[] };
     if (!bulkCreateDto.rows.length) return { message: 'No records to process', results };
+    const shelterIds = [...new Set(bulkCreateDto.rows.map(r => (r as { shelterId?: string }).shelterId).filter(Boolean))] as string[];
+    const shelterCompanyMap = await buildShelterCompanyIdMap(this.shelterRepo, shelterIds);
+    const defaultCompanyId = user?.role === 'company' && user.userId ? user.userId : undefined;
     try {
+      const values = await Promise.all(bulkCreateDto.rows.map(async r => {
+        const enriched = await enrichWithCompanyIdFromShelter(this.shelterRepo, r, user, shelterCompanyMap);
+        const companyId = enriched.companyId || defaultCompanyId
+          || ((r as { shelterId?: string }).shelterId ? shelterCompanyMap.get((r as { shelterId?: string }).shelterId!) : undefined);
+        return withCompanyId({ ...enriched, reportId: Number(r.id) }, companyId);
+      }));
       await this.dayReportRepo
         .createQueryBuilder()
         .insert()
         .into('day_reports')
-        .values(bulkCreateDto.rows.map(r => ({ ...r, reportId: Number(r.id) })) as any[])
+        .values(values as any[])
         .orUpdate(['staffName', 'staffNumber', 'departmentName', 'workHour', 'should',
           'ontime', 'late', 'lateMinute', 'absent', 'absentHour', 'leave', 'leaveHour',
-          'day', 'dateStr', 'shelterId'], ['reportId'])
+          'day', 'dateStr', 'shelterId', 'company_id'], ['reportId'])
         .execute();
       results.updated += bulkCreateDto.rows.length;
     } catch (error) { results.errors.push(`Bulk upsert error: ${error.message}`); }
@@ -40,7 +60,7 @@ export class DayReportsService {
   async findAll(
     page: number = 1,
     limit: number = 15,
-    shelterId?: string,
+    scope: CompanyListScope = {},
     startDate?: string,
     endDate?: string,
     search?: string,
@@ -53,7 +73,7 @@ export class DayReportsService {
   ) {
     const qb = this.dayReportRepo.createQueryBuilder('dr');
 
-    if (shelterId) qb.andWhere('dr.shelterId = :shelterId', { shelterId });
+    applyCompanyScopeToQueryBuilder(qb, 'dr', scope);
     if (startDate) qb.andWhere('dr.dateStr >= :startDate', { startDate });
     if (endDate) qb.andWhere('dr.dateStr <= :endDate', { endDate });
     if (search) {
@@ -85,12 +105,12 @@ export class DayReportsService {
     return this.dayReportRepo.find({ where: { staffId }, order: { dateStr: 'DESC' } });
   }
 
-  async findByDateRange(startDate: string, endDate: string, page: number = 1, limit: number = 15, shelterId?: string) {
+  async findByDateRange(startDate: string, endDate: string, page: number = 1, limit: number = 15, scope: CompanyListScope = {}) {
     const qb = this.dayReportRepo.createQueryBuilder('dr')
       .where('dr.dateStr >= :start AND dr.dateStr <= :end', { start: startDate, end: endDate })
       .orderBy('dr.dateStr', 'DESC')
       .skip((page - 1) * limit).take(limit);
-    if (shelterId) qb.andWhere('dr.shelterId = :shelterId', { shelterId });
+    applyCompanyScopeToQueryBuilder(qb, 'dr', scope);
     const [rows, total] = await qb.getManyAndCount();
     return { total, page, limit, rows };
   }

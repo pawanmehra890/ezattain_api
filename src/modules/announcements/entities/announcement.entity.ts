@@ -23,6 +23,9 @@ export class Announcement {
   @Column({ nullable: true })
   shelterId?: string;
 
+  @Column({ nullable: true, name: 'company_id' })
+  companyId?: string;
+
   @Column({ nullable: true })
   createdBy?: string;
 

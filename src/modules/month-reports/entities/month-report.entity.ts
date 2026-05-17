@@ -101,6 +101,9 @@ export class MonthReport {
   @Column({ nullable: true })
   shelterId?: string;
 
+  @Column({ nullable: true, name: 'company_id' })
+  companyId?: string;
+
   @CreateDateColumn()
   createdAt: Date;
 

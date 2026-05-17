@@ -62,6 +62,9 @@ export class WorkOrder {
   @Column()
   shelterId: string;
 
+  @Column({ nullable: true, name: 'company_id' })
+  companyId?: string;
+
   @Column({ default: 'pending' })
   status: string;
 

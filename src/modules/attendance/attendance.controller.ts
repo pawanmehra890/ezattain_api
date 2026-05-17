@@ -18,6 +18,7 @@ import { CreateAttendanceDto } from './dto/create-attendance.dto';
 import { BulkCreateAttendanceDto } from './dto/bulk-create-attendance.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 import { isAdminRole } from '../../common/utils/role.utils';
+import { resolveListScope } from '../../common/utils/company-scope.utils';
 
 @ApiTags('Attendance')
 @ApiBearerAuth()
@@ -36,8 +37,8 @@ export class AttendanceController {
   @ApiResponse({ status: 201, description: 'Attendance record created' })
   @ApiResponse({ status: 400, description: 'Validation error' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async create(@Body() createAttendanceDto: CreateAttendanceDto) {
-    return this.attendanceService.create(createAttendanceDto);
+  async create(@Body() createAttendanceDto: CreateAttendanceDto, @Request() req?: any) {
+    return this.attendanceService.create(createAttendanceDto, req?.user);
   }
 
   @Post('bulk')
@@ -47,8 +48,8 @@ export class AttendanceController {
   @ApiResponse({ status: 200, description: 'Attendance records created' })
   @ApiResponse({ status: 400, description: 'Validation error' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async bulkCreate(@Body() bulkCreateDto: BulkCreateAttendanceDto) {
-    return this.attendanceService.bulkCreate(bulkCreateDto);
+  async bulkCreate(@Body() bulkCreateDto: BulkCreateAttendanceDto, @Request() req?: any) {
+    return this.attendanceService.bulkCreate(bulkCreateDto, undefined, req?.user);
   }
 
   @Post('sync')
@@ -73,10 +74,10 @@ export class AttendanceController {
   })
   @ApiResponse({ status: 200, description: 'Rows synced or invalid format message' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async sync(@Body() data: { result: number; errCode: number; msg: string; data: { total: number; rows: CreateAttendanceDto[] } }) {
+  async sync(@Body() data: { result: number; errCode: number; msg: string; data: { total: number; rows: CreateAttendanceDto[] } }, @Request() req?: any) {
     if (data.data && data.data.rows) {
       const bulkCreateDto: BulkCreateAttendanceDto = { rows: data.data.rows };
-      return this.attendanceService.bulkCreate(bulkCreateDto);
+      return this.attendanceService.bulkCreate(bulkCreateDto, undefined, req?.user);
     }
     return { message: 'Invalid data format' };
   }
@@ -165,17 +166,20 @@ export class AttendanceController {
     const userRole = req?.user?.role;
 
     let shelterId: string | undefined;
-    console.log("userRole", userRole);
-    console.log("tokenShelterId", tokenShelterId);
-    console.log("shelterIdParam", shelterIdParam);
+    let companyId: string | undefined;
+
     if (isAdminRole(userRole)) {
       shelterId = shelterIdParam || undefined;
+    } else if (userRole === 'company') {
+      companyId = req?.user?.userId;
+      if (shelterIdParam) {
+        shelterId = shelterIdParam;
+      }
     } else if (tokenShelterId) {
       shelterId = tokenShelterId;
     } else {
       shelterId = shelterIdParam;
     }
-    console.log("shelterId", shelterId);
 
     let roomId: string | undefined;
     if (roomNumber) {
@@ -187,6 +191,7 @@ export class AttendanceController {
       page: pageNum,
       limit: limitNum,
       shelterId,
+      companyId,
       startDate,
       endDate,
       machineType,
@@ -254,12 +259,15 @@ export class AttendanceController {
     const userRole = req?.user?.role;
     const tokenShelterId = req?.user?.shelterId;
     let shelterId: string | undefined;
+    let companyId: string | undefined;
 
     if (isAdminRole(userRole)) {
       shelterId = shelterIdParam;
     } else if (userRole === 'company') {
-      // Company users can switch between their managed shelters via query param
-      shelterId = shelterIdParam || tokenShelterId;
+      companyId = req?.user?.userId;
+      if (shelterIdParam) {
+        shelterId = shelterIdParam;
+      }
     } else if (tokenShelterId) {
       shelterId = tokenShelterId;
     } else {
@@ -276,6 +284,7 @@ export class AttendanceController {
       page: pageNum,
       limit: limitNum,
       shelterId,
+      companyId,
       startDate,
       endDate,
       enrollId: enrollId ? parseInt(enrollId, 10) : undefined,
@@ -306,6 +315,7 @@ export class AttendanceController {
   @ApiQuery({ name: 'series', required: false, description: 'Filter by device series' })
   @ApiQuery({ name: 'startdate', required: false, example: '2024-01-01', description: 'Start date (YYYY-MM-DD)' })
   @ApiQuery({ name: 'enddate', required: false, example: '2024-12-31', description: 'End date (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin or company)' })
   @ApiResponse({ status: 200, description: 'Paginated attendance report' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getAttendanceReport(
@@ -318,16 +328,18 @@ export class AttendanceController {
     @Query('series') series?: string,
     @Query('startdate') startDate?: string,
     @Query('enddate') endDate?: string,
+    @Query('shelterId') shelterIdParam?: string,
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 50;
-    const shelterId = req?.user?.shelterId;
+    const scope = resolveListScope(req?.user?.role, req?.user?.userId, req?.user?.shelterId, shelterIdParam);
 
     return this.attendanceService.getAttendanceReport({
       page: pageNum,
       limit: limitNum,
-      shelterId,
+      companyId: scope.companyId,
+      shelterId: scope.shelterId,
       enrollId: enrollId ? parseInt(enrollId, 10) : undefined,
       clientName,
       machineType,
@@ -342,15 +354,17 @@ export class AttendanceController {
   @ApiOperation({ summary: 'Get attendance records within a date range (shelter-scoped)' })
   @ApiQuery({ name: 'startDate', required: true, example: '2024-01-01', description: 'Start date (YYYY-MM-DD)' })
   @ApiQuery({ name: 'endDate', required: true, example: '2024-01-31', description: 'End date (YYYY-MM-DD)' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin or company)' })
   @ApiResponse({ status: 200, description: 'Attendance records within the date range' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findByDateRange(
     @Query('startDate') startDate: string,
     @Query('endDate') endDate: string,
+    @Query('shelterId') shelterIdParam?: string,
     @Request() req?: any,
   ) {
-    const shelterId = req?.user?.shelterId;
-    return this.attendanceService.findByDateRange(startDate, endDate, shelterId);
+    const scope = resolveListScope(req?.user?.role, req?.user?.userId, req?.user?.shelterId, shelterIdParam);
+    return this.attendanceService.findByDateRange(startDate, endDate, scope);
   }
 
   @Get('staff/:staffId')
@@ -358,9 +372,9 @@ export class AttendanceController {
   @ApiParam({ name: 'staffId', description: 'Numeric staff/client ID', example: '42' })
   @ApiResponse({ status: 200, description: 'Attendance records for the client' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async findByStaffId(@Param('staffId') staffId: string, @Request() req?: any) {
-    const shelterId = req?.user?.shelterId;
-    return this.attendanceService.findByStaffId(parseInt(staffId, 10), shelterId);
+  async findByStaffId(@Param('staffId') staffId: string, @Query('shelterId') shelterIdParam?: string, @Request() req?: any) {
+    const scope = resolveListScope(req?.user?.role, req?.user?.userId, req?.user?.shelterId, shelterIdParam);
+    return this.attendanceService.findByStaffId(parseInt(staffId, 10), scope);
   }
 
   @Get('staff-number/:staffNumber')
@@ -368,9 +382,9 @@ export class AttendanceController {
   @ApiParam({ name: 'staffNumber', description: 'Staff number string', example: 'STF-0042' })
   @ApiResponse({ status: 200, description: 'Attendance records for the client' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async findByStaffNumber(@Param('staffNumber') staffNumber: string, @Request() req?: any) {
-    const shelterId = req?.user?.shelterId;
-    return this.attendanceService.findByStaffNumber(staffNumber, shelterId);
+  async findByStaffNumber(@Param('staffNumber') staffNumber: string, @Query('shelterId') shelterIdParam?: string, @Request() req?: any) {
+    const scope = resolveListScope(req?.user?.role, req?.user?.userId, req?.user?.shelterId, shelterIdParam);
+    return this.attendanceService.findByStaffNumber(staffNumber, scope);
   }
 
   @Get('customer/:customerId')
@@ -378,9 +392,9 @@ export class AttendanceController {
   @ApiParam({ name: 'customerId', description: 'Numeric customer ID', example: '99' })
   @ApiResponse({ status: 200, description: 'Attendance records for the client' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async findByCustomerId(@Param('customerId') customerId: string, @Request() req?: any) {
-    const shelterId = req?.user?.shelterId;
-    return this.attendanceService.findByCustomerId(parseInt(customerId, 10), shelterId);
+  async findByCustomerId(@Param('customerId') customerId: string, @Query('shelterId') shelterIdParam?: string, @Request() req?: any) {
+    const scope = resolveListScope(req?.user?.role, req?.user?.userId, req?.user?.shelterId, shelterIdParam);
+    return this.attendanceService.findByCustomerId(parseInt(customerId, 10), scope);
   }
 
   @Get('debug/check-series/:series')

@@ -35,6 +35,10 @@ export class Employee {
   @Column()
   shelterId: string;
 
+  /** Company that owns this employee's shelter (denormalised for fast company-scoped queries) */
+  @Column({ nullable: true, name: 'company_id' })
+  companyId?: string;
+
   @Column({ default: 'active' })
   status: string;
 

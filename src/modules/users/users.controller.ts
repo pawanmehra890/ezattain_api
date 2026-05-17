@@ -22,6 +22,7 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { UsersUploadExcelDto } from './dto/upload-excel.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 import { isAdminRole } from '../../common/utils/role.utils';
+import { resolveListScope } from '../../common/utils/company-scope.utils';
 
 @ApiTags('Clients (Users)')
 @ApiBearerAuth()
@@ -39,8 +40,8 @@ export class UsersController {
   @ApiResponse({ status: 201, description: 'User created successfully' })
   @ApiResponse({ status: 400, description: 'Validation error' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async create(@Body() createUserDto: CreateUserDto) {
-    return this.usersService.create(createUserDto);
+  async create(@Body() createUserDto: CreateUserDto, @Request() req?: any) {
+    return this.usersService.create(createUserDto, req?.user);
   }
 
   @Post('bulk')
@@ -50,8 +51,8 @@ export class UsersController {
   @ApiResponse({ status: 200, description: 'Users created successfully' })
   @ApiResponse({ status: 400, description: 'Validation error' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async bulkCreate(@Body() bulkCreateDto: BulkCreateUserDto) {
-    return this.usersService.bulkCreate(bulkCreateDto);
+  async bulkCreate(@Body() bulkCreateDto: BulkCreateUserDto, @Request() req?: any) {
+    return this.usersService.bulkCreate(bulkCreateDto, req?.user);
   }
 
   @Get()
@@ -86,21 +87,21 @@ export class UsersController {
     const sortDir = sortOrder === 'ASC' ? 'ASC' : 'DESC';
 
     if (isAdminRole(userRole)) {
-      return this.usersService.findAll(shelterIdParam, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir);
-    }
-
-    if (!tokenShelterId && userRole !== 'company') {
-      throw new BadRequestException('Shelter ID not found in token');
+      return this.usersService.findAll({ shelterId: shelterIdParam }, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir);
     }
 
     if (userRole === 'company') {
-      // Company sees clients across all their shelters; shelterIdParam can narrow it down
-      return this.usersService.findAll(shelterIdParam, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir);
+      const scope = resolveListScope(userRole, req.user?.userId, tokenShelterId, shelterIdParam);
+      return this.usersService.findAll(scope, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir);
+    }
+
+    if (!tokenShelterId) {
+      throw new BadRequestException('Shelter ID not found in token');
     }
 
     if (userRole === 'staff') {
       return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir);
-    } else if (userRole === 'shelter' || userRole === 'company') {
+    } else if (userRole === 'shelter') {
       return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir);
     }
 
@@ -243,7 +244,7 @@ export class UsersController {
         throw new BadRequestException('Shelter ID not found in token');
       }
 
-      return await this.usersService.addUser(addUserDto, shelterId, employeeId);
+      return await this.usersService.addUser(addUserDto, shelterId, employeeId, req.user);
     } catch (error) {
       throw ApiErrorHandler.handleSyncError(error);
     }

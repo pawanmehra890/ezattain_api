@@ -8,6 +8,7 @@ import { BulkCreateDepartmentDto } from './dto/bulk-create-department.dto';
 import { CompanyCreateDepartmentDto } from './dto/company-create-department.dto';
 import { UpdateDepartmentDto } from './dto/update-department.dto';
 import { Not, IsNull } from 'typeorm';
+import { JwtUserLike, resolveCompanyIdForInsert, withCompanyId } from '../../common/utils/company-scope.utils';
 
 @Injectable()
 export class DepartmentsService {
@@ -16,13 +17,14 @@ export class DepartmentsService {
         @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
     ) { }
 
-    async create(createDepartmentDto: CreateDepartmentDto, shelterId?: string) {
+    async create(createDepartmentDto: CreateDepartmentDto, shelterId?: string, user?: JwtUserLike) {
+        const companyId = await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId);
         if (createDepartmentDto.id) {
             const existing = await this.departmentRepo.findOne({ where: { departmentId: Number(createDepartmentDto.id) } });
             if (existing) {
                 // Update existing: map DTO id → departmentId, leave PK untouched
                 const { id, ...rest } = createDepartmentDto as any;
-                Object.assign(existing, { ...rest, departmentId: Number(id) });
+                Object.assign(existing, withCompanyId({ ...rest, departmentId: Number(id) }, companyId));
                 if (shelterId) (existing as any).shelterId = shelterId;
                 return this.departmentRepo.save(existing);
             }
@@ -30,18 +32,19 @@ export class DepartmentsService {
 
         // Create new: map DTO id → departmentId, never pass id to TypeORM (auto-UUID PK)
         const { id, ...rest } = createDepartmentDto as any;
-        const data: any = {
+        const data: any = withCompanyId({
             ...rest,
             departmentId: id ? Number(id) : Math.floor(Math.random() * 1000000) + 1000000,
-        };
-        if (shelterId) data.shelterId = shelterId;
+            ...(shelterId ? { shelterId } : {}),
+        }, companyId);
 
         return this.departmentRepo.save(this.departmentRepo.create(data));
     }
 
-    async bulkCreate(bulkCreateDto: BulkCreateDepartmentDto, shelterId?: string) {
+    async bulkCreate(bulkCreateDto: BulkCreateDepartmentDto, shelterId?: string, user?: JwtUserLike) {
         const results = { created: 0, updated: 0, errors: [] as string[] };
         if (!bulkCreateDto.rows.length) return { message: 'No records to process', results };
+        const companyId = await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId);
 
         // Delete any existing records that share the same (name, shelterId) as the incoming
         // synced records — this clears out company-created pending departments with the same
@@ -70,7 +73,11 @@ export class DepartmentsService {
         try {
             const values = bulkCreateDto.rows.map(r => {
                 const { id, ...rest } = r as any;
-                return { ...rest, departmentId: Number(id), ...(shelterId ? { shelterId } : {}) };
+                return withCompanyId({
+                    ...rest,
+                    departmentId: Number(id),
+                    ...(shelterId ? { shelterId } : {}),
+                }, companyId);
             });
             await this.departmentRepo
                 .createQueryBuilder()
@@ -78,7 +85,7 @@ export class DepartmentsService {
                 .into('departments')
                 .values(values)
                 .orUpdate(
-                    ['name', 'code', 'phone', 'remark', 'parentId', 'shelterId'],
+                    ['name', 'code', 'phone', 'remark', 'parentId', 'shelterId', 'company_id'],
                     ['customerId', 'departmentId'],
                 )
                 .execute();

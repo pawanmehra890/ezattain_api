@@ -28,8 +28,11 @@ export class Room {
   @Column({ type: 'jsonb', default: [] })
   beds: Bed[];
 
-  @Column()
+  @Column({ nullable: true })
   shelterId: string;
+
+  @Column({ nullable: true, name: 'company_id' })
+  companyId?: string;
 
   @Column({ nullable: true, type: 'timestamptz' })
   deletedAt?: Date;

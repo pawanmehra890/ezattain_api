@@ -10,6 +10,7 @@ import { StaffUser } from '../users/entities/user.entity';
 import { Employee } from '../employees/entities/employee.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { ClientPass } from '../passes/entities/client-pass.entity';
+import { resolveCompanyIdForInsert } from '../../common/utils/company-scope.utils';
 
 @Injectable()
 export class CheckInCheckOutService {
@@ -128,6 +129,7 @@ export class CheckInCheckOutService {
     const creatorInfo = await this.getCreatorInfo(requestUser);
     const passCoverage = await this.getPassCoverageForArrival(checkInDto.enrollId, shelterId, attendanceTime);
     const uniqueId = Date.now();
+    const companyId = await resolveCompanyIdForInsert(this.shelterRepo, requestUser, room.shelterId);
 
     const attendanceRecord = this.attendanceRepo.create({
       attendanceId: uniqueId, staffId: checkInDto.enrollId, staffNumber: user.staffNumber || String(checkInDto.enrollId),
@@ -136,6 +138,7 @@ export class CheckInCheckOutService {
       inout: 0, mode: undefined, event: 0, source: 'manual',
       roomNumber: checkInDto.roomNumber, bedNumber: bed.bedNumber,
       deptId: user.departmentId, customerId: user.customerId, shelterId: room.shelterId,
+      companyId,
       createdByType: creatorInfo.createdByType, createdById: creatorInfo.createdById, createdByName: creatorInfo.createdByName,
       remark: passCoverage === null ? 'curfew' : undefined,
     });
@@ -162,6 +165,7 @@ export class CheckInCheckOutService {
     const attendanceTime = checkOutDto.attendanceTime ? new Date(checkOutDto.attendanceTime) : new Date();
     const creatorInfo = await this.getCreatorInfo(requestUser);
     const uniqueId = Date.now();
+    const companyId = await resolveCompanyIdForInsert(this.shelterRepo, requestUser, room.shelterId);
 
     const attendanceRecord = this.attendanceRepo.create({
       attendanceId: uniqueId, staffId: checkOutDto.enrollId, staffNumber: user.staffNumber || String(checkOutDto.enrollId),
@@ -170,6 +174,7 @@ export class CheckInCheckOutService {
       inout: 1, mode: undefined, event: 0, source: 'manual',
       roomNumber: checkOutDto.roomNumber, bedNumber: bed.bedNumber,
       deptId: user.departmentId, customerId: user.customerId, shelterId: room.shelterId,
+      companyId,
       createdByType: creatorInfo.createdByType, createdById: creatorInfo.createdById, createdByName: creatorInfo.createdByName,
     });
     await this.attendanceRepo.save(attendanceRecord);

@@ -126,6 +126,9 @@ export class StaffUser {
   @Column({ nullable: true })
   shelterId?: string;
 
+  @Column({ nullable: true, name: 'company_id' })
+  companyId?: string;
+
   @Column({ nullable: true })
   createdByEmployeeId?: string;
 

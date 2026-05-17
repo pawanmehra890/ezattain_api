@@ -18,6 +18,7 @@ import { DayReportsCronService } from './day-reports-cron.service';
 import { CreateDayReportDto } from './dto/create-day-report.dto';
 import { BulkCreateDayReportDto } from './dto/bulk-create-day-report.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
+import { resolveListScope } from '../../common/utils/company-scope.utils';
 
 @ApiTags('Day Reports')
 @ApiBearerAuth()
@@ -56,8 +57,8 @@ export class DayReportsController {
   @ApiBody({ type: BulkCreateDayReportDto })
   @ApiResponse({ status: 200, description: 'Day reports created' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async bulkCreate(@Body() bulkCreateDto: BulkCreateDayReportDto) {
-    return this.dayReportsService.bulkCreate(bulkCreateDto);
+  async bulkCreate(@Body() bulkCreateDto: BulkCreateDayReportDto, @Request() req?: any) {
+    return this.dayReportsService.bulkCreate(bulkCreateDto, req?.user);
   }
 
   @Post()
@@ -66,8 +67,8 @@ export class DayReportsController {
   @ApiBody({ type: CreateDayReportDto })
   @ApiResponse({ status: 201, description: 'Day report created' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async create(@Body() createDayReportDto: CreateDayReportDto) {
-    return this.dayReportsService.create(createDayReportDto);
+  async create(@Body() createDayReportDto: CreateDayReportDto, @Request() req?: any) {
+    return this.dayReportsService.create(createDayReportDto, req?.user);
   }
 
   @Get('date-range')
@@ -83,12 +84,13 @@ export class DayReportsController {
     @Query('endDate') endDate: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('shelterId') shelterIdParam?: string,
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 15;
-    const shelterId = req?.user?.shelterId;
-    return this.dayReportsService.findByDateRange(startDate, endDate, pageNum, limitNum, shelterId);
+    const scope = resolveListScope(req?.user?.role, req?.user?.userId, req?.user?.shelterId, shelterIdParam);
+    return this.dayReportsService.findByDateRange(startDate, endDate, pageNum, limitNum, scope);
   }
 
   @Get('customer/:customerId')
@@ -131,6 +133,7 @@ export class DayReportsController {
   @ApiQuery({ name: 'absent', required: false })
   @ApiQuery({ name: 'overtime', required: false })
   @ApiQuery({ name: 'leave', required: false })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin or company)' })
   @ApiResponse({ status: 200, description: 'Paginated day reports' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findAll(
@@ -145,14 +148,15 @@ export class DayReportsController {
     @Query('absent') absent?: string,
     @Query('overtime') overtime?: string,
     @Query('leave') leave?: string,
+    @Query('shelterId') shelterIdParam?: string,
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 15;
-    const shelterId = req?.user?.shelterId;
+    const scope = resolveListScope(req?.user?.role, req?.user?.userId, req?.user?.shelterId, shelterIdParam);
     const deptIds = departmentIds ? departmentIds.split(',').map(Number).filter(Boolean) : undefined;
     return this.dayReportsService.findAll(
-      pageNum, limitNum, shelterId,
+      pageNum, limitNum, scope,
       startDate, endDate, search, deptIds,
       late !== undefined ? parseInt(late, 10) : undefined,
       lv !== undefined ? parseInt(lv, 10) : undefined,

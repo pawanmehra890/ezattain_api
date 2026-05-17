@@ -10,6 +10,7 @@ import {
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { DashboardService } from './dashboard.service';
 import { isAdminRole } from '../../common/utils/role.utils';
+import { resolveListScope } from '../../common/utils/company-scope.utils';
 
 @ApiTags('Dashboard')
 @ApiBearerAuth()
@@ -63,9 +64,7 @@ export class DashboardController {
   @ApiResponse({ status: 200, description: 'Client report with counts grouped by period' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getClientsReport(@Request() req: any, @Query('period') period?: string, @Query('shelterId') shelterId?: string) {
-    const userRole = req.user?.role;
-    const userShelterId = req.user?.shelterId;
-    const filterShelterId = isAdminRole(userRole) ? shelterId : userShelterId;
-    return this.dashboardService.getClientsReport(period || 'month', filterShelterId);
+    const scope = resolveListScope(req.user?.role, req.user?.userId, req.user?.shelterId, shelterId);
+    return this.dashboardService.getClientsReport(period || 'month', scope);
   }
 }

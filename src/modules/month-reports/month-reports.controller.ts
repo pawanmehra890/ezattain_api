@@ -16,6 +16,7 @@ import { MonthReportsCronService } from './month-reports-cron.service';
 import { CreateMonthReportDto } from './dto/create-month-report.dto';
 import { BulkCreateMonthReportDto } from './dto/bulk-create-month-report.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
+import { resolveListScope } from '../../common/utils/company-scope.utils';
 
 @ApiTags('Month Reports')
 @ApiBearerAuth()
@@ -54,8 +55,8 @@ export class MonthReportsController {
   @ApiBody({ type: BulkCreateMonthReportDto })
   @ApiResponse({ status: 200, description: 'Month reports created' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async bulkCreate(@Body() bulkCreateDto: BulkCreateMonthReportDto) {
-    return this.monthReportsService.bulkCreate(bulkCreateDto);
+  async bulkCreate(@Body() bulkCreateDto: BulkCreateMonthReportDto, @Request() req?: any) {
+    return this.monthReportsService.bulkCreate(bulkCreateDto, req?.user);
   }
 
   @Post()
@@ -64,8 +65,8 @@ export class MonthReportsController {
   @ApiBody({ type: CreateMonthReportDto })
   @ApiResponse({ status: 201, description: 'Month report created' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async create(@Body() createMonthReportDto: CreateMonthReportDto) {
-    return this.monthReportsService.create(createMonthReportDto);
+  async create(@Body() createMonthReportDto: CreateMonthReportDto, @Request() req?: any) {
+    return this.monthReportsService.create(createMonthReportDto, req?.user);
   }
 
   @Get('customer/:customerId')
@@ -111,6 +112,7 @@ export class MonthReportsController {
   @ApiQuery({ name: 'month', required: false })
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'departmentIds', required: false })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin or company)' })
   @ApiResponse({ status: 200, description: 'Paginated month reports' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findAll(
@@ -119,13 +121,14 @@ export class MonthReportsController {
     @Query('month') month?: string,
     @Query('search') search?: string,
     @Query('departmentIds') departmentIds?: string,
+    @Query('shelterId') shelterIdParam?: string,
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 15;
-    const shelterId = req?.user?.shelterId;
+    const scope = resolveListScope(req?.user?.role, req?.user?.userId, req?.user?.shelterId, shelterIdParam);
     const deptIds = departmentIds ? departmentIds.split(',').map(Number).filter(Boolean) : undefined;
-    return this.monthReportsService.findAll(pageNum, limitNum, shelterId, month, search, deptIds);
+    return this.monthReportsService.findAll(pageNum, limitNum, scope, month, search, deptIds);
   }
 
   @Get(':id')

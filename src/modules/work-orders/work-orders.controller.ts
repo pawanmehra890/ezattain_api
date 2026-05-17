@@ -19,6 +19,7 @@ import { CreateWorkOrderDto } from './dto/create-work-order.dto';
 import { UpdateWorkOrderDto } from './dto/update-work-order.dto';
 import { SendWorkOrderEmailDto } from './dto/send-work-order-email.dto';
 import { isAdminRole } from '../../common/utils/role.utils';
+import { resolveListScope, CompanyListScope } from '../../common/utils/company-scope.utils';
 
 @ApiTags('Work Orders')
 @ApiBearerAuth()
@@ -49,6 +50,7 @@ export class WorkOrdersController {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
+    const companyId = userRole === 'company' ? req.user?.userId : undefined;
 
     if (userRole !== 'shelter' && userRole !== 'staff' && userRole !== 'team_member' && userRole !== 'company') {
       throw new ForbiddenException('Only shelter and staff users can create work orders');
@@ -57,7 +59,7 @@ export class WorkOrdersController {
       throw new BadRequestException('Shelter ID not found in token');
     }
 
-    return this.workOrdersService.create(createWorkOrderDto, shelterId, employeeId);
+    return this.workOrdersService.create(createWorkOrderDto, shelterId, employeeId, companyId);
   }
 
   @Get('history/all')
@@ -78,23 +80,23 @@ export class WorkOrdersController {
     const shelterId = req.user?.shelterId;
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 10;
-    let filterShelterId: string | undefined;
+    let scope: CompanyListScope;
     let employeeId = req.user?.employeeId;
 
     if (userRole === 'admin' || userRole === 'team_member' || userRole === 'company') {
-      filterShelterId = shelterIdParam || undefined;
+      scope = resolveListScope(userRole, req.user?.userId, shelterId, shelterIdParam);
     } else if (userRole === 'shelter') {
       if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
-      filterShelterId = shelterId;
+      scope = { shelterId };
     } else if (userRole === 'staff') {
       if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
-      filterShelterId = shelterId;
+      scope = { shelterId };
       employeeId = undefined;
     } else {
       throw new ForbiddenException('Unauthorized access');
     }
 
-    return this.workOrdersService.findAllWithHistory(filterShelterId, pageNum, limitNum, employeeId);
+    return this.workOrdersService.findAllWithHistory(scope, pageNum, limitNum, employeeId);
   }
 
   @Get()
@@ -129,22 +131,22 @@ export class WorkOrdersController {
     const limitNum = limit ? parseInt(limit, 10) : 10;
     const sortDir = sortOrder === 'ASC' ? 'ASC' : 'DESC';
     let employeeId = req.user?.employeeId;
-    let filterShelterId: string | undefined;
+    let scope: CompanyListScope;
 
     if (userRole === 'admin' || userRole === 'team_member' || userRole === 'company') {
-      filterShelterId = shelterIdParam || undefined;
+      scope = resolveListScope(userRole, req.user?.userId, shelterId, shelterIdParam);
     } else if (userRole === 'shelter') {
       if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
-      filterShelterId = shelterId;
+      scope = { shelterId };
     } else if (userRole === 'staff') {
       if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
-      filterShelterId = shelterId;
+      scope = { shelterId };
       employeeId = undefined;
     } else {
       throw new ForbiddenException('Unauthorized access');
     }
 
-    return this.workOrdersService.findAll(filterShelterId, pageNum, limitNum, startDate, endDate, employeeId, status, priority, search, sortBy, sortDir);
+    return this.workOrdersService.findAll(scope, pageNum, limitNum, startDate, endDate, employeeId, status, priority, search, sortBy, sortDir);
   }
 
   @Get(':id/history')
@@ -157,8 +159,8 @@ export class WorkOrdersController {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
-    const filterShelterId = isAdminRole(userRole) ? undefined : shelterId;
-    return this.workOrdersService.getHistory(id, filterShelterId, employeeId);
+    const scope = isAdminRole(userRole) ? {} : resolveListScope(userRole, req.user?.userId, shelterId);
+    return this.workOrdersService.getHistory(id, scope, employeeId);
   }
 
   @Get(':id')
@@ -175,8 +177,8 @@ export class WorkOrdersController {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
-    const filterShelterId = isAdminRole(userRole) ? undefined : shelterId;
-    return this.workOrdersService.findOne(id, filterShelterId, employeeId);
+    const scope = isAdminRole(userRole) ? {} : resolveListScope(userRole, req.user?.userId, shelterId);
+    return this.workOrdersService.findOne(id, scope, employeeId);
   }
 
   @Put(':id')
@@ -195,8 +197,8 @@ export class WorkOrdersController {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
-    const filterShelterId = isAdminRole(userRole) ? undefined : shelterId;
-    return this.workOrdersService.update(id, updateWorkOrderDto, filterShelterId, employeeId);
+    const scope = isAdminRole(userRole) ? {} : resolveListScope(userRole, req.user?.userId, shelterId);
+    return this.workOrdersService.update(id, updateWorkOrderDto, scope, employeeId);
   }
 
   @Delete(':id')
@@ -209,7 +211,7 @@ export class WorkOrdersController {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
-    const filterShelterId = isAdminRole(userRole) ? undefined : shelterId;
-    return this.workOrdersService.remove(id, filterShelterId, employeeId);
+    const scope = isAdminRole(userRole) ? {} : resolveListScope(userRole, req.user?.userId, shelterId);
+    return this.workOrdersService.remove(id, scope, employeeId);
   }
 }

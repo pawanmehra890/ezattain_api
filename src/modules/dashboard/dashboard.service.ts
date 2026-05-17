@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { isAdminRole } from '../../common/utils/role.utils';
+import { CompanyListScope } from '../../common/utils/company-scope.utils';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { Employee } from '../employees/entities/employee.entity';
 import { Device } from '../devices/entities/device.entity';
@@ -241,23 +242,49 @@ export class DashboardService {
   }
 
   async getOccupancyReport(user: any, query: any) {
-    const { role, shelterId: userShelterId } = user;
+    const { role, userId } = user;
     const filterShelterId = query.shelterId;
     const period = query.period || 'month';
-    const targetShelterId = isAdminRole(role)
-      ? filterShelterId
-      : role === 'company'
-        ? (filterShelterId || userShelterId)
-        : userShelterId;
+    const companyId = role === 'company' ? userId : undefined;
 
-    const shelterFilter = targetShelterId
-      ? `WHERE r."deletedAt" IS NULL AND r."shelterId" = $1`
-      : `WHERE r."deletedAt" IS NULL`;
-    const params = targetShelterId ? [targetShelterId] : [];
+    let shelterFilter: string;
+    let params: string[];
+
+    if (companyId && filterShelterId) {
+      shelterFilter = `WHERE r."deletedAt" IS NULL AND r."company_id" = $1 AND r."shelterId" = $2`;
+      params = [companyId, filterShelterId];
+    } else if (companyId) {
+      shelterFilter = `WHERE r."deletedAt" IS NULL AND r."company_id" = $1`;
+      params = [companyId];
+    } else if (isAdminRole(role) ? filterShelterId : user.shelterId) {
+      const targetShelterId = isAdminRole(role) ? filterShelterId : user.shelterId;
+      shelterFilter = `WHERE r."deletedAt" IS NULL AND r."shelterId" = $1`;
+      params = [targetShelterId];
+    } else {
+      shelterFilter = `WHERE r."deletedAt" IS NULL`;
+      params = [];
+    }
+
+    const r2Where = companyId && filterShelterId
+      ? `r2."deletedAt" IS NULL AND r2."company_id" = $1 AND r2."shelterId" = $2`
+      : companyId
+        ? `r2."deletedAt" IS NULL AND r2."company_id" = $1`
+        : params.length === 1
+          ? `r2."deletedAt" IS NULL AND r2."shelterId" = $1`
+          : `r2."deletedAt" IS NULL`;
+
+    const targetShelterId = filterShelterId || (!companyId ? user.shelterId : undefined);
+    const attendanceScopeSql = companyId && filterShelterId
+      ? `AND a."company_id" = '${companyId}' AND a."shelterId" = '${filterShelterId}'`
+      : companyId
+        ? `AND a."company_id" = '${companyId}'`
+        : targetShelterId
+          ? `AND a."shelterId" = '${targetShelterId}'`
+          : '';
 
     const overallResult = await this.roomRepo.query(
       `SELECT
-        (SELECT COALESCE(SUM(jsonb_array_length(r2.beds)), 0) FROM rooms r2 WHERE ${targetShelterId ? 'r2."deletedAt" IS NULL AND r2."shelterId" = $1' : 'r2."deletedAt" IS NULL'}) AS "totalCapacity",
+        (SELECT COALESCE(SUM(jsonb_array_length(r2.beds)), 0) FROM rooms r2 WHERE ${r2Where}) AS "totalCapacity",
         COUNT(*) FILTER (WHERE
           b->>'status' = 'occupied' OR
           ((b->>'status' IS NULL OR b->>'status' = '') AND (b->>'assignedUserId') IS NOT NULL AND (b->>'assignedUserId') != '')
@@ -313,11 +340,10 @@ export class DashboardService {
     const trendData = await Promise.all(trendPoints.map(async ({ monthIdx, year, month }) => {
       const start = new Date(year, monthIdx, 1);
       const end = new Date(year, monthIdx + 1, 1);
-      const shelterWhere = targetShelterId ? `AND a."shelterId" = '${targetShelterId}'` : '';
       const result = await this.attendanceRepo.query(
         `SELECT COUNT(DISTINCT a."enrollId") AS checked_in
          FROM attendance a
-         WHERE a.inout = 0 AND a."createdAt" >= $1 AND a."createdAt" < $2 ${shelterWhere}`,
+         WHERE a.inout = 0 AND a."createdAt" >= $1 AND a."createdAt" < $2 ${attendanceScopeSql}`,
         [start, end]
       );
       const checkedIn = parseInt(result[0]?.checked_in, 10) || 0;
@@ -326,9 +352,6 @@ export class DashboardService {
     }));
 
     // byRoom breakdown
-    const roomFilter = targetShelterId
-      ? `WHERE r."deletedAt" IS NULL AND r."shelterId" = $1`
-      : `WHERE r."deletedAt" IS NULL`;
     const roomRows = await this.roomRepo.query(
       `SELECT r.id, r."roomNumber", r.floor, r."shelterId", s.name AS "shelterName",
         jsonb_array_length(r.beds) AS "totalBeds",
@@ -339,7 +362,7 @@ export class DashboardService {
       FROM rooms r
       LEFT JOIN shelters s ON s.id = r."shelterId"::uuid
       CROSS JOIN LATERAL jsonb_array_elements(r.beds) AS b
-      ${roomFilter}
+      ${shelterFilter}
       GROUP BY r.id, r."roomNumber", r.floor, r."shelterId", s.name
       ORDER BY r."roomNumber"`,
       params
@@ -361,7 +384,7 @@ export class DashboardService {
     return { period, stats: { totalCapacity: stats.totalCapacity, currentlyOccupied: stats.occupied, availableBeds: stats.totalCapacity - stats.occupied - stats.outOfOrder, outOfOrderBeds: stats.outOfOrder, vacantBeds: stats.vacant, occupancyRate }, breakdown: { byShelter: shelterBreakdown, byRoom }, trend: trendData };
   }
 
-  async getClientsReport(period: string = 'month', shelterId?: string) {
+  async getClientsReport(period: string = 'month', scope: CompanyListScope = {}) {
     const now = new Date(), periodStart = new Date();
     switch (period) {
       case 'week': periodStart.setDate(now.getDate() - 7); break;
@@ -370,40 +393,79 @@ export class DashboardService {
       default: periodStart.setMonth(now.getMonth() - 1);
     }
 
-    const shelterWhere = shelterId ? { shelterId } : {};
+    const countQb = this.staffUserRepo.createQueryBuilder('u');
+    if (scope.companyId && scope.shelterId) {
+      countQb.andWhere('u.companyId = :companyId', { companyId: scope.companyId });
+      countQb.andWhere('u.shelterId = :shelterId', { shelterId: scope.shelterId });
+    } else if (scope.companyId) {
+      countQb.andWhere('u.companyId = :companyId', { companyId: scope.companyId });
+    } else if (scope.shelterId) {
+      countQb.andWhere('u.shelterId = :shelterId', { shelterId: scope.shelterId });
+    }
+
+    const periodQb = countQb.clone().andWhere('u.createdAt >= :p', { p: periodStart });
     const [totalClients, clientsThisPeriod] = await Promise.all([
-      this.staffUserRepo.count({ where: shelterWhere }),
-      this.staffUserRepo.createQueryBuilder('u').where(shelterId ? 'u.shelterId = :shelterId' : '1=1', shelterId ? { shelterId } : {}).andWhere('u.createdAt >= :p', { p: periodStart }).getCount(),
+      countQb.getCount(),
+      periodQb.getCount(),
     ]);
 
-    // Currently checked in: most recent attendance per enrollId is inout=0
+    let attendanceWhere = '';
+    const attendanceParams: string[] = [];
+    if (scope.companyId && scope.shelterId) {
+      attendanceWhere = `WHERE "company_id" = $1 AND "shelterId" = $2`;
+      attendanceParams.push(scope.companyId, scope.shelterId);
+    } else if (scope.companyId) {
+      attendanceWhere = `WHERE "company_id" = $1`;
+      attendanceParams.push(scope.companyId);
+    } else if (scope.shelterId) {
+      attendanceWhere = `WHERE "shelterId" = $1`;
+      attendanceParams.push(scope.shelterId);
+    }
+
     const checkedInResult = await this.attendanceRepo.query(
       `SELECT COUNT(*) as total FROM (
         SELECT DISTINCT ON ("enrollId") "enrollId", inout FROM attendance
-        ${shelterId ? `WHERE "shelterId" = $1` : ''}
+        ${attendanceWhere}
         ORDER BY "enrollId", "arriveTimeStr" DESC
       ) sub WHERE inout = 0`,
-      shelterId ? [shelterId] : []
+      attendanceParams
     );
     const currentlyCheckedIn = parseInt(checkedInResult[0]?.total, 10) || 0;
 
     const qb = this.attendanceRepo.createQueryBuilder('a');
-    if (shelterId) qb.where('a.shelterId = :shelterId', { shelterId });
+    if (scope.companyId && scope.shelterId) {
+      qb.where('a.companyId = :companyId AND a.shelterId = :shelterId', { companyId: scope.companyId, shelterId: scope.shelterId });
+    } else if (scope.companyId) {
+      qb.where('a.companyId = :companyId', { companyId: scope.companyId });
+    } else if (scope.shelterId) {
+      qb.where('a.shelterId = :shelterId', { shelterId: scope.shelterId });
+    }
     const [checkInsThisPeriod, checkOutsThisPeriod] = await Promise.all([
       qb.clone().andWhere('a.inout = 0 AND a.createdAt >= :p', { p: periodStart }).getCount(),
       qb.clone().andWhere('a.inout = 1 AND a.createdAt >= :p', { p: periodStart }).getCount(),
     ]);
 
+    const checkoutParams = [periodStart, ...attendanceParams];
+    const checkoutExtra = scope.companyId && scope.shelterId
+      ? 'AND "company_id" = $2 AND "shelterId" = $3'
+      : scope.companyId
+        ? 'AND "company_id" = $2'
+        : scope.shelterId
+          ? 'AND "shelterId" = $2'
+          : '';
     const uniqueCheckedOutResult = await this.attendanceRepo.query(
-      `SELECT COUNT(DISTINCT "enrollId") as total FROM attendance WHERE inout = 1 AND "createdAt" >= $1 ${shelterId ? 'AND "shelterId" = $2' : ''}`,
-      shelterId ? [periodStart, shelterId] : [periodStart]
+      `SELECT COUNT(DISTINCT "enrollId") as total FROM attendance WHERE inout = 1 AND "createdAt" >= $1 ${checkoutExtra}`,
+      checkoutParams
     );
     const uniqueCheckedOutCount = parseInt(uniqueCheckedOutResult[0]?.total, 10) || 0;
     const pendingClients = Math.max(0, totalClients - currentlyCheckedIn - uniqueCheckedOutCount);
 
-    let shelterName = 'All Shelters';
-    if (shelterId) { const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } }); shelterName = shelter?.name || 'Unknown Shelter'; }
+    let shelterName = scope.companyId && !scope.shelterId ? 'All Company Shelters' : 'All Shelters';
+    if (scope.shelterId) {
+      const shelter = await this.shelterRepo.findOne({ where: { id: scope.shelterId } });
+      shelterName = shelter?.name || 'Unknown Shelter';
+    }
 
-    return { period, shelterId: shelterId || null, shelterName, stats: { totalClients, totalClientsChange: clientsThisPeriod, currentlyCheckedIn, checkedInChange: checkInsThisPeriod, checkedOutThisPeriod: uniqueCheckedOutCount, checkedOutChange: checkOutsThisPeriod }, distribution: { checkedIn: { count: currentlyCheckedIn, percent: totalClients > 0 ? Math.round((currentlyCheckedIn / totalClients) * 100) : 0 }, checkedOut: { count: uniqueCheckedOutCount, percent: totalClients > 0 ? Math.round((uniqueCheckedOutCount / totalClients) * 100) : 0 }, pending: { count: pendingClients, percent: totalClients > 0 ? Math.round((pendingClients / totalClients) * 100) : 0 } } };
+    return { period, shelterId: scope.shelterId || null, shelterName, stats: { totalClients, totalClientsChange: clientsThisPeriod, currentlyCheckedIn, checkedInChange: checkInsThisPeriod, checkedOutThisPeriod: uniqueCheckedOutCount, checkedOutChange: checkOutsThisPeriod }, distribution: { checkedIn: { count: currentlyCheckedIn, percent: totalClients > 0 ? Math.round((currentlyCheckedIn / totalClients) * 100) : 0 }, checkedOut: { count: uniqueCheckedOutCount, percent: totalClients > 0 ? Math.round((uniqueCheckedOutCount / totalClients) * 100) : 0 }, pending: { count: pendingClients, percent: totalClients > 0 ? Math.round((pendingClients / totalClients) * 100) : 0 } } };
   }
 }

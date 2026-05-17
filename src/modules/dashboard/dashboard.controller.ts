@@ -29,7 +29,12 @@ export class DashboardController {
     const employeeId = req.user?.employeeId;
     if (!userRole) throw new BadRequestException('User role not found in token');
     if (userRole === 'admin' || userRole === 'team_member') return this.dashboardService.getAdminDashboard();
-    if (userRole === 'shelter') {
+    if (userRole === 'shelter' || userRole === 'company') {
+      if (userRole === 'company') {
+        const companyId = req.user?.userId;
+        if (!companyId) throw new BadRequestException('Company ID not found in token');
+        return this.dashboardService.getCompanyDashboard(companyId);
+      }
       if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
       return this.dashboardService.getShelterDashboard(shelterId);
     }

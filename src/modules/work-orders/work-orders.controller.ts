@@ -50,10 +50,10 @@ export class WorkOrdersController {
     const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
 
-    if (userRole !== 'shelter' && userRole !== 'staff' && userRole !== 'team_member') {
+    if (userRole !== 'shelter' && userRole !== 'staff' && userRole !== 'team_member' && userRole !== 'company') {
       throw new ForbiddenException('Only shelter and staff users can create work orders');
     }
-    if (!shelterId && userRole !== 'team_member') {
+    if (!shelterId && userRole !== 'team_member' && userRole !== 'company') {
       throw new BadRequestException('Shelter ID not found in token');
     }
 
@@ -81,7 +81,7 @@ export class WorkOrdersController {
     let filterShelterId: string | undefined;
     let employeeId = req.user?.employeeId;
 
-    if (userRole === 'admin' || userRole === 'team_member') {
+    if (userRole === 'admin' || userRole === 'team_member' || userRole === 'company') {
       filterShelterId = shelterIdParam || undefined;
     } else if (userRole === 'shelter') {
       if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
@@ -131,7 +131,7 @@ export class WorkOrdersController {
     let employeeId = req.user?.employeeId;
     let filterShelterId: string | undefined;
 
-    if (userRole === 'admin' || userRole === 'team_member') {
+    if (userRole === 'admin' || userRole === 'team_member' || userRole === 'company') {
       filterShelterId = shelterIdParam || undefined;
     } else if (userRole === 'shelter') {
       if (!shelterId) throw new BadRequestException('Shelter ID not found in token');

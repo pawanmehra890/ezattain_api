@@ -257,6 +257,9 @@ export class AttendanceController {
 
     if (isAdminRole(userRole)) {
       shelterId = shelterIdParam;
+    } else if (userRole === 'company') {
+      // Company users can switch between their managed shelters via query param
+      shelterId = shelterIdParam || tokenShelterId;
     } else if (tokenShelterId) {
       shelterId = tokenShelterId;
     } else {

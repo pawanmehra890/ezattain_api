@@ -97,9 +97,9 @@ export class DevicesController {
         const limitNum = parseInt(limit || '15', 10) || 15;
         const sortDir = sortOrder === 'DESC' ? 'DESC' : 'ASC';
 
-        // Company users: only see devices they registered (matched by companyId)
+        // Company users: only see devices they registered, optionally scoped to a facility
         if (role === 'company') {
-            return this.devicesService.findByCompany(userId, pageNum, limitNum, sortBy, sortDir);
+            return this.devicesService.findByCompany(userId, pageNum, limitNum, sortBy, sortDir, shelterIdParam || undefined);
         }
 
         let targetShelterId: string | undefined;

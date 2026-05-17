@@ -68,7 +68,11 @@ export class AnnouncementsController {
         if (pageNum < 1 || limitNum < 1) {
             throw new BadRequestException('Page and limit must be positive numbers');
         }
-        const filterShelterId = isAdminRole(userRole) ? shelterIdParam : tokenShelterId;
+        const filterShelterId = isAdminRole(userRole)
+            ? shelterIdParam
+            : userRole === 'company'
+                ? (shelterIdParam || tokenShelterId)
+                : tokenShelterId;
         const sortDir = sortOrder === 'ASC' ? 'ASC' : 'DESC';
         return this.announcementsService.findAll(filterShelterId, pageNum, limitNum, startDate, endDate, sortBy, sortDir);
     }

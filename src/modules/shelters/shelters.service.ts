@@ -132,6 +132,16 @@ export class SheltersService {
     if (organisationId?.trim()) qb.andWhere('s.organisationId = :organisationId', { organisationId: organisationId.trim() });
     if (companyId?.trim()) qb.andWhere('s.companyId = :companyId', { companyId: companyId.trim() });
 
+    // When fetching all records (noPagination), only return shelters that have
+    // both token and customerId configured — these are the only ones usable for
+    // attendance/employee/client operations in the frontend dropdowns.
+    if (noPagination) {
+      qb.andWhere('s.token IS NOT NULL')
+        .andWhere("s.token != ''")
+        .andWhere('s.customerId IS NOT NULL')
+        .andWhere("s.customerId != ''");
+    }
+
     const SHELTER_SORT_COLS: Record<string, string> = { name: 's.name', code: 's.code', city: 's.city', state: 's.state', createdAt: 's.createdAt', dhsid: 's.dhsid' };
     const sortCol = SHELTER_SORT_COLS[sortBy || ''] || 's.createdAt';
     const mapShelter = (s: any) => ({ ...s, status: s.isDeleted ? 'deleted' : (s.isActive ? 'active' : 'inactive') });

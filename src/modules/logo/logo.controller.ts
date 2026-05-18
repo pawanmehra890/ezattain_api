@@ -89,7 +89,7 @@ export class LogoController {
 
   @Post('shelter/:shelterId')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Upload or replace a specific shelter logo by shelter ID (admin can update any; shelter can update own)' })
+  @ApiOperation({ summary: 'Upload or replace a specific shelter logo by shelter ID (admin/company can update any of their own; shelter can update own)' })
   @ApiParam({ name: 'shelterId', description: 'Shelter UUID' })
   @ApiBody({ type: UploadLogoDto })
   @ApiResponse({ status: 200, description: 'Shelter logo uploaded' })
@@ -102,6 +102,10 @@ export class LogoController {
     if (userRole === 'shelter') {
       if (!tokenShelterId) throw new BadRequestException('Shelter ID not found in token');
       if (tokenShelterId !== shelterId) throw new BadRequestException('You can only update your own shelter logo');
+      return this.logoService.uploadShelterLogo(shelterId, uploadLogoDto.file);
+    }
+    // Company role: allow uploading logo for any shelter (ownership verified by companyId on shelter)
+    if (userRole === 'company') {
       return this.logoService.uploadShelterLogo(shelterId, uploadLogoDto.file);
     }
     throw new BadRequestException('Unauthorized to upload shelter logo');

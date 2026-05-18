@@ -123,7 +123,7 @@ export class SheltersService {
     return { message: 'Shelter credentials updated successfully', shelter: shelterWithoutPassword, authUser: { email: authUser.email, role: authUser.role, isActive: authUser.isActive } };
   }
 
-  async findAll(search?: string, organisationId?: string, page = 1, limit = 10, noPagination = false, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC', companyId?: string) {
+  async findAll(search?: string, organisationId?: string, page = 1, limit = 10, noPagination = false, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC', companyId?: string, requireCredentials = false) {
     const qb = this.shelterRepo.createQueryBuilder('s').select(['s.id', 's.name', 's.code', 's.address', 's.city', 's.phone', 's.state', 's.country', 's.token', 's.customerId', 's.email', 's.role', 's.isActive', 's.isDeleted', 's.logo', 's.profileLogo', 's.fromEmail', 's.fromName', 's.dhsid', 's.zipCode', 's.billingEmail', 's.organisationId', 's.firstName', 's.lastName', 's.mobileNumber', 's.createdAt', 's.updatedAt']);
     if (search?.trim()) {
       const s = `%${search.trim()}%`;
@@ -132,10 +132,10 @@ export class SheltersService {
     if (organisationId?.trim()) qb.andWhere('s.organisationId = :organisationId', { organisationId: organisationId.trim() });
     if (companyId?.trim()) qb.andWhere('s.companyId = :companyId', { companyId: companyId.trim() });
 
-    // When fetching all records (noPagination), only return shelters that have
-    // both token and customerId configured — these are the only ones usable for
-    // attendance/employee/client operations in the frontend dropdowns.
-    if (noPagination) {
+    // When requireCredentials=true, only return shelters that have both token and
+    // customerId configured — these are the only ones usable for attendance/employee
+    // operations. Used by header dropdowns and facility pickers.
+    if (requireCredentials) {
       qb.andWhere('s.token IS NOT NULL')
         .andWhere("s.token != ''")
         .andWhere('s.customerId IS NOT NULL')

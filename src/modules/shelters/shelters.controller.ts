@@ -65,6 +65,7 @@ export class SheltersController {
   @ApiQuery({ name: 'page', required: false, example: 1, description: 'Page number (default: 1)' })
   @ApiQuery({ name: 'limit', required: false, example: 10, description: 'Results per page (default: 10)' })
   @ApiQuery({ name: 'noPagination', required: false, example: false, description: 'Return all records without pagination' })
+  @ApiQuery({ name: 'requireCredentials', required: false, example: false, description: 'Only return shelters with token and customerId configured' })
   @ApiResponse({ status: 200, description: 'Paginated list of shelters or flat array when noPagination=true' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findAll(
@@ -76,6 +77,7 @@ export class SheltersController {
     @Query('noPagination') noPaginationParam?: string,
     @Query('sortBy') sortBy?: string,
     @Query('sortOrder') sortOrder?: string,
+    @Query('requireCredentials') requireCredentialsParam?: string,
   ) {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
@@ -84,9 +86,10 @@ export class SheltersController {
     const limit = parseInt(limitParam || '10', 10);
     const noPagination = noPaginationParam === 'true';
     const sortDir = sortOrder === 'ASC' ? 'ASC' : 'DESC';
+    const requireCredentials = requireCredentialsParam === 'true';
 
     if (isAdminRole(userRole)) {
-      return this.sheltersService.findAll(search, organisationId, page, limit, noPagination, sortBy, sortDir);
+      return this.sheltersService.findAll(search, organisationId, page, limit, noPagination, sortBy, sortDir, undefined, requireCredentials);
     }
 
     if (userRole === 'company') {
@@ -94,7 +97,7 @@ export class SheltersController {
       if (!companyId) {
         throw new BadRequestException('Company ID not found in token');
       }
-      return this.sheltersService.findAll(search, organisationId, page, limit, noPagination, sortBy, sortDir, companyId);
+      return this.sheltersService.findAll(search, organisationId, page, limit, noPagination, sortBy, sortDir, companyId, requireCredentials);
     }
 
     if (userRole === 'shelter') {

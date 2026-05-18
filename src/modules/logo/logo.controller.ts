@@ -33,8 +33,8 @@ export class LogoController {
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async uploadAdminLogo(@Body() uploadLogoDto: UploadLogoDto, @Request() req: any) {
     const userRole = req.user?.role;
-    if (!isAdminRole(userRole) && userRole !== 'shelter') {
-      throw new BadRequestException('Only admin and shelter users can upload admin logo');
+    if (!isAdminRole(userRole) && userRole !== 'shelter' && userRole !== 'company') {
+      throw new BadRequestException('Only admin, shelter and company users can upload admin logo');
     }
     return this.logoService.uploadAdminLogo(uploadLogoDto.file);
   }

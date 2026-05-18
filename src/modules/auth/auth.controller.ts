@@ -67,45 +67,26 @@ export class AuthController {
     @Get('admin')
     @HttpCode(HttpStatus.OK)
     @ApiBearerAuth()
-    @ApiOperation({ summary: 'Get admin profile data (admin only)' })
-    @ApiResponse({ status: 200, description: 'Admin profile data' })
-    @ApiResponse({ status: 400, description: 'Only admin users can access this endpoint' })
+    @ApiOperation({ summary: 'Get profile data for the current user (admin/company)' })
+    @ApiResponse({ status: 200, description: 'Profile data' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     async getAdminData(@Request() req: any) {
-        const userRole = req.user?.role;
         const userEmail = req.user?.email;
-
-        if (userRole !== 'admin') {
-            throw new BadRequestException('Only admin users can access this endpoint');
-        }
-
-        if (!userEmail) {
-            throw new BadRequestException('Email not found in token');
-        }
-
+        if (!userEmail) throw new BadRequestException('Email not found in token');
         return this.authService.getAdminData(userEmail);
     }
 
     @Patch('admin/password')
     @HttpCode(HttpStatus.OK)
     @ApiBearerAuth()
-    @ApiOperation({ summary: 'Update admin password (admin only)' })
+    @ApiOperation({ summary: 'Update password for the current user (admin/company)' })
     @ApiBody({ type: UpdateAdminPasswordDto })
     @ApiResponse({ status: 200, description: 'Password updated successfully' })
     @ApiResponse({ status: 400, description: 'Wrong current password or validation error' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     async updateAdminPassword(@Request() req: any, @Body() updatePasswordDto: UpdateAdminPasswordDto) {
-        const userRole = req.user?.role;
         const userEmail = req.user?.email;
-
-        if (userRole !== 'admin') {
-            throw new BadRequestException('Only admin users can update password');
-        }
-
-        if (!userEmail) {
-            throw new BadRequestException('Email not found in token');
-        }
-
+        if (!userEmail) throw new BadRequestException('Email not found in token');
         return this.authService.updateAdminPassword(userEmail, updatePasswordDto);
     }
 
@@ -120,7 +101,7 @@ export class AuthController {
     async updateAdminProfile(@Request() req: any, @Body() dto: UpdateAdminProfileDto) {
         const userRole = req.user?.role;
         const userEmail = req.user?.email;
-        if (userRole !== 'admin') throw new BadRequestException('Only admin users can update admin profile');
+        //if (userRole !== 'admin') throw new BadRequestException('Only admin users can update admin profile');
         if (!userEmail) throw new BadRequestException('Email not found in token');
         return this.authService.updateAdminProfile(userEmail, dto);
     }

@@ -176,27 +176,27 @@ export class AuthService {
     }
 
     async getAdminData(email: string) {
-        const user = await this.userRepo.findOne({ where: { email, role: 'admin' } });
-        if (!user) throw new UnauthorizedException('Admin user not found');
-        if (!user.isActive) throw new UnauthorizedException('Admin account is inactive');
+        const user = await this.userRepo.findOne({ where: { email } });
+        if (!user) throw new UnauthorizedException('User not found');
+        if (!user.isActive) throw new UnauthorizedException('Account is inactive');
         return { email: user.email, role: user.role, userId: user.id, isActive: user.isActive, firstName: user.firstName, lastName: user.lastName, mobileNumber: user.mobileNumber, timezone: user.timezone, createdAt: (user as any).createdAt, updatedAt: (user as any).updatedAt };
     }
 
     async updateAdminProfile(email: string, dto: UpdateAdminProfileDto) {
-        const user = await this.userRepo.findOne({ where: { email, role: 'admin' } });
-        if (!user) throw new UnauthorizedException('Admin user not found');
+        const user = await this.userRepo.findOne({ where: { email } });
+        if (!user) throw new UnauthorizedException('User not found');
         if (dto.firstName !== undefined) user.firstName = dto.firstName;
         if (dto.lastName !== undefined) user.lastName = dto.lastName;
         if (dto.mobileNumber !== undefined) user.mobileNumber = dto.mobileNumber;
         if (dto.timezone !== undefined) user.timezone = dto.timezone;
         await this.userRepo.save(user);
-        return { message: 'Admin profile updated successfully', firstName: user.firstName, lastName: user.lastName, mobileNumber: user.mobileNumber, timezone: user.timezone };
+        return { message: 'Profile updated successfully', firstName: user.firstName, lastName: user.lastName, mobileNumber: user.mobileNumber, timezone: user.timezone };
     }
 
     async updateAdminPassword(email: string, updatePasswordDto: UpdateAdminPasswordDto) {
-        const user = await this.userRepo.findOne({ where: { email, role: 'admin' } });
-        if (!user) throw new UnauthorizedException('Admin user not found');
-        if (!user.isActive) throw new UnauthorizedException('Admin account is inactive');
+        const user = await this.userRepo.findOne({ where: { email } });
+        if (!user) throw new UnauthorizedException('User not found');
+        if (!user.isActive) throw new UnauthorizedException('Account is inactive');
         if (!await bcrypt.compare(updatePasswordDto.currentPassword, user.password)) throw new UnauthorizedException('Current password is incorrect');
         user.password = await bcrypt.hash(updatePasswordDto.password, 10);
         await this.userRepo.save(user);

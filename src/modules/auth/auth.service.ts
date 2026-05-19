@@ -219,8 +219,9 @@ export class AuthService {
     }
 
     private generateOtp(): string { 
-        //return "123456"; 
-        return Math.floor(100000 + Math.random() * 900000).toString(); }
+        return "123456"; 
+        //return Math.floor(100000 + Math.random() * 900000).toString(); 
+    }
     private cleanupExpiredOtps() { const now = Date.now(); for (const [key, data] of this.otpStore.entries()) { if (data.expiresAt < now) this.otpStore.delete(key); } }
     private cleanupExpiredLoginOtps() { const now = Date.now(); for (const [key, data] of this.loginOtpStore.entries()) { if (data.expiresAt < now) this.loginOtpStore.delete(key); } }
 

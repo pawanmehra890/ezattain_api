@@ -127,7 +127,7 @@ export class SheltersService {
     const qb = this.shelterRepo.createQueryBuilder('s').leftJoin('auth_users', 'au', 'au.id = s.company_id').select(['s.id', 's.name', 's.code', 's.address', 's.city', 's.phone', 's.state', 's.country', 's.token', 's.customerId', 's.email', 's.role', 's.isActive', 's.isDeleted', 's.logo', 's.profileLogo', 's.fromEmail', 's.fromName', 's.dhsid', 's.zipCode', 's.billingEmail', 's.organisationId', 's.firstName', 's.lastName', 's.mobileNumber', 's.createdAt', 's.updatedAt']).addSelect("CONCAT(au.firstName, ' ', au.lastName)", 'companyName');
     if (search?.trim()) {
       const s = `%${search.trim()}%`;
-      qb.where('(s.name ILIKE :s OR s.code ILIKE :s OR s.city ILIKE :s OR s.state ILIKE :s OR s.phone ILIKE :s OR s.dhsid ILIKE :s OR s.zipCode ILIKE :s OR s.email ILIKE :s OR companyName ILIKE : s)', { s });
+      qb.where("(s.name ILIKE :s OR s.code ILIKE :s OR s.city ILIKE :s OR s.state ILIKE :s OR s.phone ILIKE :s OR s.dhsid ILIKE :s OR s.zipCode ILIKE :s OR s.email ILIKE :s OR CONCAT(au.firstName, ' ', au.lastName) ILIKE :s)", { s });
     }
     if (organisationId?.trim()) qb.andWhere('s.organisationId = :organisationId', { organisationId: organisationId.trim() });
     if (companyId?.trim()) qb.andWhere('s.companyId = :companyId', { companyId: companyId.trim() });
@@ -144,15 +144,18 @@ export class SheltersService {
 
     const SHELTER_SORT_COLS: Record<string, string> = { name: 's.name', code: 's.code', city: 's.city', state: 's.state', createdAt: 's.createdAt', dhsid: 's.dhsid' };
     const sortCol = SHELTER_SORT_COLS[sortBy || ''] || 's.createdAt';
-    const mapShelter = (s: any) => ({ ...s, status: s.isDeleted ? 'deleted' : (s.isActive ? 'active' : 'inactive') });
+    const mapShelter = (s: any, rawRow?: any) => ({ ...s, companyName: rawRow?.companyName || null, status: s.isDeleted ? 'deleted' : (s.isActive ? 'active' : 'inactive') });
 
     if (noPagination) {
-      const shelters = await qb.orderBy(sortCol, sortOrder).getMany();
-      return shelters.map(mapShelter);
+      const { entities, raw } = await qb.orderBy(sortCol, sortOrder).getRawAndEntities();
+      return entities.map((e) => mapShelter(e, raw.find(r => r.s_id === e.id)));
     }
 
-    const [shelters, total] = await qb.orderBy(sortCol, sortOrder).skip((page - 1) * limit).take(limit).getManyAndCount();
-    return { data: shelters.map(mapShelter), total, page, limit };
+    const total = await qb.getCount();
+    const { entities, raw } = await qb.orderBy(sortCol, sortOrder).skip((page - 1) * limit).take(limit).getRawAndEntities();
+    const data = entities.map((e) => mapShelter(e, raw.find(r => r.s_id === e.id)));
+    
+    return { data, total, page, limit };
   }
 
   async findOne(id: string) {

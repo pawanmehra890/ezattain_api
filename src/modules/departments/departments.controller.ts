@@ -190,25 +190,21 @@ export class DepartmentsController {
         const userId: string = req.user?.userId;
 
         if (role === 'company') {
-            const cid = parseInt(userId, 10);
-            if (!isNaN(cid)) {
-                return this.departmentsService.findByCustomerId(cid);
+            if (queryShelterId) {
+                const shelter = await this.shelterRepo.findOne({ where: { id: queryShelterId, companyId: userId } });
+                if (!shelter) {
+                    throw new BadRequestException('Shelter not found or does not belong to your company');
+                }
+                if (shelter.customerId) { 
+                    return this.departmentsService.findByCustomerId(parseInt(shelter.customerId, 10));
+                }
             }
-            // if (queryShelterId) {
-            //     const shelter = await this.shelterRepo.findOne({ where: { id: queryShelterId, companyId: userId } });
-            //     if (!shelter) {
-            //         throw new BadRequestException('Shelter not found or does not belong to your company');
-            //     }
-            //     if (shelter.customerId) { 
-            //         return this.departmentsService.findByCustomerId(parseInt(shelter.customerId, 10));
-            //     }
-            // }
-            // if (queryCustomerId) {
-            //     const cid = parseInt(queryCustomerId, 10);
-            //     if (!isNaN(cid)) {
-            //         return this.departmentsService.findByCustomerId(cid);
-            //     }
-            // }
+            if (queryCustomerId) {
+                const cid = parseInt(queryCustomerId, 10);
+                if (!isNaN(cid)) {
+                    return this.departmentsService.findByCustomerId(cid);
+                }
+            }
             return this.departmentsService.findAll(undefined, userId);
         }
 

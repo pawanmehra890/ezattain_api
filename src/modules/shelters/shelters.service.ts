@@ -124,7 +124,7 @@ export class SheltersService {
   }
 
   async findAll(search?: string, organisationId?: string, page = 1, limit = 10, noPagination = false, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC', companyId?: string, requireCredentials = false) {
-    const qb = this.shelterRepo.createQueryBuilder('s').leftJoin('auth_users', 'au', 'au.id = s.companyId').select(['s.id', 's.name', 's.code', 's.address', 's.city', 's.phone', 's.state', 's.country', 's.token', 's.customerId', 's.email', 's.role', 's.isActive', 's.isDeleted', 's.logo', 's.profileLogo', 's.fromEmail', 's.fromName', 's.dhsid', 's.zipCode', 's.billingEmail', 's.organisationId', 's.firstName', 's.lastName', 's.mobileNumber', 's.createdAt', 's.updatedAt']).addSelect("CONCAT(au.firstName, ' ', au.lastName)", 'companyName');
+    const qb = this.shelterRepo.createQueryBuilder('s').leftJoin('auth_users', 'au', 'au.id = s.company_id').select(['s.id', 's.name', 's.code', 's.address', 's.city', 's.phone', 's.state', 's.country', 's.token', 's.customerId', 's.email', 's.role', 's.isActive', 's.isDeleted', 's.logo', 's.profileLogo', 's.fromEmail', 's.fromName', 's.dhsid', 's.zipCode', 's.billingEmail', 's.organisationId', 's.firstName', 's.lastName', 's.mobileNumber', 's.createdAt', 's.updatedAt']).addSelect("CONCAT(au.firstName, ' ', au.lastName)", 'companyName');
     if (search?.trim()) {
       const s = `%${search.trim()}%`;
       qb.where('(s.name ILIKE :s OR s.code ILIKE :s OR s.city ILIKE :s OR s.state ILIKE :s OR s.phone ILIKE :s OR s.dhsid ILIKE :s OR s.zipCode ILIKE :s OR s.email ILIKE :s OR companyName ILIKE : s)', { s });

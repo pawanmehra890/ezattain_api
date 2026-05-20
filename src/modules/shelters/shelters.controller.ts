@@ -82,6 +82,9 @@ export class SheltersController {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
 
+    // console.log("Loggedin User", req.user);
+    // console.log("shelterId", shelterId);
+
     const page = parseInt(pageParam || '1', 10);
     const limit = parseInt(limitParam || '10', 10);
     const noPagination = noPaginationParam === 'true';

@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { Department } from './entities/department.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { Room } from '../rooms/entities/room.entity';
+import { WorkOrderCategory } from '../work-orders/entities/work-order-category.entity';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { BulkCreateDepartmentDto } from './dto/bulk-create-department.dto';
 import { CompanyCreateDepartmentDto } from './dto/company-create-department.dto';
@@ -17,6 +18,7 @@ export class DepartmentsService {
         @InjectRepository(Department) private departmentRepo: Repository<Department>,
         @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
         @InjectRepository(Room) private roomRepo: Repository<Room>,
+        @InjectRepository(WorkOrderCategory) private categoryRepo: Repository<WorkOrderCategory>,
     ) { }
 
     async create(createDepartmentDto: CreateDepartmentDto, shelterId?: string, user?: JwtUserLike) {
@@ -212,24 +214,33 @@ export class DepartmentsService {
     async findByCustomerId(customerId: number) {
         const departments = await this.departmentRepo.find({ where: { customerId }, order: { name: 'ASC' } });
 
-        // Find shelters with this customerId, then fetch their rooms
+        // Find shelters with this customerId, then fetch their rooms and categories
         const shelters = await this.shelterRepo.find({
             where: { customerId: String(customerId) },
             select: ['id', 'name', 'code'],
         });
 
         let rooms: Room[] = [];
+        let categories: WorkOrderCategory[] = [];
+
         if (shelters.length > 0) {
             const shelterIds = shelters.map(s => s.id);
+
             rooms = await this.roomRepo
                 .createQueryBuilder('r')
                 .where('r.shelterId IN (:...shelterIds)', { shelterIds })
                 .andWhere('r.deletedAt IS NULL')
                 .orderBy('r.roomNumber', 'ASC')
                 .getMany();
+
+            categories = await this.categoryRepo
+                .createQueryBuilder('c')
+                .where('c.shelterId IN (:...shelterIds)', { shelterIds })
+                .orderBy('c.name', 'ASC')
+                .getMany();
         }
 
-        return { departments, rooms };
+        return { departments, rooms, categories };
     }
 
     /**

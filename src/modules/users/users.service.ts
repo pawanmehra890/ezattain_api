@@ -298,6 +298,7 @@ export class UsersService {
       } else {
         throw new Error(`External API error: ${response.data.msg} (errCode: ${response.data.errCode})`);
       }
+      return { message: 'User not added', externalApiResponse: response.data, localUser: {} };
     }
 
     const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId, ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}) };

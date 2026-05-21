@@ -27,6 +27,10 @@ export class Role {
   @Column({ nullable: true })
   shelterId?: string;
 
+  @Index()
+  @Column({ nullable: true, name: 'company_id' })
+  companyId?: string;
+
   @Column()
   name: string;
 

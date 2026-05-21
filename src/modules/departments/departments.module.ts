@@ -6,12 +6,13 @@ import { DepartmentsService } from './departments.service';
 import { DepartmentCronService } from './departments-cron.service';
 import { Department } from './entities/department.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
+import { Room } from '../rooms/entities/room.entity';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
 import { YunattLoggerService } from '../../common/services/yunatt-logger.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Department, Shelter, ApiSyncLog]),
+    TypeOrmModule.forFeature([Department, Shelter, Room, ApiSyncLog]),
     HttpModule.register({ timeout: 5000, maxRedirects: 5 }),
   ],
   controllers: [DepartmentsController],

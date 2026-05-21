@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Department } from './entities/department.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
+import { Room } from '../rooms/entities/room.entity';
 import { CreateDepartmentDto } from './dto/create-department.dto';
 import { BulkCreateDepartmentDto } from './dto/bulk-create-department.dto';
 import { CompanyCreateDepartmentDto } from './dto/company-create-department.dto';
@@ -15,6 +16,7 @@ export class DepartmentsService {
     constructor(
         @InjectRepository(Department) private departmentRepo: Repository<Department>,
         @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
+        @InjectRepository(Room) private roomRepo: Repository<Room>,
     ) { }
 
     async create(createDepartmentDto: CreateDepartmentDto, shelterId?: string, user?: JwtUserLike) {
@@ -140,18 +142,23 @@ export class DepartmentsService {
     async getPendingFacilities(): Promise<{
         statusCode: number;
         message: string;
-        data: { shelterId: string; facilityName: string; pendingCount: number }[];
+        data: { shelterId: string; facilityName: string; facilityCode: string; companyName: string; pendingCount: number }[];
     }> {
         const rows = await this.departmentRepo
             .createQueryBuilder('d')
             .select('d.shelterId', 'shelterId')
             .addSelect('s.name', 'facilityName')
+            .addSelect('s.code', 'facilityCode')
+            .addSelect("CONCAT(au.firstName, ' ', au.lastName)", 'companyName')
             .addSelect('COUNT(d.id)', 'pendingCount')
             .innerJoin(Shelter, 's', 's.id::text = d.shelterId')
+            .leftJoin('auth_users', 'au', 'd.company_id = au.id')
             .where('d.departmentId IS NULL')
             .andWhere('d.shelterId IS NOT NULL')
             .groupBy('d.shelterId')
             .addGroupBy('s.name')
+            .addGroupBy('s.code')
+            .addGroupBy("CONCAT(au.firstName, ' ', au.lastName)")
             .getRawMany();
 
         return {
@@ -160,6 +167,8 @@ export class DepartmentsService {
             data: rows.map((r) => ({
                 shelterId: r.shelterId,
                 facilityName: r.facilityName ?? r.shelterId,
+                facilityCode: r.facilityCode ?? '',
+                companyName: r.companyName?.trim() || 'N/A',
                 pendingCount: Number(r.pendingCount),
             })),
         };
@@ -169,24 +178,30 @@ export class DepartmentsService {
      * Returns all pending departments (departmentId IS NULL) for a given shelterId.
      * Used by the admin "Department Requests" page when viewing a facility's requests.
      */
-    async getPendingDepartmentsByFacility(shelterId: string): Promise<{ statusCode: number; message: string; data: Department[] }> {
-        const depts = await this.departmentRepo.find({
-            where: { shelterId, departmentId: undefined },
-            order: { createdAt: 'DESC' },
-        });
-
-        // TypeORM `undefined` in where clause is ignored — use QueryBuilder for IS NULL
+    async getPendingDepartmentsByFacility(shelterId: string): Promise<{ statusCode: number; message: string; data: any[] }> {
         const pending = await this.departmentRepo
             .createQueryBuilder('d')
+            .leftJoin('auth_users', 'au', 'd.company_id = au.id')
+            .select([
+                'd.id', 'd.name', 'd.code', 'd.phone', 'd.remark',
+                'd.shelterId', 'd.companyId', 'd.departmentId',
+                'd.createdAt', 'd.updatedAt',
+            ])
+            .addSelect("CONCAT(au.firstName, ' ', au.lastName)", 'companyName')
             .where('d.shelterId = :shelterId', { shelterId })
             .andWhere('d.departmentId IS NULL')
             .orderBy('d.createdAt', 'DESC')
-            .getMany();
+            .getRawAndEntities();
+
+        const data = pending.entities.map((e, i) => ({
+            ...e,
+            companyName: pending.raw[i]?.companyName?.trim() || 'N/A',
+        }));
 
         return {
             statusCode: 200,
             message: 'Pending departments fetched successfully',
-            data: pending,
+            data,
         };
     }
 
@@ -195,7 +210,26 @@ export class DepartmentsService {
     }
 
     async findByCustomerId(customerId: number) {
-        return this.departmentRepo.find({ where: { customerId }, order: { name: 'ASC' } });
+        const departments = await this.departmentRepo.find({ where: { customerId }, order: { name: 'ASC' } });
+
+        // Find shelters with this customerId, then fetch their rooms
+        const shelters = await this.shelterRepo.find({
+            where: { customerId: String(customerId) },
+            select: ['id', 'name', 'code'],
+        });
+
+        let rooms: Room[] = [];
+        if (shelters.length > 0) {
+            const shelterIds = shelters.map(s => s.id);
+            rooms = await this.roomRepo
+                .createQueryBuilder('r')
+                .where('r.shelterId IN (:...shelterIds)', { shelterIds })
+                .andWhere('r.deletedAt IS NULL')
+                .orderBy('r.roomNumber', 'ASC')
+                .getMany();
+        }
+
+        return { departments, rooms };
     }
 
     /**

@@ -1,5 +1,5 @@
-import { IsString, IsNotEmpty, IsArray, IsEmail } from 'class-validator';
-import { ApiProperty } from '@nestjs/swagger';
+import { IsString, IsNotEmpty, IsArray, IsEmail, IsOptional } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateAnnouncementDto {
     @ApiProperty({ example: 'Shelter closed this Sunday', description: 'Email subject line' })
@@ -17,4 +17,9 @@ export class CreateAnnouncementDto {
     @IsEmail({}, { each: true })
     @IsNotEmpty()
     emails: string[];
+
+    @ApiPropertyOptional({ example: 'shelter-uuid-1234', description: 'Shelter (facility) ID — overrides the shelterId from the JWT token' })
+    @IsString()
+    @IsOptional()
+    shelterId?: string;
 }

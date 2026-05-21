@@ -14,9 +14,15 @@ export class WorkOrderCategoryService {
         private categoryRepo: Repository<WorkOrderCategory>,
     ) { }
 
-    async create(createCategoryDto: CreateWorkOrderCategoryDto, shelterId: string) {
+    async create(createCategoryDto: CreateWorkOrderCategoryDto, shelterId: string, companyId?: string) {
         if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
-        const category = this.categoryRepo.create({ name: createCategoryDto.name, description: createCategoryDto.description, isActive: createCategoryDto.isActive ?? true, shelterId });
+        const category = this.categoryRepo.create({
+            name: createCategoryDto.name,
+            description: createCategoryDto.description,
+            isActive: createCategoryDto.isActive ?? true,
+            shelterId,
+            ...(companyId ? { companyId } : {}),
+        });
         const saved = await this.categoryRepo.save(category);
         this.logger.log(`Work order category created: ${saved.id} for shelter ${shelterId}`);
         return saved;

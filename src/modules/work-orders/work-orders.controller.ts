@@ -40,7 +40,7 @@ export class WorkOrdersController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Create a new work order (shelter and staff only)' })
+  @ApiOperation({ summary: 'Create a new work order. shelterId taken from payload; falls back to token.' })
   @ApiBody({ type: CreateWorkOrderDto })
   @ApiResponse({ status: 201, description: 'Work order created' })
   @ApiResponse({ status: 400, description: 'Shelter ID missing or validation error' })
@@ -48,15 +48,17 @@ export class WorkOrdersController {
   @ApiResponse({ status: 403, description: 'Only shelter and staff users can create work orders' })
   async create(@Body() createWorkOrderDto: CreateWorkOrderDto, @Request() req: any) {
     const userRole = req.user?.role;
-    const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
     const companyId = userRole === 'company' ? req.user?.userId : undefined;
+
+    // Prefer shelterId from payload, fall back to token
+    const shelterId = (createWorkOrderDto as any).shelterId || req.user?.shelterId;
 
     if (userRole !== 'shelter' && userRole !== 'staff' && userRole !== 'team_member' && userRole !== 'company') {
       throw new ForbiddenException('Only shelter and staff users can create work orders');
     }
-    if (!shelterId && userRole !== 'team_member' && userRole !== 'company') {
-      throw new BadRequestException('Shelter ID not found in token');
+    if (!shelterId) {
+      throw new BadRequestException('Shelter ID is required (provide in payload or use a shelter token)');
     }
 
     return this.workOrdersService.create(createWorkOrderDto, shelterId, employeeId, companyId);

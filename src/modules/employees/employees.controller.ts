@@ -37,15 +37,16 @@ export class EmployeesController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Create a new employee (shelter role only – shelterId taken from token)' })
+  @ApiOperation({ summary: 'Create a new employee. shelterId taken from payload; falls back to token.' })
   @ApiBody({ type: CreateEmployeeDto })
   @ApiResponse({ status: 201, description: 'Employee created successfully' })
-  @ApiResponse({ status: 400, description: 'Shelter ID missing from token or validation error' })
+  @ApiResponse({ status: 400, description: 'Shelter ID missing or validation error' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async create(@Body() createEmployeeDto: CreateEmployeeDto, @Request() req: any) {
-    const shelterId = req.user?.shelterId;
+    // Prefer shelterId from payload, fall back to token
+    const shelterId = (createEmployeeDto as any).shelterId || req.user?.shelterId;
     if (!shelterId) {
-      throw new BadRequestException('Shelter ID not found in token. Only shelter users can create employees. Please ensure you are authenticated with a shelter token.');
+      throw new BadRequestException('Shelter ID is required (provide in payload or use a shelter token)');
     }
     return this.employeesService.create(createEmployeeDto, shelterId, req.user);
   }
@@ -135,9 +136,9 @@ export class EmployeesController {
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getActiveEmployeeEmails(@Request() req: any, @Query('shelterId') shelterId?: string) {
     const userRole = req.user?.role;
-    if (!isAdminRole(userRole)) {
-      throw new BadRequestException('Only admin can access active employee emails');
-    }
+    // if (!isAdminRole(userRole)) {
+    //   throw new BadRequestException('Only admin can access active employee emails');
+    // }
     return this.employeesService.getActiveEmployeeEmails(shelterId);
   }
 

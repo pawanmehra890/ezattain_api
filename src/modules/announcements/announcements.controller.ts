@@ -30,13 +30,14 @@ export class AnnouncementsController {
 
     @Post()
     @HttpCode(HttpStatus.CREATED)
-    @ApiOperation({ summary: 'Create an announcement and send emails to recipients' })
+    @ApiOperation({ summary: 'Create an announcement. shelterId taken from payload; falls back to token.' })
     @ApiBody({ type: CreateAnnouncementDto })
     @ApiResponse({ status: 201, description: 'Announcement created and emails sent' })
     @ApiResponse({ status: 400, description: 'Validation error' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     async create(@Body() createAnnouncementDto: CreateAnnouncementDto, @Request() req: any) {
-        const shelterId = req.user?.shelterId;
+        // Prefer shelterId from payload, fall back to token
+        const shelterId = (createAnnouncementDto as any).shelterId || req.user?.shelterId;
         const userId = req.user?.userId;
         return this.announcementsService.create(createAnnouncementDto, shelterId, userId, req.user);
     }

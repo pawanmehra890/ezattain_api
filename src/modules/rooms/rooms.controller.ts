@@ -72,11 +72,13 @@ export class RoomsController {
     @ApiResponse({ status: 400, description: 'Shelter ID missing from token or validation error' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     async createRoomWithBed(@Body() createRoomWithBedDto: CreateRoomWithBedDto, @Request() req: any) {
-        const shelterId = req.user?.shelterId;
-        if (!shelterId) {
-            throw new BadRequestException('Shelter ID not found in token. Only shelter users can create rooms.');
+        const shelterId = createRoomWithBedDto.shelterId || req.user?.shelterId;
+        const userRole = req.user?.role;
+        const companyId = req.user?.userId;
+        if (userRole !='company') {
+            throw new BadRequestException('Only company can create rooms.');
         }
-        return this.roomsService.createRoomWithBed(createRoomWithBedDto, shelterId, req.user);
+        return this.roomsService.createRoomWithBed(createRoomWithBedDto, shelterId, req.user, companyId);
     }
 
     @Post()

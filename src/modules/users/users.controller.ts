@@ -232,19 +232,20 @@ export class UsersController {
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async addUser(@Body() addUserDto: AddUserDto, @Request() req: any) {
     try {
-      const shelterId = req.user?.shelterId;
+      const shelterId = addUserDto.shelterId || req.user?.shelterId;
       const employeeId = req.user?.employeeId;
       const userRole = req.user?.role;
+      const companyId = req.user?.userId;
 
-      if (userRole !== 'shelter' && userRole !== 'staff') {
-        throw new BadRequestException('Only shelter and staff users can add users');
+      if (userRole !== 'shelter' && userRole !== 'staff' && userRole !== 'company')  {
+        throw new BadRequestException('Only Company, shelter and staff users can add users');
       }
 
       if (!shelterId) {
-        throw new BadRequestException('Shelter ID not found in token');
+        throw new BadRequestException('Shelter ID not found in token or payload');
       }
 
-      return await this.usersService.addUser(addUserDto, shelterId, employeeId, req.user);
+      return await this.usersService.addUser(addUserDto, shelterId, employeeId, req.user, companyId);
     } catch (error) {
       throw ApiErrorHandler.handleSyncError(error);
     }

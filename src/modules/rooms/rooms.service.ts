@@ -254,9 +254,9 @@ export class RoomsService {
     return { status: 'success', message: `Room ${room.roomNumber} deleted successfully`, deletedRoom: { roomNumber: room.roomNumber, floor: room.floor, totalBeds: (room.beds || []).length } };
   }
 
-  async createRoomWithBed(createRoomWithBedDto: CreateRoomWithBedDto, shelterId: string, user?: JwtUserLike) {
+  async createRoomWithBed(createRoomWithBedDto: CreateRoomWithBedDto, shelterId: string, user?: JwtUserLike, companyId?: string) {
     if (!shelterId) throw new BadRequestException('Shelter ID is required');
-    const companyId = await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId);
+    const resolvedCompanyId = companyId || await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId);
     if (!createRoomWithBedDto.beds?.length) throw new BadRequestException('At least one bed is required');
 
     const beds = createRoomWithBedDto.beds.map(bed => ({ bedNumber: bed.bedNumber, status: bed.status || 'vacant' }));
@@ -275,7 +275,7 @@ export class RoomsService {
       // Room exists but no bed conflicts — add new beds to existing room
       existing.beds = [...(existing.beds || []), ...beds];
       existing.floor = createRoomWithBedDto.floor;
-      if (companyId) existing.companyId = companyId;
+      if (resolvedCompanyId) existing.companyId = resolvedCompanyId;
       return this.roomRepo.save(existing);
     }
     return this.roomRepo.save(this.roomRepo.create(withCompanyId({
@@ -283,7 +283,7 @@ export class RoomsService {
       floor: createRoomWithBedDto.floor,
       beds,
       shelterId,
-    }, companyId)));
+    }, resolvedCompanyId)));
   }
 
   async addBedToRoom(roomId: string, addBedToRoomDto: AddBedToRoomDto, shelterId?: string) {

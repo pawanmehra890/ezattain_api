@@ -56,6 +56,9 @@ export class Client {
   @Column({ nullable: true })
   createdByEmployeeId?: string;
 
+  @Column({ nullable: true, name: 'company_id' })
+  companyId?: string;
+
   @Column({ default: 'active' })
   status: string;
 

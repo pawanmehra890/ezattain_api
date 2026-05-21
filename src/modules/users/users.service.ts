@@ -255,11 +255,12 @@ export class UsersService {
     };
   }
 
-  async addUser(addUserDto: AddUserDto, shelterId: string, employeeId?: string, user?: JwtUserLike) {
+  async addUser(addUserDto: AddUserDto, shelterId: string, employeeId?: string, user?: JwtUserLike, companyId?: string) {
     await this.checkRateLimit('CLIENTS', shelterId);
     const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
     if (!shelter) throw new BadRequestException(`Shelter ${shelterId} not found`);
-    const companyId = (await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId)) || shelter.companyId || undefined;
+    // Use explicitly passed companyId (current user's userId) first, then fall back to shelter's companyId
+    const resolvedCompanyId = companyId || (await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId)) || shelter.companyId || undefined;
     const { baseUrl, apiToken, customerId } = this.getShelterCredentials(shelter);
     const existing = addUserDto.enrollId != null
       ? await this.userRepo.findOne({ where: { staffUserId: Number(addUserDto.enrollId) } })
@@ -282,7 +283,7 @@ export class UsersService {
     // If user already exists locally, skip Yunatt addUser call (enrollId already registered on device)
     // and just update the local record with any new fields
     if (existing) {
-      const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId, ...(companyId ? { companyId } : {}) };
+      const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId, ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}) };
       Object.assign(existing, userData);
       const updated = await this.userRepo.save(existing);
       return { message: 'User already registered on device — local record updated', localUser: updated };
@@ -299,7 +300,7 @@ export class UsersService {
       }
     }
 
-    const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId, ...(companyId ? { companyId } : {}) };
+    const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId, ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}) };
     const created = await this.userRepo.save(this.userRepo.create(userData));
     return { message: 'User added successfully', externalApiResponse: response.data, localUser: created };
   }

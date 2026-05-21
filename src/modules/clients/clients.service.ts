@@ -50,7 +50,7 @@ export class ClientsService {
     }
   }
 
-  async create(createClientDto: CreateClientDto, employeeId: string) {
+  async create(createClientDto: CreateClientDto, employeeId: string, companyId?: string) {
     if (!employeeId) throw new BadRequestException('Employee ID is required to create a client');
 
     const employee = await this.employeeRepo.findOne({ where: { id: employeeId } });
@@ -70,6 +70,7 @@ export class ClientsService {
       ...createClientDto,
       shelterId: employee.shelterId,
       createdByEmployeeId: employeeId,
+      ...(companyId ? { companyId } : {}),
     }));
   }
 

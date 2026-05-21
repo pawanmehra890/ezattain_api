@@ -43,7 +43,7 @@ export class ClientsController {
       throw new BadRequestException('Employee ID not found in token');
     }
     delete createClientDto.shelterId;
-    return this.clientsService.create(createClientDto, employeeId);
+    return this.clientsService.create(createClientDto, employeeId, req.user?.userId);
   }
 
   @Get()

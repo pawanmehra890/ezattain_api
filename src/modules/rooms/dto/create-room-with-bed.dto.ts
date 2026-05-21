@@ -32,4 +32,9 @@ export class CreateRoomWithBedDto {
     @ValidateNested({ each: true })
     @Type(() => BedDto)
     beds: BedDto[];
+
+    @ApiPropertyOptional({ example: 'a59fd7fb-7656-495b-85fb-ca5852eea971', description: 'Shelter UUID (taken from JWT if not provided)' })
+    @IsString()
+    @IsOptional()
+    shelterId?: string;
 }

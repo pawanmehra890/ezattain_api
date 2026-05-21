@@ -72,10 +72,11 @@ export class WorkOrderCategoryController {
     @Query('customerId') queryCustomerId?: string,
   ) {
     let shelterId = req.user?.shelterId || queryShelterId;
+    let customerId = req.user?.userId || queryCustomerId;
 
     // Resolve shelterId from customerId when provided
-    if (!shelterId && queryCustomerId) {
-      const cid = parseInt(queryCustomerId, 10);
+    if (!shelterId && customerId) {
+      const cid = parseInt(customerId, 10);
       if (!isNaN(cid)) {
         const shelter = await this.shelterRepo.findOne({
           where: { customerId: String(cid) },
@@ -85,9 +86,10 @@ export class WorkOrderCategoryController {
       }
     }
 
-    if (!shelterId) throw new BadRequestException('Shelter ID not found — provide shelterId, customerId, or use a shelter token');
+    //if (!shelterId) throw new BadRequestException('Shelter ID not found — provide shelterId, customerId, or use a shelter token');
     return this.workOrderCategoryService.findAll(shelterId);
   }
+
 
   @Get(':id')
   @HttpCode(HttpStatus.OK)

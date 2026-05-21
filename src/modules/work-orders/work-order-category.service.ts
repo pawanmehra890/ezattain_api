@@ -28,16 +28,16 @@ export class WorkOrderCategoryService {
         return saved;
     }
 
-    async findAll(shelterId: string) {
-        if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
-        const [data, total] = await this.categoryRepo.findAndCount({ where: { shelterId }, order: { createdAt: 'DESC' } });
+    async findAll(shelterId?: string) {
+        const where: any = shelterId ? { shelterId } : {};
+        const [data, total] = await this.categoryRepo.findAndCount({ where, order: { createdAt: 'DESC' } });
         const active = data.filter(c => c.isActive).length;
         return { data, total, active, inactive: total - active };
     }
 
-    async findActiveCategories(shelterId: string): Promise<WorkOrderCategory[]> {
-        if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
-        return this.categoryRepo.find({ where: { shelterId, isActive: true }, order: { name: 'ASC' } });
+    async findActiveCategories(shelterId?: string): Promise<WorkOrderCategory[]> {
+        const where: any = shelterId ? { shelterId, isActive: true } : { isActive: true };
+        return this.categoryRepo.find({ where, order: { name: 'ASC' } });
     }
 
     async findOne(id: string, shelterId: string) {

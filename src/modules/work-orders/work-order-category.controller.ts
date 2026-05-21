@@ -47,36 +47,32 @@ export class WorkOrderCategoryController {
 
   @Get('active')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Get all active work order categories for the current shelter' })
-  @ApiQuery({ name: 'shelterId', required: false, description: 'Shelter ID (admin override)' })
+  @ApiOperation({ summary: 'Get all active work order categories. Optionally filter by shelterId.' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Shelter ID (optional)' })
   @ApiResponse({ status: 200, description: 'Array of active categories' })
-  @ApiResponse({ status: 400, description: 'Shelter ID missing' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findActive(@Request() req: any, @Query('shelterId') queryShelterId?: string) {
-    const shelterId = req.user?.shelterId || queryShelterId;
-    if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
+    const shelterId = req.user?.shelterId || queryShelterId || undefined;
     return this.workOrderCategoryService.findActiveCategories(shelterId);
   }
 
   @Get()
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Get all work order categories. Pass shelterId or customerId to filter.' })
-  @ApiQuery({ name: 'shelterId', required: false, description: 'Shelter ID (direct filter)' })
+  @ApiOperation({ summary: 'Get all work order categories. Optionally filter by shelterId or customerId.' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Shelter ID (optional)' })
   @ApiQuery({ name: 'customerId', required: false, description: 'Numeric customer ID — resolves to the matching shelter' })
   @ApiResponse({ status: 200, description: 'Array of all categories' })
-  @ApiResponse({ status: 400, description: 'Shelter ID missing' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findAll(
     @Request() req: any,
     @Query('shelterId') queryShelterId?: string,
     @Query('customerId') queryCustomerId?: string,
   ) {
-    let shelterId = req.user?.shelterId || queryShelterId;
-    let customerId = req.user?.userId || queryCustomerId;
+    let shelterId = req.user?.shelterId || queryShelterId || undefined;
 
     // Resolve shelterId from customerId when provided
-    if (!shelterId && customerId) {
-      const cid = parseInt(customerId, 10);
+    if (!shelterId && queryCustomerId) {
+      const cid = parseInt(queryCustomerId, 10);
       if (!isNaN(cid)) {
         const shelter = await this.shelterRepo.findOne({
           where: { customerId: String(cid) },
@@ -86,10 +82,8 @@ export class WorkOrderCategoryController {
       }
     }
 
-    //if (!shelterId) throw new BadRequestException('Shelter ID not found — provide shelterId, customerId, or use a shelter token');
     return this.workOrderCategoryService.findAll(shelterId);
   }
-
 
   @Get(':id')
   @HttpCode(HttpStatus.OK)

@@ -183,6 +183,20 @@ export class SheltersController {
     return this.sheltersService.findByCode(code);
   }
 
+  @Get('check-code/:code')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Check if a facility code (Facility ID) is already taken' })
+  @ApiParam({ name: 'code', description: '3-digit facility code to check', example: '001' })
+  @ApiQuery({ name: 'excludeId', required: false, description: 'Shelter UUID to exclude from the check (for edit mode)' })
+  @ApiResponse({ status: 200, description: '{ available: boolean, conflictName?: string }' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async checkCode(
+    @Param('code') code: string,
+    @Query('excludeId') excludeId?: string,
+  ) {
+    return this.sheltersService.checkCodeAvailability(code, excludeId);
+  }
+
   @Put(':id/credentials')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Update shelter login email and password (admin only)' })

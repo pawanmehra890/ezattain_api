@@ -62,11 +62,11 @@ export class CreateShelterDto {
     @IsOptional()
     dhsid?: string;
 
-    @ApiPropertyOptional({ example: '10001 / 400001 / K1A 0B1', description: 'ZIP code or Pincode (3–10 alphanumeric characters)' })
+    @ApiPropertyOptional({ example: '10001234', description: 'ZIP code or Pincode (3–8 digits)' })
     @IsString()
     @IsOptional()
-    @MaxLength(10)
-    @Matches(/^[A-Za-z0-9\s-]{3,10}$/, { message: 'Zip Code / Pincode must be 3–10 alphanumeric characters' })
+    @MaxLength(8)
+    @Matches(/^\d{3,8}$/, { message: 'Zip Code / Pincode must be between 3 and 8 digits' })
     zipCode?: string;
 
     @ApiPropertyOptional({ example: 'billing@shelter.org', description: 'Billing contact email' })

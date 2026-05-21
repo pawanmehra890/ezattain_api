@@ -33,7 +33,7 @@ export class RolesController {
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Create a new role with permissions (admin or shelter)' })
+  @ApiOperation({ summary: 'Create a new role with permissions (admin, shelter, or company)' })
   @ApiBody({ type: CreateRoleDto })
   @ApiResponse({ status: 201, description: 'Role created successfully' })
   @ApiResponse({ status: 400, description: 'Validation error or insufficient permissions' })
@@ -41,27 +41,30 @@ export class RolesController {
   async create(@Body() dto: CreateRoleDto, @Request() req: any) {
     const role = req.user?.role;
     if (!isAdminRole(role) && role !== 'shelter' && role !== 'company') {
-      throw new BadRequestException('Only admin or shelter users can manage roles');
+      throw new BadRequestException('Only admin, shelter, or company users can manage roles');
     }
-    // shelter/company users scope roles to their own shelterId; admin creates global roles (no shelterId)
     const shelterId = role === 'shelter' ? req.user?.shelterId : undefined;
-    return this.rolesService.create(dto, shelterId);
+    const companyId = role === 'company' ? req.user?.userId : undefined;
+    return this.rolesService.create(dto, shelterId, companyId);
   }
 
   @Get()
-  @ApiOperation({ summary: 'List roles — shelter users see only their own; admin sees all' })
+  @ApiOperation({ summary: 'List roles — shelter users see only their own; company sees only their own; admin sees all' })
   @ApiResponse({ status: 200, description: 'Array of roles' })
   async findAll(@Request() req: any) {
     const role = req.user?.role;
-    // Admin and company see all roles (no shelterId filter)
-    if (isAdminRole(role) || role === 'company') {
-      return this.rolesService.findAll(undefined);
+    if (isAdminRole(role)) {
+      return this.rolesService.findAll(undefined, undefined);
+    }
+    if (role === 'company') {
+      const companyId: string | undefined = req.user?.userId;
+      return this.rolesService.findAll(undefined, companyId);
     }
     const shelterId: string | undefined = req.user?.shelterId;
     if (!shelterId) {
       throw new BadRequestException('Unable to determine shelter context for this user');
     }
-    return this.rolesService.findAll(shelterId);
+    return this.rolesService.findAll(shelterId, undefined);
   }
 
   @Get('my-permissions')
@@ -97,10 +100,11 @@ export class RolesController {
   async findOne(@Param('id') id: string, @Request() req: any) {
     const role = req.user?.role;
     if (!isAdminRole(role) && role !== 'shelter' && role !== 'company') {
-      throw new BadRequestException('Only admin or shelter users can view roles');
+      throw new BadRequestException('Only admin, shelter, or company users can view roles');
     }
     const shelterId = role === 'shelter' ? req.user?.shelterId : undefined;
-    return this.rolesService.findOne(id, shelterId);
+    const companyId = role === 'company' ? req.user?.userId : undefined;
+    return this.rolesService.findOne(id, shelterId, companyId);
   }
 
   @Patch(':id')
@@ -116,10 +120,11 @@ export class RolesController {
   ) {
     const role = req.user?.role;
     if (!isAdminRole(role) && role !== 'shelter' && role !== 'company') {
-      throw new BadRequestException('Only admin or shelter users can update roles');
+      throw new BadRequestException('Only admin, shelter, or company users can update roles');
     }
-    const shelterId = (role === 'shelter' || role === 'company') ? req.user?.shelterId : undefined;
-    return this.rolesService.update(id, dto, shelterId);
+    const shelterId = role === 'shelter' ? req.user?.shelterId : undefined;
+    const companyId = role === 'company' ? req.user?.userId : undefined;
+    return this.rolesService.update(id, dto, shelterId, companyId);
   }
 
   @Delete(':id')
@@ -130,9 +135,10 @@ export class RolesController {
   async remove(@Param('id') id: string, @Request() req: any) {
     const role = req.user?.role;
     if (!isAdminRole(role) && role !== 'shelter' && role !== 'company') {
-      throw new BadRequestException('Only admin or shelter users can delete roles');
+      throw new BadRequestException('Only admin, shelter, or company users can delete roles');
     }
-    const shelterId = (role === 'shelter' || role === 'company') ? req.user?.shelterId : undefined;
-    return this.rolesService.remove(id, shelterId);
+    const shelterId = role === 'shelter' ? req.user?.shelterId : undefined;
+    const companyId = role === 'company' ? req.user?.userId : undefined;
+    return this.rolesService.remove(id, shelterId, companyId);
   }
 }

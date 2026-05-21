@@ -58,4 +58,9 @@ export class CreateWorkOrderDto {
   @IsEmail({}, { each: true })
   @IsOptional()
   emails?: string[];
+
+  @ApiPropertyOptional({ example: 'shelter-uuid-1234', description: 'Shelter (facility) ID — overrides the shelterId from the JWT token' })
+  @IsString()
+  @IsOptional()
+  shelterId?: string;
 }

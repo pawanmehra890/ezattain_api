@@ -40,6 +40,14 @@ export class SheltersService {
           const existing = await this.shelterRepo.findOne({ where: { dhsid: createShelterDto.dhsid } });
           if (existing) throw new ConflictException(`Shelter with DHSID ${createShelterDto.dhsid} already exists`);
         }
+        if (createShelterDto.token && createShelterDto.token !== shelter.token) {
+          const existing = await this.shelterRepo.findOne({ where: { token: createShelterDto.token } });
+          if (existing && existing.id !== shelter.id) throw new ConflictException(`This API token is already assigned to shelter "${existing.name}"`);
+        }
+        if (createShelterDto.customerId && createShelterDto.customerId !== shelter.customerId) {
+          const existing = await this.shelterRepo.findOne({ where: { customerId: createShelterDto.customerId } });
+          if (existing && existing.id !== shelter.id) throw new ConflictException(`This customer ID is already assigned to shelter "${existing.name}"`);
+        }
 
         const fields = ['name', 'code', 'address', 'city', 'phone', 'state', 'country', 'token', 'customerId', 'isActive', 'dhsid', 'zipCode', 'billingEmail', 'organisationId', 'companyId'] as const;
         for (const f of fields) { if (createShelterDto[f] !== undefined) (shelter as any)[f] = createShelterDto[f]; }
@@ -60,6 +68,14 @@ export class SheltersService {
       if (createShelterDto.dhsid) {
         const existingDhsid = await this.shelterRepo.findOne({ where: { dhsid: createShelterDto.dhsid } });
         if (existingDhsid) throw new ConflictException(`Shelter with DHSID ${createShelterDto.dhsid} already exists`);
+      }
+      if (createShelterDto.token) {
+        const existingToken = await this.shelterRepo.findOne({ where: { token: createShelterDto.token } });
+        if (existingToken) throw new ConflictException(`This API token is already assigned to shelter "${existingToken.name}"`);
+      }
+      if (createShelterDto.customerId) {
+        const existingCustomer = await this.shelterRepo.findOne({ where: { customerId: createShelterDto.customerId } });
+        if (existingCustomer) throw new ConflictException(`This customer ID is already assigned to shelter "${existingCustomer.name}"`);
       }
 
       const shelterData: Partial<Shelter> = { name: createShelterDto.name, code: createShelterDto.code, role: 'shelter', isActive: createShelterDto.isActive ?? true };
@@ -165,6 +181,20 @@ export class SheltersService {
   }
 
   async findByCode(code: string) { return this.shelterRepo.createQueryBuilder('s').select(['s.id', 's.name', 's.code', 's.email', 's.isActive', 's.logo']).where('s.code = :code', { code }).getOne(); }
+
+  async checkCodeAvailability(code: string, excludeId?: string): Promise<{ available: boolean; conflictName?: string }> {
+    const qb = this.shelterRepo.createQueryBuilder('s')
+      .select(['s.id', 's.name', 's.code'])
+      .where('s.code = :code', { code });
+    if (excludeId) {
+      qb.andWhere('s.id != :excludeId', { excludeId });
+    }
+    const existing = await qb.getOne();
+    if (existing) {
+      return { available: false, conflictName: existing.name };
+    }
+    return { available: true };
+  }
 
   async findByEmail(email: string) { return this.shelterRepo.createQueryBuilder('s').select(['s.id', 's.name', 's.email', 's.role', 's.isActive', 's.shelterId']).where('s.email = :email', { email }).getOne(); }
 

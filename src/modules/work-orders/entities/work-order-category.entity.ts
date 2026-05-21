@@ -23,6 +23,9 @@ export class WorkOrderCategory {
   @Column()
   shelterId: string;
 
+  @Column({ nullable: true, name: 'company_id' })
+  companyId?: string;
+
   @CreateDateColumn()
   createdAt: Date;
 

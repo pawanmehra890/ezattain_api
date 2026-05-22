@@ -10,6 +10,7 @@ import {
   HttpCode,
   HttpStatus,
   BadRequestException,
+  Query
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam } from '@nestjs/swagger';
 import { WorkOrderEmailService } from './work-order-email-template.service';
@@ -29,10 +30,11 @@ export class WorkOrderEmailController {
   @ApiResponse({ status: 201, description: 'Email address created' })
   @ApiResponse({ status: 400, description: 'Shelter ID missing or validation error' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async create(@Body() createEmailDto: CreateWorkOrderEmailDto, @Request() req: any) {
-    const shelterId = req.user?.shelterId;
-    if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
-    return this.workOrderEmailService.create(createEmailDto, shelterId);
+  async create(@Body() createEmailDto: CreateWorkOrderEmailDto, @Request() req: any, @Query('shelterId') queryShelterID?: string) {
+    const shelterId = queryShelterID || req.shelterId;
+    if (!shelterId) throw new BadRequestException('Shelter ID not found');
+    const userId = req.user?.userId || req.user?.id;
+    return this.workOrderEmailService.create(createEmailDto, shelterId, userId);
   }
 
   @Get('category/:categoryId')
@@ -54,10 +56,9 @@ export class WorkOrderEmailController {
   @ApiResponse({ status: 200, description: 'Array of email address records' })
   @ApiResponse({ status: 400, description: 'Shelter ID missing' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async findAll(@Request() req: any) {
-    const shelterId = req.user?.shelterId;
-    if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
-    return this.workOrderEmailService.findAll(shelterId);
+  async findAll(@Request() req: any,@Query('shelterId') shelterId?: string) {
+    //if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
+    return this.workOrderEmailService.findAll(req.user?.userId, shelterId);
   }
 
   @Get(':id')
@@ -86,7 +87,7 @@ export class WorkOrderEmailController {
     @Body() updateEmailDto: UpdateWorkOrderEmailDto,
     @Request() req: any,
   ) {
-    const shelterId = req.user?.shelterId;
+    const shelterId = updateEmailDto?.shelterId;
     if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
     return this.workOrderEmailService.update(id, updateEmailDto, shelterId);
   }

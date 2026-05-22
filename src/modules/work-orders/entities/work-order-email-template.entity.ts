@@ -31,4 +31,8 @@ export class WorkOrderEmail {
 
   @UpdateDateColumn()
   updatedAt: Date;
+
+  @Column({ nullable: true, name: 'company_id' })
+  companyId?: string;
+
 }

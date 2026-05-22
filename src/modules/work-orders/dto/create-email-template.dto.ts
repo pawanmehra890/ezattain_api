@@ -21,4 +21,9 @@ export class CreateWorkOrderEmailDto {
   @IsString()
   @IsOptional()
   categoryId?: string;
+
+
+  @IsString()
+  @IsOptional()
+  shelterId: string;
 }

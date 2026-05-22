@@ -14,7 +14,7 @@ export class WorkOrderEmailService {
         private emailRepo: Repository<WorkOrderEmail>,
     ) { }
 
-    async create(createEmailDto: CreateWorkOrderEmailDto, shelterId: string) {
+    async create(createEmailDto: CreateWorkOrderEmailDto, shelterId: string, companyId?: string) {
         if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
         const record = this.emailRepo.create({
             email: createEmailDto.email,
@@ -22,15 +22,22 @@ export class WorkOrderEmailService {
             name: createEmailDto.name,
             shelterId,
             categoryId: createEmailDto.categoryId || undefined,
+            companyId: companyId || undefined,
         });
         const saved = await this.emailRepo.save(record);
         this.logger.log(`Work order email created: ${saved.id} for shelter ${shelterId}`);
         return saved;
     }
 
-    async findAll(shelterId: string) {
-        if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
-        const [data, total] = await this.emailRepo.findAndCount({ where: { shelterId }, order: { createdAt: 'DESC' } });
+    async findAll(userId: string, shelterId?: string) {
+        //if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
+        let data: WorkOrderEmail[];
+        let total: number;
+        if (shelterId) {
+            [data, total] = await this.emailRepo.findAndCount({ where: { shelterId, companyId: userId }, order: { createdAt: 'DESC' } });
+        } else {
+            [data, total] = await this.emailRepo.findAndCount({ where: { shelterId }, order: { createdAt: 'DESC' } });
+        }
         const active = data.filter(e => e.isActive).length;
         return { data, total, active, inactive: total - active };
     }

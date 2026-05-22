@@ -10,7 +10,6 @@ import { StaffUser } from '../users/entities/user.entity';
 import { Employee } from '../employees/entities/employee.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { ClientPass } from '../passes/entities/client-pass.entity';
-import { resolveCompanyIdForInsert } from '../../common/utils/company-scope.utils';
 
 @Injectable()
 export class CheckInCheckOutService {
@@ -84,9 +83,10 @@ export class CheckInCheckOutService {
   }
 
   async getBedsByRoomNumber(roomNumber: string, shelterId?: string) {
-    if (!shelterId) throw new BadRequestException('Shelter ID is required.');
-    const room = await this.roomRepo.findOne({ where: { roomNumber, shelterId } });
-    if (!room) throw new NotFoundException(`Room ${roomNumber} not found for this shelter`);
+    const room = shelterId
+      ? await this.roomRepo.findOne({ where: { roomNumber, shelterId } })
+      : await this.roomRepo.findOne({ where: { roomNumber } });
+    if (!room) throw new NotFoundException(`Room ${roomNumber} not found${shelterId ? ' for this shelter' : ''}`);
     const allBeds = room.beds.map((bed: any) => ({
       bedNumber: this.convertBedNumberToLetter(bed.bedNumber),
       status: bed.assignedUserId ? 'occupied' : (bed.status || 'vacant'),
@@ -97,14 +97,17 @@ export class CheckInCheckOutService {
   }
 
   async getUserDetailsByBed(roomNumber: string, bedNumber: string, shelterId?: string) {
-    if (!shelterId) throw new BadRequestException('Shelter ID is required.');
-    const room = await this.roomRepo.findOne({ where: { roomNumber, shelterId } });
+    const room = shelterId
+      ? await this.roomRepo.findOne({ where: { roomNumber, shelterId } })
+      : await this.roomRepo.findOne({ where: { roomNumber } });
     if (!room) throw new NotFoundException(`Room ${roomNumber} not found`);
     const numericBedNumber = this.convertBedNumberToNumeric(bedNumber);
     const bed = room.beds.find((b: any) => b.bedNumber === numericBedNumber || b.bedNumber === bedNumber);
     if (!bed) throw new NotFoundException(`Bed ${bedNumber} not found in room ${roomNumber}`);
     if (!bed.assignedUserId) return { bedNumber: this.convertBedNumberToLetter(bed.bedNumber), status: bed.status || 'vacant', assignedUser: null, message: 'This bed is not assigned to any user' };
-    const user = await this.userRepo.findOne({ where: { enrollId: String(bed.assignedUserId), shelterId } });
+    const user = shelterId
+      ? await this.userRepo.findOne({ where: { enrollId: String(bed.assignedUserId), shelterId } })
+      : await this.userRepo.findOne({ where: { enrollId: String(bed.assignedUserId) } });
     if (!user) throw new NotFoundException(`User with enrollId ${bed.assignedUserId} not found`);
     return { bedNumber: this.convertBedNumberToLetter(bed.bedNumber), status: 'occupied', assignedUser: { enrollId: user.enrollId, staffNumber: user.staffNumber, name: user.name, departmentId: user.departmentId, email: user.email, phone: user.phone } };
   }
@@ -129,7 +132,6 @@ export class CheckInCheckOutService {
     const creatorInfo = await this.getCreatorInfo(requestUser);
     const passCoverage = await this.getPassCoverageForArrival(checkInDto.enrollId, shelterId, attendanceTime);
     const uniqueId = Date.now();
-    const companyId = await resolveCompanyIdForInsert(this.shelterRepo, requestUser, room.shelterId);
 
     const attendanceRecord = this.attendanceRepo.create({
       attendanceId: uniqueId, staffId: checkInDto.enrollId, staffNumber: user.staffNumber || String(checkInDto.enrollId),
@@ -138,7 +140,6 @@ export class CheckInCheckOutService {
       inout: 0, mode: undefined, event: 0, source: 'manual',
       roomNumber: checkInDto.roomNumber, bedNumber: bed.bedNumber,
       deptId: user.departmentId, customerId: user.customerId, shelterId: room.shelterId,
-      companyId,
       createdByType: creatorInfo.createdByType, createdById: creatorInfo.createdById, createdByName: creatorInfo.createdByName,
       remark: passCoverage === null ? 'curfew' : undefined,
     });
@@ -165,7 +166,6 @@ export class CheckInCheckOutService {
     const attendanceTime = checkOutDto.attendanceTime ? new Date(checkOutDto.attendanceTime) : new Date();
     const creatorInfo = await this.getCreatorInfo(requestUser);
     const uniqueId = Date.now();
-    const companyId = await resolveCompanyIdForInsert(this.shelterRepo, requestUser, room.shelterId);
 
     const attendanceRecord = this.attendanceRepo.create({
       attendanceId: uniqueId, staffId: checkOutDto.enrollId, staffNumber: user.staffNumber || String(checkOutDto.enrollId),
@@ -174,7 +174,6 @@ export class CheckInCheckOutService {
       inout: 1, mode: undefined, event: 0, source: 'manual',
       roomNumber: checkOutDto.roomNumber, bedNumber: bed.bedNumber,
       deptId: user.departmentId, customerId: user.customerId, shelterId: room.shelterId,
-      companyId,
       createdByType: creatorInfo.createdByType, createdById: creatorInfo.createdById, createdByName: creatorInfo.createdByName,
     });
     await this.attendanceRepo.save(attendanceRecord);

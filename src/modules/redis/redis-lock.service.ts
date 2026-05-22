@@ -34,6 +34,15 @@ export class RedisLockService implements OnModuleDestroy {
   }
 
   /**
+   * Check whether a sync lock is currently held (without acquiring).
+   */
+  async isLockHeld(module: string): Promise<boolean> {
+    const key = `${this.LOCK_PREFIX}:${module}`;
+    const val = await this.redis.get(key);
+    return val !== null;
+  }
+
+  /**
    * Release a distributed lock.
    */
   async releaseLock(module: string): Promise<void> {

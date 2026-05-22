@@ -14,7 +14,7 @@ import { YunattLoggerService } from '../../common/services/yunatt-logger.service
 @Module({
   imports: [
     TypeOrmModule.forFeature([Department, Shelter, Room, WorkOrderCategory, ApiSyncLog]),
-    HttpModule.register({ timeout: 5000, maxRedirects: 5 }),
+    HttpModule.register({ timeout: 120000, maxRedirects: 5 }),
   ],
   controllers: [DepartmentsController],
   providers: [DepartmentsService, DepartmentCronService, YunattLoggerService],

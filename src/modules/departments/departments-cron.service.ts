@@ -195,11 +195,15 @@ export class DepartmentCronService {
     }
 
 
+    async isSyncRunning(): Promise<boolean> {
+        return this.redisLock.isLockHeld(this.MODULE);
+    }
+
     async triggerSync(shelterId?: string, userId?: string) {
         const locked = await this.redisLock.acquireLock(this.MODULE, 600);
         if (!locked) {
             this.logger.warn(`[Manual] Departments sync already running — skipping manual trigger.`);
-            return;
+            throw new Error('Sync is already running — please wait for it to complete.');
         }
         try {
             if (shelterId) {

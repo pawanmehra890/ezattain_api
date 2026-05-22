@@ -160,7 +160,9 @@ export class DevicesController {
         try {
             if (!isAdminRole(req.user?.role)) throw new UnauthorizedException('Only admin users can delete devices');
             if (!series) throw new BadRequestException('Series parameter is required');
-            return await this.devicesService.hardDeleteDevice(series);
+            const deletedBy = req.user?.userId || req.user?.id;
+            if (!deletedBy) throw new BadRequestException('User ID not found in token');
+            return await this.devicesService.hardDeleteDevice(series, deletedBy);
         } catch (error) {
             throw ApiErrorHandler.handleSyncError(error);
         }

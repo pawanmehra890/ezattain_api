@@ -5,6 +5,7 @@ import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
 import { Device } from './entities/device.entity';
+import { DeviceDeleteLog } from './entities/device-delete-log.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
 import { AddDeviceDto } from './dto/add-device.dto';
@@ -19,6 +20,7 @@ export class DevicesService {
 
   constructor(
     @InjectRepository(Device) private deviceRepo: Repository<Device>,
+    @InjectRepository(DeviceDeleteLog) private deviceDeleteLogRepo: Repository<DeviceDeleteLog>,
     @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
     @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
     private readonly httpService: HttpService,
@@ -213,16 +215,47 @@ export class DevicesService {
     return { message: 'Device updated successfully', device: enriched };
   }
 
-  async hardDeleteDevice(series: string) {
+  async hardDeleteDevice(series: string, deletedBy: string) {
+    if (!deletedBy) throw new BadRequestException('Deleted by user ID is required');
+
     const device = await this.deviceRepo.findOne({ where: { series } });
     if (!device) throw new NotFoundException(`Device with series ${series} not found`);
+
     let shelterName = 'Unknown Shelter';
     if (device.shelterId) {
       const shelter = await this.shelterRepo.findOne({ where: { id: device.shelterId } });
       if (shelter) shelterName = shelter.name;
     }
+
+    const deleteLog = this.deviceDeleteLogRepo.create({
+      series: device.series,
+      type: device.type,
+      name: device.name,
+      departmentIds: device.departmentIds ?? [],
+      modelname: device.modelname,
+      customerId: device.customerId,
+      location: device.location,
+      machineType: device.machineType,
+      machineFor: device.machineFor,
+      shelterId: device.shelterId,
+      companyId: device.companyId,
+      deletedBy,
+    });
+    await this.deviceDeleteLogRepo.save(deleteLog);
+
     await this.deviceRepo.remove(device);
-    return { message: 'Device permanently deleted', deletedDevice: { series: device.series, name: device.name, shelterId: device.shelterId, shelterName, customerId: device.customerId } };
+    this.logger.log(`Device ${series} deleted by admin ${deletedBy}`);
+
+    return {
+      message: 'Device permanently deleted',
+      deletedDevice: {
+        series: device.series,
+        name: device.name,
+        shelterId: device.shelterId,
+        shelterName,
+        customerId: device.customerId,
+      },
+    };
   }
 
   async requestDeleteDevice(series: string) {

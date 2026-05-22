@@ -225,11 +225,11 @@ export class DevicesService {
     return { message: 'Device permanently deleted', deletedDevice: { series: device.series, name: device.name, shelterId: device.shelterId, shelterName, customerId: device.customerId } };
   }
 
-  async requestDeleteDevice(series: string, shelterId: string) {
-    const device = await this.deviceRepo.findOne({ where: { series, shelterId } });
+  async requestDeleteDevice(series: string) {
+    const device = await this.deviceRepo.findOne({ where: { series } });
     if (!device) throw new NotFoundException(`Device with series ${series} not found in your shelter`);
-    const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
-    if (!shelter) throw new BadRequestException(`Shelter ${shelterId} not found`);
+    const shelter = await this.shelterRepo.findOne({ where: { id: device.shelterId } });
+    if (!shelter) throw new BadRequestException(`Shelter ${device.shelterId} not found`);
 
     try {
       await this.emailService.sendDeviceDeletionRequestEmail(
@@ -237,7 +237,7 @@ export class DevicesService {
         shelter.code,
         device.name,
         device.series,
-        shelterId,
+        device.shelterId,
       );
     } catch (emailError) {
       this.logger.error(`Failed to send delete request email: ${emailError.message}`);

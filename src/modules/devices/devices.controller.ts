@@ -140,10 +140,10 @@ export class DevicesController {
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     async requestDeleteDevice(@Param('series') series: string, @Request() req: any) {
         try {
-            const shelterId = req.user?.shelterId;
-            if (!shelterId) throw new BadRequestException('Shelter ID not found in token. Only shelter users can request device deletion.');
+            //const shelterId = req.user?.shelterId;
+            //if (!shelterId) throw new BadRequestException('Shelter ID not found in token. Only shelter users can request device deletion.');
             if (!series) throw new BadRequestException('Series parameter is required');
-            return await this.devicesService.requestDeleteDevice(series, shelterId);
+            return await this.devicesService.requestDeleteDevice(series);
         } catch (error) {
             throw ApiErrorHandler.handleSyncError(error);
         }

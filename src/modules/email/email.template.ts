@@ -538,7 +538,6 @@ export function deviceDeletionRequestHtml(facilityName: string, facilityCode: st
   const rows = closeInfoBlock([
     infoRow('Facility',       `<strong>${facilityName}</strong>`),
     infoRow('Facility Code',  facilityCode),
-    infoRow('Facility ID',    `<span style="font-family:'Courier New',monospace;font-size:12px;">${facilityId}</span>`),
     infoRow('Device Name',   deviceName),
     infoRow('Device Series', deviceSeries, true),
     infoRow('Requested At',  `${requestedAt} IST`),

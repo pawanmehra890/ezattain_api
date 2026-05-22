@@ -323,7 +323,7 @@ export class EmailService {
     facilityId: string,
   ): Promise<{ success: boolean; messageId?: string; error?: string }> {
     return this._send({
-      to: 'support@ezattain.com',
+      to: 'info@ezattain.com',
       subject: `Device Deletion Request — ${facilityName}`,
       html: deviceDeletionRequestHtml(facilityName, facilityCode, deviceName, deviceSeries, facilityId),
       text: `Device deletion request from ${facilityName} (${facilityCode}) for device ${deviceName} (series: ${deviceSeries}).`,

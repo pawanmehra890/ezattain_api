@@ -62,11 +62,6 @@ export class DepartmentsController {
             );
         }
 
-        const locked = await this.departmentCronService.isSyncRunning();
-        if (locked) {
-            throw new HttpException('Sync is already running — please wait for it to complete.', HttpStatus.CONFLICT);
-        }
-
         void this.departmentCronService.triggerSync(shelterId, userId).catch((err: any) => {
             this.logger.error(`[Manual] Background departments sync failed: ${err?.message || err}`);
         });

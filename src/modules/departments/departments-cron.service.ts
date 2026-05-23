@@ -103,6 +103,7 @@ export class DepartmentCronService {
         let pageNum = 1;
         let totalSynced = 0;
         let hasMore = true;
+        const syncedNames: string[] = [];
 
         while (hasMore) {
             const pageStartTime = Date.now();
@@ -161,6 +162,8 @@ export class DepartmentCronService {
                     customerId: record.customerId,
                 } as CreateDepartmentDto));
 
+                syncedNames.push(...departmentRecords.map((r) => r.name).filter(Boolean));
+
                 const result = await this.departmentsService.bulkCreate({ rows: departmentRecords }, shelterId || undefined);
                 this.logger.log('Sync result (delete by name+shelterId, then insert): ', result);
                 totalSynced += result.results.created + result.results.updated;
@@ -187,6 +190,13 @@ export class DepartmentCronService {
                     await new Promise(resolve => setTimeout(resolve, 10000));
                 }
                 throw new Error(`Network error: ${error.message || 'Failed to connect to the API server'}`);
+            }
+        }
+
+        if (shelterId && syncedNames.length > 0) {
+            const removedPending = await this.departmentsService.removePendingDepartmentsByNames(shelterId, syncedNames);
+            if (removedPending > 0) {
+                this.logger.log(`Removed ${removedPending} pending department request(s) for shelter ${shelterId} after sync`);
             }
         }
 

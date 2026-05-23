@@ -56,9 +56,10 @@ export class DepartmentsService {
             const seenNameShelterPairs = new Set<string>();
             for (const row of bulkCreateDto.rows) {
                 const name = (row as any).name as string | undefined;
-                if (!name) continue;
+                if (!name?.trim()) continue;
 
-                const pairKey = `${shelterId}::${name}`;
+                const normalizedName = name.trim().toLowerCase();
+                const pairKey = `${shelterId}::${normalizedName}`;
                 if (seenNameShelterPairs.has(pairKey)) continue;
                 seenNameShelterPairs.add(pairKey);
 
@@ -68,7 +69,7 @@ export class DepartmentsService {
                         .delete()
                         .from('departments')
                         .where('shelterId = :shelterId', { shelterId })
-                        .andWhere('name = :name', { name })
+                        .andWhere('LOWER(TRIM(name)) = :normalizedName', { normalizedName })
                         .execute();
                     results.deleted += deleteResult.affected ?? 0;
                 } catch (error) {
@@ -104,6 +105,28 @@ export class DepartmentsService {
         }
 
         return { message: 'Department records processed successfully', results };
+    }
+
+    /**
+     * Remove company-submitted pending departments for a facility once Yunatt sync
+     * has returned matching department names.
+     */
+    async removePendingDepartmentsByNames(shelterId: string, names: string[]): Promise<number> {
+        const normalizedNames = [...new Set(
+            names.map((n) => n?.trim().toLowerCase()).filter((n): n is string => !!n),
+        )];
+        if (!shelterId || normalizedNames.length === 0) return 0;
+
+        const deleteResult = await this.departmentRepo
+            .createQueryBuilder()
+            .delete()
+            .from('departments')
+            .where('shelterId = :shelterId', { shelterId })
+            .andWhere('departmentId IS NULL')
+            .andWhere('LOWER(TRIM(name)) IN (:...normalizedNames)', { normalizedNames })
+            .execute();
+
+        return deleteResult.affected ?? 0;
     }
 
     async findAll(shelterId?: string, companyId?: string) {
@@ -142,7 +165,7 @@ export class DepartmentsService {
     }
 
     /**
-     * Returns shelters that have at least one pending department (customerId IS NULL),
+     * Returns shelters that have at least one pending department (departmentId IS NULL),
      * joined with the shelters table to include the facility name.
      * Used by the admin "Department Requests" page.
      */
@@ -160,7 +183,7 @@ export class DepartmentsService {
             .addSelect('COUNT(d.id)', 'pendingCount')
             .innerJoin(Shelter, 's', 's.id::text = d.shelterId')
             .leftJoin('auth_users', 'au', 'd.company_id = au.id')
-            .where('d.customerId IS NULL')
+            .where('d.departmentId IS NULL')
             .andWhere('d.shelterId IS NOT NULL')
             .groupBy('d.shelterId')
             .addGroupBy('s.name')
@@ -182,7 +205,7 @@ export class DepartmentsService {
     }
 
     /**
-     * Returns all pending departments (customerId IS NULL) for a given shelterId.
+     * Returns all pending departments (departmentId IS NULL) for a given shelterId.
      * Used by the admin "Department Requests" page when viewing a facility's requests.
      */
     async getPendingDepartmentsByFacility(shelterId: string): Promise<{ statusCode: number; message: string; data: any[] }> {
@@ -196,7 +219,7 @@ export class DepartmentsService {
             ])
             .addSelect("CONCAT(au.firstName, ' ', au.lastName)", 'companyName')
             .where('d.shelterId = :shelterId', { shelterId })
-            .andWhere('d.customerId IS NULL')
+            .andWhere('d.departmentId IS NULL')
             .orderBy('d.createdAt', 'DESC')
             .getRawAndEntities();
 

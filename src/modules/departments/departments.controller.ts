@@ -140,8 +140,8 @@ export class DepartmentsController {
     @Roles('admin')
     @HttpCode(HttpStatus.OK)
     @ApiOperation({
-        summary: 'Get facilities that have pending department requests without customerId',
-        description: 'Returns facilities with at least one department where customerId IS NULL. Admin only.',
+        summary: 'Get facilities that have pending department requests without departmentId',
+        description: 'Returns facilities with at least one department where departmentId IS NULL. Admin only.',
     })
     @ApiResponse({ status: 200, description: 'List of facilities with pending departments' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -156,7 +156,7 @@ export class DepartmentsController {
     @HttpCode(HttpStatus.OK)
     @ApiOperation({
         summary: 'Get all pending departments for a specific facility',
-        description: 'Returns departments where customerId IS NULL for the given shelterId. Admin only.',
+        description: 'Returns departments where departmentId IS NULL for the given shelterId. Admin only.',
     })
     @ApiParam({ name: 'shelterId', description: 'Facility (shelter) UUID', example: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890' })
     @ApiResponse({ status: 200, description: 'List of pending departments for the facility' })

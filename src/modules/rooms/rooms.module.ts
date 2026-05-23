@@ -7,10 +7,12 @@ import { StaffUser } from '../users/entities/user.entity';
 import { BedAssignmentHistory } from './entities/bed-assignment-history.entity';
 import { Client } from '../clients/entities/client.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
+import { MemberPlansModule } from '../member-plans/member-plans.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Room, StaffUser, BedAssignmentHistory, Client, Shelter]),
+    MemberPlansModule,
   ],
   controllers: [RoomsController],
   providers: [RoomsService],

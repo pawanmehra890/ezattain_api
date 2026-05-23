@@ -10,11 +10,13 @@ import { Attendance } from '../attendance/entities/attendance.entity';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
 import { Room } from '../rooms/entities/room.entity';
 import { StaffUser } from '../users/entities/user.entity';
+import { MemberPlansModule } from '../member-plans/member-plans.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Client, Shelter, Employee, Attendance, ApiSyncLog, Room, StaffUser]),
     HttpModule.register({ timeout: 5000, maxRedirects: 5 }),
+    MemberPlansModule,
   ],
   controllers: [ClientsController],
   providers: [ClientsService],

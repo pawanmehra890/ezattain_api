@@ -13,6 +13,7 @@ import { Attendance } from '../attendance/entities/attendance.entity';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
 import { Room } from '../rooms/entities/room.entity';
 import { StaffUser } from '../users/entities/user.entity';
+import { PlanLimitsService } from '../member-plans/plan-limits.service';
 
 @Injectable()
 export class ClientsService {
@@ -29,6 +30,7 @@ export class ClientsService {
     @InjectRepository(StaffUser) private userRepo: Repository<StaffUser>,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
+    private readonly planLimitsService: PlanLimitsService,
   ) { }
 
   private async checkRateLimit(module: string, shelterId?: string): Promise<void> {
@@ -66,11 +68,16 @@ export class ClientsService {
     const dupPhone = await this.clientRepo.findOne({ where: { phone: createClientDto.phone, shelterId: employee.shelterId } });
     if (dupPhone) throw new ConflictException(`Client with phone ${createClientDto.phone} already exists in this shelter`);
 
+    const resolvedCompanyId = companyId || shelter.companyId;
+    if (resolvedCompanyId) {
+      await this.planLimitsService.assertCanAdd(resolvedCompanyId, 'clients');
+    }
+
     return this.clientRepo.save(this.clientRepo.create({
       ...createClientDto,
       shelterId: employee.shelterId,
       createdByEmployeeId: employeeId,
-      ...(companyId ? { companyId } : {}),
+      ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}),
     }));
   }
 

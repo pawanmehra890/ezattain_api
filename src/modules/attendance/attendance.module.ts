@@ -11,7 +11,7 @@ import { BedAssignmentHistory } from '../rooms/entities/bed-assignment-history.e
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { Employee } from '../employees/entities/employee.entity';
 import { StaffUser } from '../users/entities/user.entity';
-import { RoomsService } from '../rooms/rooms.service';
+import { RoomsModule } from '../rooms/rooms.module';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
 import { ClientPass } from '../passes/entities/client-pass.entity';
 import { Client } from '../clients/entities/client.entity';
@@ -24,9 +24,10 @@ import { YunattLoggerService } from '../../common/services/yunatt-logger.service
       StaffUser, Shelter, Employee, ClientPass, Client,
     ]),
     HttpModule.register({ timeout: 120000, maxRedirects: 5 }),
+    RoomsModule,
   ],
   controllers: [AttendanceController],
-  providers: [AttendanceService, AttendanceCronService, RoomsService, YunattLoggerService],
+  providers: [AttendanceService, AttendanceCronService, YunattLoggerService],
   exports: [AttendanceService],
 })
 export class AttendanceModule { }

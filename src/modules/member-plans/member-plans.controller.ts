@@ -7,6 +7,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { MemberPlansService } from './member-plans.service';
+import { PlanLimitsService } from './plan-limits.service';
 import { CreateMemberPlanDto } from './dto/create-member-plan.dto';
 import { UpdateMemberPlanDto } from './dto/update-member-plan.dto';
 import { CreateSubscriptionDto } from './dto/create-subscription.dto';
@@ -18,7 +19,10 @@ import { CompanySubscribeDto } from './dto/company-subscribe.dto';
 @Controller('member-plans')
 @UseGuards(JwtAuthGuard)
 export class MemberPlansController {
-  constructor(private readonly svc: MemberPlansService) {}
+  constructor(
+    private readonly svc: MemberPlansService,
+    private readonly planLimitsService: PlanLimitsService,
+  ) {}
 
   // Stats
   @Get('stats')
@@ -39,6 +43,15 @@ export class MemberPlansController {
   @Roles('company')
   @ApiOperation({ summary: 'List active plans available for company subscription' })
   findAvailablePlans() { return this.svc.findActivePlansForCompany(); }
+
+  @Get('company/limits')
+  @UseGuards(RolesGuard)
+  @Roles('company')
+  @ApiOperation({ summary: 'Get plan limits and current usage for company resources' })
+  getCompanyLimits(@Request() req: any) {
+    const userId = req.user?.userId;
+    return this.planLimitsService.getLimitsForCompany(userId);
+  }
 
   @Get('company/subscription')
   @UseGuards(RolesGuard)

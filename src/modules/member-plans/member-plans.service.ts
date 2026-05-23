@@ -57,6 +57,13 @@ export class MemberPlansService {
     return plans.map((p) => ({ ...p, price: Number(p.price) }));
   }
 
+  async getCompanyPlan(companyId: string): Promise<MemberPlan | null> {
+    const sub = await this.findCompanySubscriptionRecord(companyId);
+    if (!sub?.planId) return null;
+    if (sub.plan && !sub.plan.isDeleted) return sub.plan;
+    return this.planRepo.findOne({ where: { id: sub.planId, isDeleted: false } });
+  }
+
   private async findCompanySubscriptionRecord(userId: string) {
     let sub = await this.subRepo.findOne({
       where: { companyId: userId, isDeleted: false },

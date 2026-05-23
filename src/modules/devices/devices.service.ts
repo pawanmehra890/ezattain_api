@@ -11,6 +11,7 @@ import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
 import { AddDeviceDto } from './dto/add-device.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
 import { EmailService } from '../email/email.service';
+import { PlanLimitsService } from '../member-plans/plan-limits.service';
 import { parseRequestPayload, trimResponseBody } from '../../common/services/yunatt-logger.service';
 
 @Injectable()
@@ -26,6 +27,7 @@ export class DevicesService {
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
     private readonly emailService: EmailService,
+    private readonly planLimitsService: PlanLimitsService,
   ) { }
 
   private async checkRateLimit(module: string, shelterId?: string): Promise<void> {
@@ -103,6 +105,9 @@ export class DevicesService {
       await this.logSync({ shelterId, url: `${baseUrl}/addDevice`, startTime: new Date(startTime), endTime: new Date(endTime), durationMs: endTime - startTime, status: 'SUCCESS', statusCode: 200, module: 'DEVICES', requestPayload: requestBody, responseBody: trimResponseBody(response.data) });
 
       const resolvedCompanyId = companyId || shelter.companyId || undefined;
+      if (resolvedCompanyId && !existingInDb) {
+        await this.planLimitsService.assertCanAdd(resolvedCompanyId, 'devices');
+      }
       const deviceData = { series: addDeviceDto.series, type: addDeviceDto.type, name: addDeviceDto.name, departmentIds: addDeviceDto.departmentIds, modelname: addDeviceDto.modelname, location: addDeviceDto.location, machineType: addDeviceDto.machineType, machineFor: addDeviceDto.machineFor, customerId: parseInt(customerId, 10), shelterId, ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}) };
 
       let localDevice: any;

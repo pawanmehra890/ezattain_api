@@ -8,6 +8,7 @@ import { UpdateShelterCredentialsDto } from './dto/update-shelter-credentials.dt
 import { UpdateShelterProfileDto } from './dto/update-shelter-profile.dto';
 import { AuthUser } from '../auth/entities/auth-user.entity';
 import { EmailService } from '../email/email.service';
+import { PlanLimitsService } from '../member-plans/plan-limits.service';
 
 @Injectable()
 export class SheltersService {
@@ -17,6 +18,7 @@ export class SheltersService {
     @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
     @InjectRepository(AuthUser) private authUserRepo: Repository<AuthUser>,
     private readonly emailService: EmailService,
+    private readonly planLimitsService: PlanLimitsService,
   ) { }
 
   async create(createShelterDto: CreateShelterDto) {
@@ -76,6 +78,10 @@ export class SheltersService {
       if (createShelterDto.customerId) {
         const existingCustomer = await this.shelterRepo.findOne({ where: { customerId: createShelterDto.customerId } });
         if (existingCustomer) throw new ConflictException(`This customer ID is already assigned to shelter "${existingCustomer.name}"`);
+      }
+
+      if (createShelterDto.companyId) {
+        await this.planLimitsService.assertCanAdd(createShelterDto.companyId, 'facilities');
       }
 
       const shelterData: Partial<Shelter> = { name: createShelterDto.name, code: createShelterDto.code, role: 'shelter', isActive: createShelterDto.isActive ?? true };

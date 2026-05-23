@@ -6,12 +6,14 @@ import { Shelter } from './entities/shelter.entity';
 import { AuthUser } from '../auth/entities/auth-user.entity';
 import { AuthModule } from '../auth/auth.module';
 import { EmailModule } from '../email/email.module';
+import { MemberPlansModule } from '../member-plans/member-plans.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Shelter, AuthUser]),
     AuthModule,
     EmailModule,
+    MemberPlansModule,
   ],
   controllers: [SheltersController],
   providers: [SheltersService],

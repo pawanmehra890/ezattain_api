@@ -19,6 +19,7 @@ import {
   resolveCompanyIdForInsert,
   withCompanyId,
 } from '../../common/utils/company-scope.utils';
+import { PlanLimitsService } from '../member-plans/plan-limits.service';
 
 @Injectable()
 export class RoomsService {
@@ -29,6 +30,7 @@ export class RoomsService {
     @InjectRepository(StaffUser) private userRepo: Repository<StaffUser>,
     @InjectRepository(BedAssignmentHistory) private historyRepo: Repository<BedAssignmentHistory>,
     @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
+    private readonly planLimitsService: PlanLimitsService,
   ) { }
 
   private getFieldValue(row: any, possibleKeys: string[]): string | undefined {
@@ -88,6 +90,21 @@ export class RoomsService {
             else existingBed.status = status;
           }
         } catch (error) { results.errors.push(`Row ${rowNumber}: ${error.message}`); }
+      }
+
+      const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
+      const companyId = shelter?.companyId;
+      if (companyId) {
+        let newRoomCount = 0;
+        for (const [, roomData] of roomMap.entries()) {
+          const existing = await this.roomRepo.findOne({
+            where: { roomNumber: roomData.roomNumber, floor: roomData.floor, shelterId, deletedAt: IsNull() },
+          });
+          if (!existing) newRoomCount++;
+        }
+        if (newRoomCount > 0) {
+          await this.planLimitsService.assertCanAdd(companyId, 'rooms', newRoomCount);
+        }
       }
 
       for (const [, roomData] of roomMap.entries()) {
@@ -175,6 +192,9 @@ export class RoomsService {
     if (existing) {
       Object.assign(existing, withCompanyId({ ...createRoomDto, shelterId }, companyId));
       return this.roomRepo.save(existing);
+    }
+    if (companyId) {
+      await this.planLimitsService.assertCanAdd(companyId, 'rooms');
     }
     return this.roomRepo.save(this.roomRepo.create(withCompanyId({ ...createRoomDto, shelterId }, companyId)));
   }
@@ -277,6 +297,9 @@ export class RoomsService {
       existing.floor = createRoomWithBedDto.floor;
       if (resolvedCompanyId) existing.companyId = resolvedCompanyId;
       return this.roomRepo.save(existing);
+    }
+    if (resolvedCompanyId) {
+      await this.planLimitsService.assertCanAdd(resolvedCompanyId, 'rooms');
     }
     return this.roomRepo.save(this.roomRepo.create(withCompanyId({
       roomNumber: createRoomWithBedDto.roomNumber,

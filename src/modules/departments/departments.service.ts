@@ -46,40 +46,44 @@ export class DepartmentsService {
     }
 
     async bulkCreate(bulkCreateDto: BulkCreateDepartmentDto, shelterId?: string, user?: JwtUserLike) {
-        const results = { created: 0, updated: 0, errors: [] as string[] };
+        const results = { created: 0, updated: 0, deleted: 0, errors: [] as string[] };
         if (!bulkCreateDto.rows.length) return { message: 'No records to process', results };
         const companyId = await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId);
 
-        // Delete any existing records that share the same (name, shelterId) as the incoming
-        // synced records — this clears out company-created pending departments with the same
-        // name before the authoritative YUNATT record is inserted.
-        if (shelterId) {
-            const incomingNames = bulkCreateDto.rows
-                .map(r => (r as any).name)
-                .filter((n): n is string => !!n);
+        // Delete existing records that share the same (name, customerId) as incoming synced rows
+        // so stale Yunatt/DB rows are replaced when the device network returns updated departments.
+        const seenNameCustomerPairs = new Set<string>();
+        for (const row of bulkCreateDto.rows) {
+            const name = (row as any).name as string | undefined;
+            const customerId = (row as any).customerId;
+            if (!name || customerId == null || customerId === '') continue;
 
-            if (incomingNames.length > 0) {
-                try {
-                    await this.departmentRepo
-                        .createQueryBuilder()
-                        .delete()
-                        .from('departments')
-                        .where('shelterId = :shelterId', { shelterId })
-                        .andWhere('name IN (:...names)', { names: incomingNames })
-                        .execute();
-                } catch (error) {
-                    results.errors.push(`Pre-delete error: ${error.message}`);
-                }
+            const pairKey = `${Number(customerId)}::${name}`;
+            if (seenNameCustomerPairs.has(pairKey)) continue;
+            seenNameCustomerPairs.add(pairKey);
+
+            try {
+                const deleteResult = await this.departmentRepo
+                    .createQueryBuilder()
+                    .delete()
+                    .from('departments')
+                    .where('customerId = :customerId', { customerId: Number(customerId) })
+                    .andWhere('name = :name', { name })
+                    .execute();
+                results.deleted += deleteResult.affected ?? 0;
+            } catch (error) {
+                results.errors.push(`Pre-delete error for ${name}: ${error.message}`);
             }
         }
 
-        // Bulk upsert — single SQL statement for all rows
+        // Insert synced rows from Yunatt
         try {
             const values = bulkCreateDto.rows.map(r => {
                 const { id, ...rest } = r as any;
                 return withCompanyId({
                     ...rest,
                     departmentId: Number(id),
+                    customerId: rest.customerId != null ? Number(rest.customerId) : rest.customerId,
                     ...(shelterId ? { shelterId } : {}),
                 }, companyId);
             });
@@ -93,9 +97,9 @@ export class DepartmentsService {
                     ['customerId', 'departmentId'],
                 )
                 .execute();
-            results.updated += bulkCreateDto.rows.length;
+            results.created += bulkCreateDto.rows.length;
         } catch (error) {
-            results.errors.push(`Bulk upsert error: ${error.message}`);
+            results.errors.push(`Bulk insert error: ${error.message}`);
         }
 
         return { message: 'Department records processed successfully', results };

@@ -162,7 +162,7 @@ export class DepartmentCronService {
                 } as CreateDepartmentDto));
 
                 const result = await this.departmentsService.bulkCreate({ rows: departmentRecords }, shelterId || undefined);
-                this.logger.log("Result: ", result);
+                this.logger.log('Sync result (delete by name+customerId, then insert): ', result);
                 totalSynced += result.results.created + result.results.updated;
 
                 // Record successful sync timestamp in Redis

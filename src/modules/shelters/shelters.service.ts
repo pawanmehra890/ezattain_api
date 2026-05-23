@@ -1,4 +1,4 @@
-import { Injectable, Logger, ConflictException, NotFoundException, BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, ConflictException, NotFoundException, BadRequestException, UnauthorizedException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Not } from 'typeorm';
 import * as bcrypt from 'bcrypt';
@@ -153,6 +153,7 @@ export class SheltersService {
     }
     if (organisationId?.trim()) qb.andWhere('s.organisationId = :organisationId', { organisationId: organisationId.trim() });
     if (companyId?.trim()) qb.andWhere('s.companyId = :companyId', { companyId: companyId.trim() });
+    qb.andWhere('s.isDeleted = :isDeleted', { isDeleted: false });
 
     // When requireCredentials=true, only return shelters that have both token and
     // customerId configured — these are the only ones usable for attendance/employee
@@ -191,7 +192,8 @@ export class SheltersService {
   async checkCodeAvailability(code: string, excludeId?: string): Promise<{ available: boolean; conflictName?: string }> {
     const qb = this.shelterRepo.createQueryBuilder('s')
       .select(['s.id', 's.name', 's.code'])
-      .where('s.code = :code', { code });
+      .where('s.code = :code', { code })
+      .andWhere('s.isDeleted = :isDeleted', { isDeleted: false });
     if (excludeId) {
       qb.andWhere('s.id != :excludeId', { excludeId });
     }
@@ -255,9 +257,15 @@ export class SheltersService {
     return { message: 'Shelter profile updated successfully', shelter: result };
   }
 
-  async softDelete(id: string) {
+  async softDelete(id: string, companyId?: string) {
     const shelter = await this.shelterRepo.findOne({ where: { id } });
     if (!shelter) throw new NotFoundException(`Shelter with ID ${id} not found`);
+    if (shelter.isDeleted) {
+      return { message: 'Shelter deleted successfully (soft delete)', shelter: { ...shelter, password: undefined } };
+    }
+    if (companyId && shelter.companyId !== companyId) {
+      throw new ForbiddenException('You can only delete your own facilities');
+    }
     shelter.isDeleted = true;
     shelter.isActive = false;
     const updated = await this.shelterRepo.save(shelter);

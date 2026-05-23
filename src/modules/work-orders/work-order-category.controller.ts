@@ -19,7 +19,8 @@ import { WorkOrderCategoryService } from './work-order-category.service';
 import { CreateWorkOrderCategoryDto } from './dto/create-work-order-category.dto';
 import { UpdateWorkOrderCategoryDto } from './dto/update-work-order-category.dto';
 import { Shelter } from '../shelters/entities/shelter.entity';
-import { resolveCompanyIdForInsert } from '../../common/utils/company-scope.utils';
+import { resolveCompanyIdForInsert, resolveListScope } from '../../common/utils/company-scope.utils';
+import { isAdminRole } from '../../common/utils/role.utils';
 
 @ApiTags('Work Order Categories')
 @ApiBearerAuth()
@@ -52,8 +53,11 @@ export class WorkOrderCategoryController {
   @ApiResponse({ status: 200, description: 'Array of active categories' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findActive(@Request() req: any, @Query('shelterId') queryShelterId?: string) {
-    const shelterId = req.user?.shelterId || queryShelterId || undefined;
-    return this.workOrderCategoryService.findActiveCategories(shelterId);
+    const userRole = req.user?.role;
+    const scope = isAdminRole(userRole)
+      ? (queryShelterId ? { shelterId: queryShelterId } : {})
+      : resolveListScope(userRole, req.user?.userId, req.user?.shelterId, queryShelterId);
+    return this.workOrderCategoryService.findActiveCategories(scope);
   }
 
   @Get()
@@ -69,6 +73,7 @@ export class WorkOrderCategoryController {
     @Query('customerId') queryCustomerId?: string,
   ) {
     let shelterId = req.user?.shelterId || queryShelterId || undefined;
+    const userRole = req.user?.role;
 
     // Resolve shelterId from customerId when provided
     if (!shelterId && queryCustomerId) {
@@ -82,7 +87,11 @@ export class WorkOrderCategoryController {
       }
     }
 
-    return this.workOrderCategoryService.findAll(shelterId);
+    const scope = isAdminRole(userRole)
+      ? (shelterId ? { shelterId } : {})
+      : resolveListScope(userRole, req.user?.userId, req.user?.shelterId, shelterId);
+
+    return this.workOrderCategoryService.findAll(scope);
   }
 
   @Get(':id')

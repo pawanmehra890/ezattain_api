@@ -13,6 +13,7 @@ import {
   Logger,
   Request,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { SheltersService } from './shelters.service';
@@ -214,11 +215,16 @@ export class SheltersController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Soft-delete a shelter – sets isActive to false (admin only)' })
+  @ApiOperation({ summary: 'Soft-delete a shelter – sets isDeleted to true (admin or owning company)' })
   @ApiParam({ name: 'id', description: 'Shelter UUID' })
   @ApiResponse({ status: 200, description: 'Shelter deactivated successfully' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async softDelete(@Param('id') id: string) {
-    return this.sheltersService.softDelete(id);
+  async softDelete(@Request() req: any, @Param('id') id: string) {
+    const userRole = req.user?.role;
+    const companyId = userRole === 'company' ? req.user?.userId : undefined;
+    if (userRole !== 'admin' && userRole !== 'company') {
+      throw new ForbiddenException('You do not have permission to delete this facility');
+    }
+    return this.sheltersService.softDelete(id, companyId);
   }
 }

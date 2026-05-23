@@ -4,6 +4,10 @@ import { Repository } from 'typeorm';
 import { WorkOrderCategory } from './entities/work-order-category.entity';
 import { CreateWorkOrderCategoryDto } from './dto/create-work-order-category.dto';
 import { UpdateWorkOrderCategoryDto } from './dto/update-work-order-category.dto';
+import {
+  CompanyListScope,
+  mergeCompanyScopeWhere,
+} from '../../common/utils/company-scope.utils';
 
 @Injectable()
 export class WorkOrderCategoryService {
@@ -28,16 +32,46 @@ export class WorkOrderCategoryService {
         return saved;
     }
 
-    async findAll(shelterId?: string) {
-        const where: any = shelterId ? { shelterId } : {};
+    async findAll(scope: CompanyListScope = {}) {
+        if (scope.companyId) {
+            const qb = this.categoryRepo.createQueryBuilder('c');
+            qb.where(
+                '(c.company_id = :companyId OR c."shelterId" IN (SELECT s.id::text FROM shelters s WHERE s.company_id::text = :companyId AND s."isDeleted" = false))',
+                { companyId: scope.companyId },
+            );
+            if (scope.shelterId) {
+                qb.andWhere('c."shelterId" = :shelterId', { shelterId: scope.shelterId });
+            }
+            qb.orderBy('c.createdAt', 'DESC');
+            const data = await qb.getMany();
+            const total = data.length;
+            const active = data.filter(c => c.isActive).length;
+            return { data, total, active, inactive: total - active };
+        }
+
+        const where = scope.shelterId ? { shelterId: scope.shelterId } : {};
         const [data, total] = await this.categoryRepo.findAndCount({ where, order: { createdAt: 'DESC' } });
         const active = data.filter(c => c.isActive).length;
         return { data, total, active, inactive: total - active };
     }
 
-    async findActiveCategories(shelterId?: string): Promise<WorkOrderCategory[]> {
-        const where: any = shelterId ? { shelterId, isActive: true } : { isActive: true };
-        return this.categoryRepo.find({ where, order: { name: 'ASC' } });
+    async findActiveCategories(scope: CompanyListScope = {}): Promise<WorkOrderCategory[]> {
+        if (scope.companyId) {
+            const qb = this.categoryRepo.createQueryBuilder('c');
+            qb.where('c."isActive" = :active', { active: true });
+            qb.andWhere(
+                '(c.company_id = :companyId OR c."shelterId" IN (SELECT s.id::text FROM shelters s WHERE s.company_id::text = :companyId AND s."isDeleted" = false))',
+                { companyId: scope.companyId },
+            );
+            if (scope.shelterId) {
+                qb.andWhere('c."shelterId" = :shelterId', { shelterId: scope.shelterId });
+            }
+            qb.orderBy('c.name', 'ASC');
+            return qb.getMany();
+        }
+
+        const where = mergeCompanyScopeWhere({ isActive: true }, scope);
+        return this.categoryRepo.find({ where: where as any, order: { name: 'ASC' } });
     }
 
     async findOne(id: string, shelterId: string) {

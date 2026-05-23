@@ -115,7 +115,7 @@ export class DepartmentCronService {
 
 
                 // Throttle — enforce global min gap between all Yunatt API calls
-                //await this.yunattThrottle.acquireSlot(`departments:${shelterId}:page${pageNum}`);
+               // await this.yunattThrottle.acquireSlot(`departments:${shelterId}:page${pageNum}`);
                 const response = await firstValueFrom(this.httpService.get<YunattDepartmentApiResponse>(url));
                 this.logger.log(response.data);
                 const pageEndTime = Date.now();

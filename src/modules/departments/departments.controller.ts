@@ -12,7 +12,6 @@ import {
     BadRequestException,
     UseGuards,
     Request,
-    Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -34,8 +33,6 @@ import { Shelter } from '../shelters/entities/shelter.entity';
 @Controller('departments')
 @UseGuards(JwtAuthGuard)
 export class DepartmentsController {
-    private readonly logger = new Logger(DepartmentsController.name);
-
     constructor(
         private readonly departmentsService: DepartmentsService,
         private readonly departmentCronService: DepartmentCronService,
@@ -46,31 +43,24 @@ export class DepartmentsController {
     @UseGuards(RolesGuard)
     @Roles('admin', 'shelter')
     @HttpCode(HttpStatus.ACCEPTED)
-    @ApiOperation({ summary: 'Manually trigger departments sync from external device API (runs in background)' })
+    @ApiOperation({ summary: 'Manually trigger departments sync from external device API' })
     @ApiResponse({ status: 202, description: 'Sync started in background' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
-    @ApiResponse({ status: 409, description: 'Sync already running' })
-    async syncNow(@Request() req: any, @Body() body?: { shelterId?: string }) {
-        const role: string = req?.user?.role;
-        const shelterId: string | undefined = req?.user?.shelterId || body?.shelterId || undefined;
+    async syncNow(@Request() req: any) {
+        const shelterId: string | undefined = req?.user?.shelterId || req?.body?.shelterId || undefined;
         const userId: string | undefined = req?.user?.userId || undefined;
-
-        // Admin without shelterId would sync every facility (very slow). Require explicit shelterId.
-        if (role === 'admin' && !shelterId) {
-            throw new BadRequestException(
-                'shelterId is required for admin users. Sync one facility at a time to avoid timeouts.',
-            );
+        try {
+            await this.departmentCronService.triggerSync(shelterId, userId);
+            return { message: 'Departments sync completed', status: 'success' };
+        } catch (err: any) {
+            if (err?.message?.includes('400005') || err?.message?.toLowerCase().includes('rate limit') || err?.message?.toLowerCase().includes('too many requests')) {
+                throw new HttpException('Yunatt rate limit hit — please wait 60 seconds before retrying.', HttpStatus.TOO_MANY_REQUESTS);
+            }
+            if (err?.message?.includes('already running') || err?.message?.includes('skipping')) {
+                throw new HttpException('Sync is already running — please wait for it to complete.', HttpStatus.CONFLICT);
+            }
+            throw new HttpException(err?.message || 'Sync failed', HttpStatus.INTERNAL_SERVER_ERROR);
         }
-
-        void this.departmentCronService.triggerSync(shelterId, userId).catch((err: any) => {
-            this.logger.error(`[Manual] Background departments sync failed: ${err?.message || err}`);
-        });
-
-        const scope = shelterId ? `facility ${shelterId}` : 'your facility';
-        return {
-            message: `Departments sync started in the background for ${scope}. This may take several minutes.`,
-            status: 'accepted',
-        };
     }
 
     @Post('bulk')

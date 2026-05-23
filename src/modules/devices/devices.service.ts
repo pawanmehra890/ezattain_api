@@ -59,7 +59,7 @@ export class DevicesService {
 
   async addDevice(addDeviceDto: AddDeviceDto, shelterId: string, companyId?: string) {
     if (!shelterId) throw new BadRequestException('Shelter ID is required');
-    await this.checkRateLimit('DEVICES', shelterId);
+    //await this.checkRateLimit('DEVICES', shelterId);
 
     const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
     if (!shelter) throw new BadRequestException(`Shelter ${shelterId} not found`);

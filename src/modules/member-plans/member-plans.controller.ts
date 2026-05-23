@@ -1,14 +1,17 @@
 import {
   Controller, Get, Post, Patch, Delete,
-  Param, Body, UseGuards,
+  Param, Body, UseGuards, Request,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { Roles } from '../../common/decorators/roles.decorator';
 import { MemberPlansService } from './member-plans.service';
 import { CreateMemberPlanDto } from './dto/create-member-plan.dto';
 import { UpdateMemberPlanDto } from './dto/update-member-plan.dto';
 import { CreateSubscriptionDto } from './dto/create-subscription.dto';
 import { CreatePlanFeatureDto } from './dto/create-plan-feature.dto';
+import { CompanySubscribeDto } from './dto/company-subscribe.dto';
 
 @ApiTags('Member Plans')
 @ApiBearerAuth()
@@ -30,6 +33,30 @@ export class MemberPlansController {
   @Get('plans')
   @ApiOperation({ summary: 'List all plans with subscriber counts' })
   findAllPlans() { return this.svc.findAllPlans(); }
+
+  @Get('plans/available')
+  @UseGuards(RolesGuard)
+  @Roles('company')
+  @ApiOperation({ summary: 'List active plans available for company subscription' })
+  findAvailablePlans() { return this.svc.findActivePlansForCompany(); }
+
+  @Get('company/subscription')
+  @UseGuards(RolesGuard)
+  @Roles('company')
+  @ApiOperation({ summary: 'Get current company subscription plan' })
+  getCompanySubscription(@Request() req: any) {
+    const userId = req.user?.userId;
+    return this.svc.getCompanySubscription(userId);
+  }
+
+  @Post('company/subscribe')
+  @UseGuards(RolesGuard)
+  @Roles('company')
+  @ApiOperation({ summary: 'Company selects a subscription plan' })
+  subscribeCompany(@Body() dto: CompanySubscribeDto, @Request() req: any) {
+    const userId = req.user?.userId;
+    return this.svc.subscribeCompany(userId, dto.planId);
+  }
 
   @Get('plans/:id')
   @ApiOperation({ summary: 'Get a single plan' })

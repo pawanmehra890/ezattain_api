@@ -51,6 +51,10 @@ export class AuthUser {
   @Column({ nullable: true, default: 'America/New_York' })
   timezone?: string;
 
+  /** Company accounts: true once a subscription plan has been selected */
+  @Column({ name: 'has_plan', default: false })
+  hasPlan: boolean;
+
   @OneToMany(() => Shelter, (shelter) => shelter.company, { lazy: true })
   shelters?: Shelter[];
 

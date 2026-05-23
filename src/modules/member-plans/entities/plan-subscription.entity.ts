@@ -11,11 +11,14 @@ export class PlanSubscription {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column()
-  shelterId: string;
+  @Column({ nullable: true })
+  shelterId?: string;
 
   @Column({ nullable: true })
   shelterName?: string;
+
+  @Column({ nullable: true, name: 'company_id' })
+  companyId?: string;
 
   @Column()
   planId: string;

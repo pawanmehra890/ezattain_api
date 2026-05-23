@@ -1,9 +1,11 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { MemberPlan } from './entities/member-plan.entity';
 import { PlanSubscription } from './entities/plan-subscription.entity';
 import { PlanFeature } from './entities/plan-feature.entity';
+import { AuthUser } from '../auth/entities/auth-user.entity';
+import { Shelter } from '../shelters/entities/shelter.entity';
 import { CreateMemberPlanDto } from './dto/create-member-plan.dto';
 import { UpdateMemberPlanDto } from './dto/update-member-plan.dto';
 import { CreateSubscriptionDto } from './dto/create-subscription.dto';
@@ -18,6 +20,10 @@ export class MemberPlansService {
     private subRepo: Repository<PlanSubscription>,
     @InjectRepository(PlanFeature)
     private featureRepo: Repository<PlanFeature>,
+    @InjectRepository(AuthUser)
+    private userRepo: Repository<AuthUser>,
+    @InjectRepository(Shelter)
+    private shelterRepo: Repository<Shelter>,
   ) {}
 
   // ── Plans ────────────────────────────────────────────────────────────────
@@ -41,6 +47,97 @@ export class MemberPlansService {
       }),
     );
     return enriched;
+  }
+
+  async findActivePlansForCompany() {
+    const plans = await this.planRepo.find({
+      where: { isDeleted: false, isActive: true },
+      order: { price: 'ASC' },
+    });
+    return plans.map((p) => ({ ...p, price: Number(p.price) }));
+  }
+
+  private async findCompanySubscriptionRecord(userId: string) {
+    let sub = await this.subRepo.findOne({
+      where: { companyId: userId, isDeleted: false },
+      order: { createdAt: 'DESC' },
+    });
+
+    if (!sub) {
+      const shelter = await this.shelterRepo.findOne({
+        where: { companyId: userId, isDeleted: false },
+        order: { createdAt: 'ASC' },
+      });
+      if (shelter) {
+        sub = await this.subRepo.findOne({
+          where: { shelterId: shelter.id, isDeleted: false },
+          order: { createdAt: 'DESC' },
+        });
+      }
+    }
+
+    return sub;
+  }
+
+  async getCompanySubscription(userId: string) {
+    const user = await this.userRepo.findOne({ where: { id: userId, role: 'company', isActive: true } });
+    if (!user) throw new ForbiddenException('Only active company accounts can view subscription');
+
+    const sub = await this.findCompanySubscriptionRecord(userId);
+    if (!sub) {
+      return { hasPlan: user.hasPlan, planId: null, planName: null, status: null, startDate: null };
+    }
+
+    return {
+      hasPlan: user.hasPlan,
+      planId: sub.planId,
+      planName: sub.plan?.name ?? null,
+      status: sub.status,
+      startDate: sub.startDate ?? null,
+    };
+  }
+
+  async subscribeCompany(userId: string, planId: string) {
+    const user = await this.userRepo.findOne({ where: { id: userId, role: 'company', isActive: true } });
+    if (!user) throw new ForbiddenException('Only active company accounts can subscribe to a plan');
+
+    const plan = await this.planRepo.findOne({ where: { id: planId, isDeleted: false, isActive: true } });
+    if (!plan) throw new NotFoundException(`Active plan ${planId} not found`);
+
+    if (user.hasPlan) {
+      const existing = await this.findCompanySubscriptionRecord(userId);
+      return {
+        message: 'Plan already selected',
+        hasPlan: true,
+        planId: existing?.planId ?? planId,
+        planName: existing?.plan?.name,
+      };
+    }
+
+    user.hasPlan = true;
+    await this.userRepo.save(user);
+
+    const shelter = await this.shelterRepo.findOne({
+      where: { companyId: userId, isDeleted: false },
+      order: { createdAt: 'ASC' },
+    });
+
+    const startDate = new Date().toISOString().slice(0, 10);
+    await this.subRepo.save(this.subRepo.create({
+      companyId: userId,
+      shelterId: shelter?.id,
+      shelterName: shelter?.name,
+      planId: plan.id,
+      status: 'trial',
+      startDate,
+    }));
+
+    return {
+      message: 'Plan subscribed successfully',
+      hasPlan: true,
+      planId: plan.id,
+      planName: plan.name,
+    };
   }
 
   async findOnePlan(id: string) {

@@ -19,7 +19,7 @@ import { EmailService } from '../email/email.service';
 import { LoginOtpLog } from './entities/login-otp-log.entity';
 
 interface OtpData { otp: string; email: string; role: string; expiresAt: number; verified: boolean; }
-interface LoginUserPayload { email: string; role: string; userId: string; shelterId?: string; employeeId?: string; shelterCode?: string; shelterName?: string; dhsid?: string; logo?: string; profileLogo?: string; profilePicture?: string; customRole?: string; }
+interface LoginUserPayload { email: string; role: string; userId: string; shelterId?: string; employeeId?: string; shelterCode?: string; shelterName?: string; dhsid?: string; logo?: string; profileLogo?: string; profilePicture?: string; customRole?: string; hasPlan?: boolean; }
 interface LoginOtpData { otp: string; email: string; role: string; expiresAt: number; userPayload: LoginUserPayload; }
 
 @Injectable()
@@ -66,6 +66,7 @@ export class AuthService {
             lastName: dto.lastName,
             mobileNumber: dto.mobileNumber,
             isActive: true,
+            hasPlan: false,
         });
 
         const saved = await this.userRepo.save(user);
@@ -117,7 +118,7 @@ export class AuthService {
             try { const emp = await this.employeeRepo.findOne({ where: { id: employeeId } }); if (emp) employeeProfilePicture = emp.profilePicture; } catch { }
         }
 
-        return { email: user.email, role: user.role, userId: user.id, shelterId, employeeId, shelterCode, shelterName: shelter?.name, dhsid: shelter?.dhsid, logo: shelter?.logo, profileLogo: shelter?.profileLogo, profilePicture: employeeProfilePicture, customRole: user.customRole };
+        return { email: user.email, role: user.role, userId: user.id, shelterId, employeeId, shelterCode, shelterName: shelter?.name, dhsid: shelter?.dhsid, logo: shelter?.logo, profileLogo: shelter?.profileLogo, profilePicture: employeeProfilePicture, customRole: user.customRole, hasPlan: user.role === 'company' ? !!user.hasPlan : undefined };
     }
 
     async login(loginDto: LoginDto) {
@@ -127,7 +128,7 @@ export class AuthService {
 
         if (!mfaEnabled) {
             const payload = { email: user.email, role: user.role, userId: user.userId, shelterId: user.shelterId, employeeId: user.employeeId, customRole: user.customRole };
-            return { message: 'Login successful (MFA disabled).', email: user.email, role: user.role, expiresIn: '24h', mfaEnabled: false, access_token: this.jwtService.sign(payload), user: { email: user.email, role: user.role, shelterId: user.shelterId, shelterCode: user.shelterCode, shelterName: user.shelterName, dhsid: user.dhsid, logo: user.logo, profileLogo: user.profileLogo, profilePicture: user.profilePicture, customRole: user.customRole } };
+            return { message: 'Login successful (MFA disabled).', email: user.email, role: user.role, expiresIn: '24h', mfaEnabled: false, access_token: this.jwtService.sign(payload), user: { email: user.email, role: user.role, shelterId: user.shelterId, shelterCode: user.shelterCode, shelterName: user.shelterName, dhsid: user.dhsid, logo: user.logo, profileLogo: user.profileLogo, profilePicture: user.profilePicture, customRole: user.customRole, hasPlan: user.hasPlan } };
         }
 
         const otp = this.generateOtp();
@@ -163,7 +164,7 @@ export class AuthService {
         this.loginOtpStore.delete(otpKey!);
         this.logger.log(`Login OTP verified for ${email} (${userPayload.role})`);
 
-        return { access_token: this.jwtService.sign({ email: userPayload.email, role: userPayload.role, userId: userPayload.userId, shelterId: userPayload.shelterId, employeeId: userPayload.employeeId, customRole: userPayload.customRole }), user: { email: userPayload.email, role: userPayload.role, shelterId: userPayload.shelterId, shelterCode: userPayload.shelterCode, shelterName: userPayload.shelterName, dhsid: userPayload.dhsid, logo: userPayload.logo, profileLogo: userPayload.profileLogo, profilePicture: userPayload.profilePicture, customRole: userPayload.customRole } };
+        return { access_token: this.jwtService.sign({ email: userPayload.email, role: userPayload.role, userId: userPayload.userId, shelterId: userPayload.shelterId, employeeId: userPayload.employeeId, customRole: userPayload.customRole }), user: { email: userPayload.email, role: userPayload.role, shelterId: userPayload.shelterId, shelterCode: userPayload.shelterCode, shelterName: userPayload.shelterName, dhsid: userPayload.dhsid, logo: userPayload.logo, profileLogo: userPayload.profileLogo, profilePicture: userPayload.profilePicture, customRole: userPayload.customRole, hasPlan: userPayload.hasPlan } };
     }
 
     async getLoginOtpLogs(page = 1, limit = 10) {

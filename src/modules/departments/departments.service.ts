@@ -50,29 +50,30 @@ export class DepartmentsService {
         if (!bulkCreateDto.rows.length) return { message: 'No records to process', results };
         const companyId = await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId);
 
-        // Delete existing records that share the same (name, customerId) as incoming synced rows
-        // so stale Yunatt/DB rows are replaced when the device network returns updated departments.
-        const seenNameCustomerPairs = new Set<string>();
-        for (const row of bulkCreateDto.rows) {
-            const name = (row as any).name as string | undefined;
-            const customerId = (row as any).customerId;
-            if (!name || customerId == null || customerId === '') continue;
+        // Delete existing records that share the same (name, shelterId) as incoming synced rows
+        // so stale/pending rows for this facility are replaced after Yunatt sync.
+        if (shelterId) {
+            const seenNameShelterPairs = new Set<string>();
+            for (const row of bulkCreateDto.rows) {
+                const name = (row as any).name as string | undefined;
+                if (!name) continue;
 
-            const pairKey = `${Number(customerId)}::${name}`;
-            if (seenNameCustomerPairs.has(pairKey)) continue;
-            seenNameCustomerPairs.add(pairKey);
+                const pairKey = `${shelterId}::${name}`;
+                if (seenNameShelterPairs.has(pairKey)) continue;
+                seenNameShelterPairs.add(pairKey);
 
-            try {
-                const deleteResult = await this.departmentRepo
-                    .createQueryBuilder()
-                    .delete()
-                    .from('departments')
-                    .where('customerId = :customerId', { customerId: Number(customerId) })
-                    .andWhere('name = :name', { name })
-                    .execute();
-                results.deleted += deleteResult.affected ?? 0;
-            } catch (error) {
-                results.errors.push(`Pre-delete error for ${name}: ${error.message}`);
+                try {
+                    const deleteResult = await this.departmentRepo
+                        .createQueryBuilder()
+                        .delete()
+                        .from('departments')
+                        .where('shelterId = :shelterId', { shelterId })
+                        .andWhere('name = :name', { name })
+                        .execute();
+                    results.deleted += deleteResult.affected ?? 0;
+                } catch (error) {
+                    results.errors.push(`Pre-delete error for ${name}: ${error.message}`);
+                }
             }
         }
 
@@ -141,7 +142,7 @@ export class DepartmentsService {
     }
 
     /**
-     * Returns shelters that have at least one pending department (departmentId IS NULL),
+     * Returns shelters that have at least one pending department (customerId IS NULL),
      * joined with the shelters table to include the facility name.
      * Used by the admin "Department Requests" page.
      */
@@ -159,7 +160,7 @@ export class DepartmentsService {
             .addSelect('COUNT(d.id)', 'pendingCount')
             .innerJoin(Shelter, 's', 's.id::text = d.shelterId')
             .leftJoin('auth_users', 'au', 'd.company_id = au.id')
-            .where('d.departmentId IS NULL')
+            .where('d.customerId IS NULL')
             .andWhere('d.shelterId IS NOT NULL')
             .groupBy('d.shelterId')
             .addGroupBy('s.name')
@@ -181,7 +182,7 @@ export class DepartmentsService {
     }
 
     /**
-     * Returns all pending departments (departmentId IS NULL) for a given shelterId.
+     * Returns all pending departments (customerId IS NULL) for a given shelterId.
      * Used by the admin "Department Requests" page when viewing a facility's requests.
      */
     async getPendingDepartmentsByFacility(shelterId: string): Promise<{ statusCode: number; message: string; data: any[] }> {
@@ -190,12 +191,12 @@ export class DepartmentsService {
             .leftJoin('auth_users', 'au', 'd.company_id = au.id')
             .select([
                 'd.id', 'd.name', 'd.code', 'd.phone', 'd.remark',
-                'd.shelterId', 'd.companyId', 'd.departmentId',
+                'd.shelterId', 'd.companyId', 'd.departmentId', 'd.customerId',
                 'd.createdAt', 'd.updatedAt',
             ])
             .addSelect("CONCAT(au.firstName, ' ', au.lastName)", 'companyName')
             .where('d.shelterId = :shelterId', { shelterId })
-            .andWhere('d.departmentId IS NULL')
+            .andWhere('d.customerId IS NULL')
             .orderBy('d.createdAt', 'DESC')
             .getRawAndEntities();
 

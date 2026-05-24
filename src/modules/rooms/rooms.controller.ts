@@ -147,20 +147,14 @@ export class RoomsController {
     @Get('unassigned-clients')
     @HttpCode(HttpStatus.OK)
     @ApiOperation({ summary: 'Get all clients not currently assigned to any bed (admin sees all; shelter/staff scoped)' })
+    @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin/company only)' })
     @ApiResponse({ status: 200, description: 'Array of unassigned client records' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
-    async getUnassignedClients(@Request() req: any) {
+    async getUnassignedClients(@Request() req: any, @Query('shelterId') shelterIdParam?: string) {
         const tokenShelterId = req.user?.shelterId;
         const userRole = req.user?.role;
-        if (isAdminRole(userRole)) {
-            return this.roomsService.getUnassignedClients();
-        } else if (userRole === 'company') {
-            return this.roomsService.getUnassignedClients(undefined, req.user?.userId);
-        } else if (tokenShelterId) {
-            return this.roomsService.getUnassignedClients(tokenShelterId);
-        } else {
-            return this.roomsService.getUnassignedClients();
-        }
+        const scope = resolveListScope(userRole, req.user?.userId, tokenShelterId, shelterIdParam);
+        return this.roomsService.getUnassignedClients(scope.shelterId, scope.companyId);
     }
 
     @Get('room-number/:roomNumber')

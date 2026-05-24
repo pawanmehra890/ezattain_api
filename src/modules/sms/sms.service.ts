@@ -15,6 +15,14 @@ export class SmsService {
     }
   }
 
+  private toE164(phone: string): string {
+    const trimmed = phone.trim();
+    if (trimmed.startsWith('+')) return trimmed;
+    const digits = trimmed.replace(/\D/g, '');
+    if (!digits) return trimmed;
+    return `+${digits}`;
+  }
+
   private buildLoginOtpMessage(otp: string): string {
     return `${otp} is your verification code to sign in to EzAttain. \nThis code will expire in 5 minutes. \nFor your security, do not share this code with anyone.`;
   }
@@ -22,16 +30,17 @@ export class SmsService {
   async sendLoginOtp(to: string, otp: string): Promise<{ success: boolean; error?: string }> {
     const text = this.buildLoginOtpMessage(otp);
     const sender = this.configService.get<string>('ZAVU_SENDER') || 'kd75n4bn3yntmjxwftgvxwz5nh873shv';
+    const recipient = this.toE164(to);
 
     if (!this.zavu) {
-      this.logger.log(`📱 DEMO SMS to ${to}: ${otp}`);
+      this.logger.log(`📱 DEMO SMS to ${recipient}: ${otp}`);
       return { success: true };
     }
 
     try {
       await this.zavu.messages.send(
         {
-          to,
+          to: recipient,
           channel: 'sms_oneway',
           text,
         },
@@ -39,7 +48,7 @@ export class SmsService {
           headers: { 'Zavu-Sender': sender },
         },
       );
-      this.logger.log(`✅ Login OTP SMS sent to ${to}`);
+      this.logger.log(`✅ Login OTP SMS sent to ${recipient}`);
       return { success: true };
     } catch (error) {
       this.logger.error(`❌ SMS send failed: ${error.message}`);

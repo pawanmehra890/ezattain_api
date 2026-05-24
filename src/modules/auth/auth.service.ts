@@ -227,7 +227,7 @@ export class AuthService {
         const userName = [authUser.firstName, authUser.lastName].filter(Boolean).join(' ') || user.email;
 
         if (dto.loginMethod === 'mobile') {
-            const smsTo = authUser.mobileNumber || dto.mobileNumber!.trim();
+            const smsTo = dto.mobileNumber?.trim() || authUser.mobileNumber!;
             const smsResult = await this.smsService.sendLoginOtp(smsTo, otp);
             if (!smsResult.success) {
                 throw new BadRequestException(smsResult.error || 'Failed to send OTP SMS');

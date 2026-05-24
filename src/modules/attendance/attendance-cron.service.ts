@@ -12,6 +12,7 @@ import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
 import { RedisLockService } from '../redis/redis-lock.service';
 import { YunattThrottleService } from '../redis/yunatt-throttle.service';
 import { YunattLoggerService, parseRequestPayload, trimResponseBody } from '../../common/services/yunatt-logger.service';
+import { SyncStateService, SYNC_TYPE_ATTENDANCE } from '../api-sync/sync-state.service';
 
 interface YunattApiResponse {
   result: number; errCode: number; msg: string;
@@ -40,6 +41,7 @@ export class AttendanceCronService {
     private readonly redisLock: RedisLockService,
     private readonly yunattThrottle: YunattThrottleService,
     private readonly yunattLogger: YunattLoggerService,
+    private readonly syncStateService: SyncStateService,
     @InjectRepository(Device) private deviceRepo: Repository<Device>,
     @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
     @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
@@ -104,18 +106,22 @@ export class AttendanceCronService {
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
     const finalApiToken = apiToken || this.configService.get<string>('YUNATT_API_TOKEN') || '';
     const finalCustomerId = customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '';
-    const pageLimit = parseInt(this.configService.get<string>('YUNATT_PAGE_LIMIT') || '2000', 10);
+    const pageLimit = parseInt(this.configService.get<string>('YUNATT_PAGE_LIMIT') || '1000', 10);
 
     const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const currentDate = startdate ? startdate : `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-    const currentDateTime = `${currentDate} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
-    const nextD = new Date(now); nextD.setDate(nextD.getDate() + 1);
-    const endDate = enddate ? enddate : `${nextD.getFullYear()}-${pad(nextD.getMonth() + 1)}-${pad(nextD.getDate())}`;
+    const currentDate = startdate
+      ? this.syncStateService.formatApiDate(startdate)
+      : this.syncStateService.formatDate(now);
+    const currentDateTime = `${currentDate} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+    const nextD = new Date(now);
+    nextD.setDate(nextD.getDate() + 1);
+    const endDate = enddate
+      ? this.syncStateService.formatApiDate(enddate)
+      : this.syncStateService.formatDate(nextD);
 
     // Acquire the global Yunatt throttle slot ONCE before pagination begins.
     // The 2-min gap applies between separate sync calls, not between pages of the same call.
-    await this.yunattThrottle.acquireSlot(`attendance:${shelterId}`);
+    //await this.yunattThrottle.acquireSlot(`attendance:${shelterId}`);
 
     let pageNum = 1, totalSynced = 0, hasMore = true;
 
@@ -124,9 +130,9 @@ export class AttendanceCronService {
       let url = '';
       try {
         url = `${baseUrl}/getCardRecord?apiToken=${finalApiToken}&cusId=${finalCustomerId}&startdate=${currentDate}&enddate=${endDate}&pageNum=${pageNum}&limit=${pageLimit}&queryPic=0`;
+        console.log('url>>>>>>>>>>', url)
         const response = await firstValueFrom(this.httpService.get<YunattApiResponse>(url));
         const pageEndTime = Date.now();
-
         await this.yunattLogger.log({
           module: this.MODULE, shelterId, userId,
           url, startTime: new Date(pageStartTime), endTime: new Date(pageEndTime),
@@ -230,11 +236,29 @@ export class AttendanceCronService {
   }
 
   async triggerSync(shelterId?: string, startdate?: string, enddate?: string, userId?: string) {
-    const locked = await this.redisLock.acquireLock(this.MODULE, 600);
-    if (!locked) {
-      this.logger.warn(`[Manual] Attendance sync already running — skipping manual trigger.`);
-      return;
+    
+    // const locked = await this.redisLock.acquireLock(this.MODULE, 600);
+    // if (!locked) {
+    //   this.logger.warn(`[Manual] Attendance sync already running — skipping manual trigger.`);
+    //   return;
+    // }
+
+    const syncEndTime = new Date();
+    let resolvedStartdate = startdate;
+    let resolvedEnddate = enddate;
+    if (!resolvedStartdate || !resolvedEnddate) {
+      const range = await this.syncStateService.resolveSyncRange(SYNC_TYPE_ATTENDANCE);
+      const hadPreviousSync = !!(await this.syncStateService.getLastSyncTime(SYNC_TYPE_ATTENDANCE));
+      resolvedStartdate = resolvedStartdate ?? range.startdate;
+      resolvedEnddate = resolvedEnddate ?? range.enddate;
+      this.logger.log(
+        `[Manual] Attendance sync range: ${resolvedStartdate} → ${resolvedEnddate}` +
+          (hadPreviousSync ? ` (from last sync)` : ` (first sync — default 24h window)`),
+      );
     }
+    resolvedStartdate = this.syncStateService.formatApiDate(resolvedStartdate!);
+    resolvedEnddate = this.syncStateService.formatApiDate(resolvedEnddate!);
+
     try {
       if (shelterId) {
         const shelter = await this.shelterRepo.findOneBy({ id: shelterId, isActive: true, isDeleted: false });
@@ -249,7 +273,7 @@ export class AttendanceCronService {
         const seriesToMachine = new Map<string, string>(
           allDevices.filter(d => d.series && d.machineType).map(d => [d.series, d.machineType as string])
         );
-        await this.syncAttendanceDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id, { seriesToShelter, seriesToMachine }, startdate, enddate, userId);
+        await this.syncAttendanceDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id, { seriesToShelter, seriesToMachine }, resolvedStartdate, resolvedEnddate, userId);
       } else {
         const shelters = await this.shelterRepo.createQueryBuilder('s')
           .where('s.isActive = :a', { a: true }).andWhere('s.isDeleted = :d', { d: false })
@@ -265,12 +289,15 @@ export class AttendanceCronService {
         );
         for (const shelter of shelters) {
           try {
-            await this.syncAttendanceDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id, { seriesToShelter, seriesToMachine }, startdate, enddate, userId);
+            await this.syncAttendanceDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id, { seriesToShelter, seriesToMachine }, resolvedStartdate, resolvedEnddate, userId);
           } catch (error) {
             this.logger.error(`Error syncing shelter ${shelter.name}: ${error.message}`);
           }
         }
       }
+
+      await this.syncStateService.setLastSyncTime(SYNC_TYPE_ATTENDANCE, syncEndTime);
+      this.logger.log(`[Manual] Attendance last sync time updated to ${syncEndTime.toISOString()}`);
     } finally {
       await this.redisLock.releaseLock(this.MODULE);
     }

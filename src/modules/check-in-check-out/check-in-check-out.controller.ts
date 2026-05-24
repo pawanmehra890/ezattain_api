@@ -42,14 +42,16 @@ export class CheckInCheckOutController {
   @ApiOperation({ summary: 'Get the client currently assigned to a specific bed (for pre-fill on check-out)' })
   @ApiParam({ name: 'roomNumber', description: 'Room number string', example: '101' })
   @ApiParam({ name: 'bedNumber',  description: 'Bed number string',  example: 'A1' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Override shelter ID for admin/company users' })
   @ApiResponse({ status: 200, description: 'Client details for the bed occupant' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getUserDetailsByBed(
     @Param('roomNumber') roomNumber: string,
     @Param('bedNumber') bedNumber: string,
     @Request() req: any,
+    @Query('shelterId') shelterIdParam?: string,
   ) {
-    const shelterId = req.user?.shelterId;
+    const shelterId = req.user?.shelterId || shelterIdParam;
     return this.checkInCheckOutService.getUserDetailsByBed(roomNumber, bedNumber, shelterId);
   }
 
@@ -66,7 +68,7 @@ export class CheckInCheckOutController {
     } catch (error) {
       throw ApiErrorHandler.handleSyncError(error);
     }
-  }
+  } 
 
   @Post('check-out')
   @HttpCode(HttpStatus.OK)

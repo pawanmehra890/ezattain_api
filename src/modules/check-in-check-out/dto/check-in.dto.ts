@@ -25,4 +25,9 @@ export class CheckInDto {
   @ApiPropertyOptional({ example: 330, description: 'UTC offset in minutes from browser (positive = ahead of UTC, e.g. IST=330, EST=-300)' })
   @IsOptional()
   tzOffsetMinutes?: number;
+
+  @ApiPropertyOptional({ example: 'uuid', description: 'Shelter/facility ID (required for admin/company when not in token)' })
+  @IsOptional()
+  @IsString()
+  shelterId?: string;
 }

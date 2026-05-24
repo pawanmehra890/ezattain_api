@@ -82,6 +82,22 @@ export class CheckInCheckOutService {
     return null;
   }
 
+  private async resolveShelterId(dtoShelterId: string | undefined, requestUser?: any): Promise<string | undefined> {
+    const shelterId = dtoShelterId || requestUser?.shelterId;
+    if (!shelterId) return undefined;
+
+    if (requestUser?.role === 'company' && requestUser?.userId) {
+      const shelter = await this.shelterRepo.findOne({
+        where: { id: shelterId, companyId: requestUser.userId, isDeleted: false },
+      });
+      if (!shelter) {
+        throw new BadRequestException('Invalid shelter ID for this company.');
+      }
+    }
+
+    return shelterId;
+  }
+
   async getBedsByRoomNumber(roomNumber: string, shelterId?: string) {
     const room = shelterId
       ? await this.roomRepo.findOne({ where: { roomNumber, shelterId } })
@@ -113,7 +129,7 @@ export class CheckInCheckOutService {
   }
 
   async checkIn(checkInDto: CheckInDto, requestUser?: any) {
-    const shelterId = requestUser?.shelterId;
+    const shelterId = await this.resolveShelterId(checkInDto.shelterId, requestUser);
     const room = shelterId
       ? await this.roomRepo.findOne({ where: { roomNumber: checkInDto.roomNumber, shelterId } })
       : await this.roomRepo.findOne({ where: { roomNumber: checkInDto.roomNumber } });
@@ -152,7 +168,7 @@ export class CheckInCheckOutService {
   }
 
   async checkOut(checkOutDto: CheckOutDto, requestUser?: any) {
-    const shelterId = requestUser?.shelterId;
+    const shelterId = await this.resolveShelterId(checkOutDto.shelterId, requestUser);
     if (!shelterId) throw new BadRequestException('Shelter ID is required.');
     const room = await this.roomRepo.findOne({ where: { roomNumber: checkOutDto.roomNumber, shelterId } });
     if (!room) throw new NotFoundException(`Room ${checkOutDto.roomNumber} not found for this shelter`);

@@ -11,6 +11,7 @@ import { CreateTeamMemberDto, UpdateTeamMemberDto } from './dto/team-member.dto'
 import { LoginDto } from './dto/login.dto';
 import { SignupDto } from './dto/signup.dto';
 import { CompanyRegisterDto } from './dto/company-register.dto';
+import { CompanyRegisterVerifyDto } from './dto/company-register-verify.dto';
 import { CompanyActivateDto } from './dto/company-activate.dto';
 import { UpdateAdminPasswordDto } from './dto/update-admin-password.dto';
 import { UpdateAdminProfileDto } from './dto/update-admin-profile.dto';
@@ -28,13 +29,16 @@ import { CompanyLoginDto } from './dto/company-login.dto';
 interface OtpData { otp: string; email: string; role: string; expiresAt: number; verified: boolean; }
 interface LoginUserPayload { email: string; role: string; userId: string; shelterId?: string; employeeId?: string; shelterCode?: string; shelterName?: string; dhsid?: string; logo?: string; profileLogo?: string; profilePicture?: string; customRole?: string; hasPlan?: boolean; }
 interface LoginOtpData { otp: string; email: string; role: string; expiresAt: number; userPayload: LoginUserPayload; }
+interface CompanyRegistrationOtpData { otp: string; mobileNumber: string; expiresAt: number; }
 
 @Injectable()
 export class AuthService {
     private readonly logger = new Logger(AuthService.name);
     private otpStore: Map<string, OtpData> = new Map();
     private loginOtpStore: Map<string, LoginOtpData> = new Map();
+    private companyRegistrationOtpStore: Map<string, CompanyRegistrationOtpData> = new Map();
     private readonly OTP_EXPIRY_TIME = 10 * 60 * 1000;
+    private readonly COMPANY_REG_OTP_EXPIRY_TIME = 5 * 60 * 1000;
 
     constructor(
         @InjectRepository(AuthUser) private userRepo: Repository<AuthUser>,
@@ -50,6 +54,7 @@ export class AuthService {
         this.initializeAdmin();
         setInterval(() => this.cleanupExpiredOtps(), 5 * 60 * 1000);
         setInterval(() => this.cleanupExpiredLoginOtps(), 5 * 60 * 1000);
+        setInterval(() => this.cleanupExpiredCompanyRegistrationOtps(), 5 * 60 * 1000);
     }
 
     async initializeAdmin() {
@@ -338,6 +343,28 @@ export class AuthService {
     }
     private cleanupExpiredOtps() { const now = Date.now(); for (const [key, data] of this.otpStore.entries()) { if (data.expiresAt < now) this.otpStore.delete(key); } }
     private cleanupExpiredLoginOtps() { const now = Date.now(); for (const [key, data] of this.loginOtpStore.entries()) { if (data.expiresAt < now) this.loginOtpStore.delete(key); } }
+    private cleanupExpiredCompanyRegistrationOtps() { const now = Date.now(); for (const [key, data] of this.companyRegistrationOtpStore.entries()) { if (data.expiresAt < now) this.companyRegistrationOtpStore.delete(key); } }
+
+    private companyRegistrationOtpKey(mobileNumber: string): string {
+        const digits = this.normalizePhoneDigits(mobileNumber);
+        return `company_reg_${digits}`;
+    }
+
+    private verifyCompanyRegistrationOtp(mobileNumber: string, otp: string): void {
+        const key = this.companyRegistrationOtpKey(mobileNumber);
+        const stored = this.companyRegistrationOtpStore.get(key);
+        if (!stored) {
+            throw new BadRequestException('OTP not found or has expired. Please request a new OTP.');
+        }
+        if (Date.now() > stored.expiresAt) {
+            this.companyRegistrationOtpStore.delete(key);
+            throw new BadRequestException('OTP has expired. Please request a new OTP.');
+        }
+        if (stored.otp !== otp) {
+            throw new BadRequestException('Invalid OTP. Please check and try again.');
+        }
+        this.companyRegistrationOtpStore.delete(key);
+    }
 
     private async detectRoleFromAuth(email: string): Promise<'admin' | 'shelter' | 'employee'> {
         const authUser = await this.userRepo.findOne({ where: { email, isActive: true } });
@@ -544,9 +571,39 @@ export class AuthService {
         }
     }
 
-    async registerCompanyRequest(dto: CompanyRegisterDto) {
+    async sendCompanyRegistrationOtp(dto: CompanyRegisterDto) {
         const email = this.normalizeEmail(dto.email);
         await this.assertEmailAvailableForCompanyRegistration(email);
+
+        const mobileNumber = dto.mobileNumber.trim();
+        const otp = this.generateOtp();
+        const key = this.companyRegistrationOtpKey(mobileNumber);
+
+        this.companyRegistrationOtpStore.set(key, {
+            otp,
+            mobileNumber,
+            expiresAt: Date.now() + this.COMPANY_REG_OTP_EXPIRY_TIME,
+        });
+
+        const smsResult = await this.smsService.sendLoginOtp(mobileNumber, otp);
+        if (!smsResult.success) {
+            this.companyRegistrationOtpStore.delete(key);
+            throw new BadRequestException(smsResult.error || 'Failed to send OTP SMS');
+        }
+
+        this.logger.log(`Company registration OTP sent to ${mobileNumber}: ${otp}`);
+        return {
+            message: 'OTP has been sent to your mobile number. Enter it to complete registration.',
+            mobileNumber,
+            expiresIn: '5 minutes',
+        };
+    }
+
+    async registerCompanyRequest(dto: CompanyRegisterVerifyDto) {
+        const email = this.normalizeEmail(dto.email);
+        await this.assertEmailAvailableForCompanyRegistration(email);
+
+        this.verifyCompanyRegistrationOtp(dto.mobileNumber.trim(), dto.otp);
 
         const saved = await this.companyRegistrationRepo.save(this.companyRegistrationRepo.create({
             firstName: dto.firstName.trim(),

@@ -23,6 +23,11 @@ export class SmsService {
     return `+${digits}`;
   }
 
+  /** Indian numbers use country code 91 in E.164 (+91XXXXXXXXXX). */
+  private isIndianPhone(e164: string): boolean {
+    return /^\+91\d{10}$/.test(e164);
+  }
+
   private buildLoginOtpMessage(otp: string): string {
     return `${otp} is your verification code to sign in to EzAttain. \nThis code will expire in 5 minutes. \nFor your security, do not share this code with anyone.`;
   }
@@ -31,6 +36,14 @@ export class SmsService {
     const text = this.buildLoginOtpMessage(otp);
     const sender = this.configService.get<string>('ZAVU_SENDER') || 'kd75n4bn3yntmjxwftgvxwz5nh873shv';
     const recipient = this.toE164(to);
+
+    // TEMP: only send SMS for non-Indian numbers. Set ZAVU_SKIP_SMS_FOR_INDIAN=false to enable +91 SMS.
+    const skipIndian =
+      this.configService.get<string>('ZAVU_SKIP_SMS_FOR_INDIAN') !== 'false';
+    if (skipIndian && this.isIndianPhone(recipient)) {
+      this.logger.log(`📱 SMS skipped for Indian number ${recipient} (temp). OTP: ${otp}`);
+      return { success: true };
+    }
 
     if (!this.zavu) {
       this.logger.log(`📱 DEMO SMS to ${recipient}: ${otp}`);

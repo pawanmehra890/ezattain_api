@@ -3,6 +3,9 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam } 
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { SignupDto } from './dto/signup.dto';
+import { CompanyRegisterDto } from './dto/company-register.dto';
+import { CompanyLoginDto } from './dto/company-login.dto';
+import { CompanyActivateDto } from './dto/company-activate.dto';
 import { CreateTeamMemberDto, UpdateTeamMemberDto } from './dto/team-member.dto';
 import { UpdateAdminPasswordDto } from './dto/update-admin-password.dto';
 import { UpdateAdminProfileDto } from './dto/update-admin-profile.dto';
@@ -20,12 +23,78 @@ export class AuthController {
     @Post('signup')
     @Public()
     @HttpCode(HttpStatus.CREATED)
-    @ApiOperation({ summary: 'Company signup – create a new company account' })
+    @ApiOperation({ summary: 'Company signup – create a new company account (legacy direct signup)' })
     @ApiBody({ type: SignupDto })
     @ApiResponse({ status: 201, description: 'Company account created successfully' })
     @ApiResponse({ status: 409, description: 'Email already in use' })
     async signup(@Body() signupDto: SignupDto) {
         return this.authService.signup(signupDto);
+    }
+
+    @Post('company-register')
+    @Public()
+    @HttpCode(HttpStatus.CREATED)
+    @ApiOperation({ summary: 'Submit company registration request (no password — admin approval required)' })
+    @ApiBody({ type: CompanyRegisterDto })
+    @ApiResponse({ status: 201, description: 'Registration submitted successfully' })
+    async registerCompany(@Body() dto: CompanyRegisterDto) {
+        return this.authService.registerCompanyRequest(dto);
+    }
+
+    @Get('company-registrations')
+    @ApiBearerAuth()
+    @ApiOperation({ summary: 'List company registration requests (admin only)' })
+    async getCompanyRegistrations(@Request() req: any) {
+        if (req.user?.role !== 'admin') throw new BadRequestException('Only admin can view company registrations');
+        return this.authService.getCompanyRegistrationRequests();
+    }
+
+    @Get('company-registrations/:id')
+    @ApiBearerAuth()
+    @ApiOperation({ summary: 'Get a company registration request (admin only)' })
+    @ApiParam({ name: 'id', description: 'Registration request UUID' })
+    async getCompanyRegistration(@Param('id') id: string, @Request() req: any) {
+        if (req.user?.role !== 'admin') throw new BadRequestException('Only admin can view company registrations');
+        return this.authService.getCompanyRegistrationRequest(id);
+    }
+
+    @Post('company-registrations/:id/approve')
+    @HttpCode(HttpStatus.OK)
+    @ApiBearerAuth()
+    @ApiOperation({ summary: 'Approve company registration and send activation email (admin only)' })
+    @ApiParam({ name: 'id', description: 'Registration request UUID' })
+    async approveCompanyRegistration(@Param('id') id: string, @Request() req: any) {
+        if (req.user?.role !== 'admin') throw new BadRequestException('Only admin can approve company registrations');
+        const adminUserId = req.user?.userId;
+        if (!adminUserId) throw new BadRequestException('Admin user ID not found in token');
+        return this.authService.approveCompanyRegistration(id, adminUserId);
+    }
+
+    @Get('company-activation/:token')
+    @Public()
+    @ApiOperation({ summary: 'Get pre-filled registration data for activation link (public)' })
+    @ApiParam({ name: 'token', description: 'Activation token from email' })
+    async getCompanyActivation(@Param('token') token: string) {
+        return this.authService.getCompanyActivationDetails(token);
+    }
+
+    @Post('company-activation/:token')
+    @Public()
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Complete company signup by setting password (public)' })
+    @ApiParam({ name: 'token', description: 'Activation token from email' })
+    @ApiBody({ type: CompanyActivateDto })
+    async activateCompany(@Param('token') token: string, @Body() dto: CompanyActivateDto) {
+        return this.authService.activateCompanyAccount(token, dto);
+    }
+
+    @Post('company/login')
+    @Public()
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Company login step 1 – validate credentials and send OTP via email or SMS' })
+    @ApiBody({ type: CompanyLoginDto })
+    async companyLogin(@Body() dto: CompanyLoginDto) {
+        return this.authService.companyLogin(dto);
     }
 
     @Post('login')

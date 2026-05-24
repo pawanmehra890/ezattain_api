@@ -1,0 +1,49 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import Zavudev from '@zavudev/sdk';
+
+@Injectable()
+export class SmsService {
+  private readonly logger = new Logger(SmsService.name);
+  private readonly zavu: Zavudev | null;
+
+  constructor(private readonly configService: ConfigService) {
+    const apiKey = this.configService.get<string>('ZAVU_API_KEY');
+    this.zavu = apiKey ? new Zavudev({ apiKey }) : null;
+    if (!this.zavu) {
+      this.logger.warn('ZAVU_API_KEY not set — SMS will log to console only');
+    }
+  }
+
+  private buildLoginOtpMessage(otp: string): string {
+    return `${otp} is your verification code to sign in to EzAttain. \nThis code will expire in 5 minutes. \nFor your security, do not share this code with anyone.`;
+  }
+
+  async sendLoginOtp(to: string, otp: string): Promise<{ success: boolean; error?: string }> {
+    const text = this.buildLoginOtpMessage(otp);
+    const sender = this.configService.get<string>('ZAVU_SENDER') || 'kd75n4bn3yntmjxwftgvxwz5nh873shv';
+
+    if (!this.zavu) {
+      this.logger.log(`📱 DEMO SMS to ${to}: ${otp}`);
+      return { success: true };
+    }
+
+    try {
+      await this.zavu.messages.send(
+        {
+          to,
+          channel: 'sms_oneway',
+          text,
+        },
+        {
+          headers: { 'Zavu-Sender': sender },
+        },
+      );
+      this.logger.log(`✅ Login OTP SMS sent to ${to}`);
+      return { success: true };
+    } catch (error) {
+      this.logger.error(`❌ SMS send failed: ${error.message}`);
+      return { success: false, error: error.message };
+    }
+  }
+}

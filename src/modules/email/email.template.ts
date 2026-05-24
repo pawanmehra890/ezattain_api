@@ -553,3 +553,29 @@ export function deviceDeletionRequestHtml(facilityName: string, facilityCode: st
     </div>
   `, `Device Deletion Request from ${facilityName}`);
 }
+
+// ─── 11. Company Registration Activation ────────────────────────────────────
+export function companyActivationHtml(userName: string, companyName: string, activationUrl: string): string {
+  const rows = closeInfoBlock([
+    infoRow('Company', companyName),
+    infoRow('Contact', userName),
+  ].join(''));
+
+  return emailLayout(`
+    <div class="email-body" style="padding:36px 40px;">
+      <h2 class="section-title" style="font-size:20px;font-weight:700;color:#120B1E;margin-bottom:6px;">Your Company Registration Was Approved</h2>
+      <p class="section-sub" style="font-size:14px;color:#6b7280;margin-bottom:24px;">Complete your account setup to start using EZAttain</p>
+      <p class="greeting" style="font-size:15px;color:#374151;margin-bottom:16px;">Hello <strong>${userName}</strong>,</p>
+      <p class="greeting" style="font-size:15px;color:#374151;margin-bottom:16px;">Your company registration for <strong>${companyName}</strong> has been approved. Click the button below to set your password and activate your account.</p>
+      ${infoBlock(rows)}
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+        <tr>
+          <td align="center" style="padding:24px 0;">
+            <a href="${activationUrl}" class="btn-primary" style="display:inline-block;background:linear-gradient(135deg,#E8184A,#9B1DCA);color:#ffffff !important;font-size:14px;font-weight:600;padding:12px 28px;border-radius:8px;text-align:center;text-decoration:none;">Activate My Account</a>
+          </td>
+        </tr>
+      </table>
+      ${noticeBlock('info', '&#8505;', 'This activation link expires in <strong>7 days</strong>. If the button does not work, copy and paste this URL into your browser:<br/><br/><span style="word-break:break-all;color:#E8184A;">' + activationUrl + '</span>')}
+    </div>
+  `, `Activate your EZAttain company account for ${companyName}`);
+}

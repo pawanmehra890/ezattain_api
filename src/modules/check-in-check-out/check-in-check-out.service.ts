@@ -114,9 +114,10 @@ export class CheckInCheckOutService {
 
   async checkIn(checkInDto: CheckInDto, requestUser?: any) {
     const shelterId = requestUser?.shelterId;
-    if (!shelterId) throw new BadRequestException('Shelter ID is required.');
-    const room = await this.roomRepo.findOne({ where: { roomNumber: checkInDto.roomNumber, shelterId } });
-    if (!room) throw new NotFoundException(`Room ${checkInDto.roomNumber} not found for this shelter`);
+    const room = shelterId
+      ? await this.roomRepo.findOne({ where: { roomNumber: checkInDto.roomNumber, shelterId } })
+      : await this.roomRepo.findOne({ where: { roomNumber: checkInDto.roomNumber } });
+    if (!room) throw new NotFoundException(`Room ${checkInDto.roomNumber} not found${shelterId ? ' for this shelter' : ''}`);
     const numericBedNumber = this.convertBedNumberToNumeric(checkInDto.bedNumber);
     const bed = room.beds.find((b: any) => b.bedNumber === numericBedNumber || b.bedNumber === checkInDto.bedNumber);
     if (!bed) throw new NotFoundException(`Bed ${checkInDto.bedNumber} not found`);
@@ -130,7 +131,9 @@ export class CheckInCheckOutService {
 
     const attendanceTime = checkInDto.attendanceTime ? new Date(checkInDto.attendanceTime) : new Date();
     const creatorInfo = await this.getCreatorInfo(requestUser);
-    const passCoverage = await this.getPassCoverageForArrival(checkInDto.enrollId, shelterId, attendanceTime);
+    const passCoverage = room.shelterId
+      ? await this.getPassCoverageForArrival(checkInDto.enrollId, room.shelterId, attendanceTime)
+      : null;
     const uniqueId = Date.now();
 
     const attendanceRecord = this.attendanceRepo.create({

@@ -53,6 +53,15 @@ export class MemberPlansController {
     return this.planLimitsService.getLimitsForCompany(userId);
   }
 
+  @Get('company/subscription/history')
+  @UseGuards(RolesGuard)
+  @Roles('company')
+  @ApiOperation({ summary: 'Get company subscription history' })
+  getCompanySubscriptionHistory(@Request() req: any) {
+    const userId = req.user?.userId;
+    return this.svc.getCompanySubscriptionHistory(userId);
+  }
+
   @Get('company/subscription')
   @UseGuards(RolesGuard)
   @Roles('company')

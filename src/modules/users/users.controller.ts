@@ -145,51 +145,49 @@ export class UsersController {
   }
 
   @Get('bed-history/client/:clientId')
-  @ApiOperation({ summary: 'Get bed assignment history for a client (admin/shelter/staff)' })
+  @ApiOperation({ summary: 'Get bed assignment history for a client (admin/shelter/staff/company)' })
   @ApiParam({ name: 'clientId', description: 'Client UUID or ID', example: 'client-uuid-1234' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Override shelter ID for company/admin users' })
   @ApiResponse({ status: 200, description: 'Array of bed history records' })
   @ApiResponse({ status: 400, description: 'Insufficient role or missing shelter ID' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getBedHistoryByClientId(
     @Param('clientId') clientId: string,
     @Request() req: any,
+    @Query('shelterId') shelterIdParam?: string,
   ) {
     const userRole = req.user?.role;
     const tokenShelterId = req.user?.shelterId;
+    const scope = resolveListScope(userRole, req.user?.userId, tokenShelterId, shelterIdParam);
 
     if (!isAdminRole(userRole) && userRole !== 'shelter' && userRole !== 'staff' && userRole !== 'company') {
-      throw new BadRequestException('Only admin, shelter, and staff users can access bed history');
+      throw new BadRequestException('Only admin, company, shelter, and staff users can access bed history');
     }
 
-    if (!isAdminRole(userRole) && !tokenShelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
-    }
-
-    return this.usersService.getBedHistoryByClientId(clientId, isAdminRole(userRole) ? undefined : tokenShelterId);
+    return this.usersService.getBedHistoryByClientId(clientId, scope.shelterId);
   }
 
   @Get('bed-history/enroll/:enrollId')
-  @ApiOperation({ summary: 'Get bed assignment history for a client by enroll ID (admin/shelter/staff)' })
+  @ApiOperation({ summary: 'Get bed assignment history for a client by enroll ID (admin/shelter/staff/company)' })
   @ApiParam({ name: 'enrollId', description: 'Client enroll ID', example: '1001' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Override shelter ID for company/admin users' })
   @ApiResponse({ status: 200, description: 'Array of bed history records' })
   @ApiResponse({ status: 400, description: 'Insufficient role or missing shelter ID' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getBedHistoryByEnrollId(
     @Param('enrollId') enrollId: string,
     @Request() req: any,
+    @Query('shelterId') shelterIdParam?: string,
   ) {
     const userRole = req.user?.role;
     const tokenShelterId = req.user?.shelterId;
+    const scope = resolveListScope(userRole, req.user?.userId, tokenShelterId, shelterIdParam);
 
     if (!isAdminRole(userRole) && userRole !== 'shelter' && userRole !== 'staff' && userRole !== 'company') {
-      throw new BadRequestException('Only admin, shelter, and staff users can access bed history');
+      throw new BadRequestException('Only admin, company, shelter, and staff users can access bed history');
     }
 
-    if (!isAdminRole(userRole) && !tokenShelterId) {
-      throw new BadRequestException('Shelter ID not found in token');
-    }
-
-    return this.usersService.getBedHistoryByEnrollId(enrollId, isAdminRole(userRole) ? undefined : tokenShelterId);
+    return this.usersService.getBedHistoryByEnrollId(enrollId, scope.shelterId);
   }
 
   @Get(':id')

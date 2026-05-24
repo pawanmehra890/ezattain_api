@@ -25,6 +25,7 @@ import { EmailService } from '../email/email.service';
 import { SmsService } from '../sms/sms.service';
 import { LoginOtpLog } from './entities/login-otp-log.entity';
 import { CompanyLoginDto } from './dto/company-login.dto';
+import { validateActivationPassword as validateActivationPasswordPolicy } from '../../common/utils/password-policy';
 
 interface OtpData { otp: string; email: string; role: string; expiresAt: number; verified: boolean; }
 interface LoginUserPayload { email: string; role: string; userId: string; shelterId?: string; employeeId?: string; shelterCode?: string; shelterName?: string; dhsid?: string; logo?: string; profileLogo?: string; profilePicture?: string; customRole?: string; hasPlan?: boolean; }
@@ -688,6 +689,9 @@ export class AuthService {
     async activateCompanyAccount(token: string, dto: CompanyActivateDto) {
         const row = await this.findValidActivationRequest(token);
         await this.assertEmailAvailableForCompanyRegistration(row.email, row.id);
+
+        const passwordError = validateActivationPasswordPolicy(dto.password);
+        if (passwordError) throw new BadRequestException(passwordError);
 
         const hashedPassword = await bcrypt.hash(dto.password, 10);
         const user = await this.userRepo.save(this.userRepo.create({

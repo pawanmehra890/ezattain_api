@@ -4,6 +4,7 @@ import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { SignupDto } from './dto/signup.dto';
 import { CompanyRegisterDto } from './dto/company-register.dto';
+import { CompanyRegisterVerifyDto } from './dto/company-register-verify.dto';
 import { CompanyLoginDto } from './dto/company-login.dto';
 import { CompanyActivateDto } from './dto/company-activate.dto';
 import { CreateTeamMemberDto, UpdateTeamMemberDto } from './dto/team-member.dto';
@@ -31,13 +32,23 @@ export class AuthController {
         return this.authService.signup(signupDto);
     }
 
+    @Post('company-register/send-otp')
+    @Public()
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Send OTP to mobile for company registration' })
+    @ApiBody({ type: CompanyRegisterDto })
+    @ApiResponse({ status: 200, description: 'OTP sent to mobile' })
+    async sendCompanyRegisterOtp(@Body() dto: CompanyRegisterDto) {
+        return this.authService.sendCompanyRegistrationOtp(dto);
+    }
+
     @Post('company-register')
     @Public()
     @HttpCode(HttpStatus.CREATED)
-    @ApiOperation({ summary: 'Submit company registration request (no password — admin approval required)' })
-    @ApiBody({ type: CompanyRegisterDto })
+    @ApiOperation({ summary: 'Verify mobile OTP and submit company registration request' })
+    @ApiBody({ type: CompanyRegisterVerifyDto })
     @ApiResponse({ status: 201, description: 'Registration submitted successfully' })
-    async registerCompany(@Body() dto: CompanyRegisterDto) {
+    async registerCompany(@Body() dto: CompanyRegisterVerifyDto) {
         return this.authService.registerCompanyRequest(dto);
     }
 

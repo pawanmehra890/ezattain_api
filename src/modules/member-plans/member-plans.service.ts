@@ -104,6 +104,45 @@ export class MemberPlansService {
     };
   }
 
+  async getCompanySubscriptionHistory(userId: string) {
+    const user = await this.userRepo.findOne({ where: { id: userId, role: 'company', isActive: true } });
+    if (!user) throw new ForbiddenException('Only active company accounts can view subscription history');
+
+    let subs = await this.subRepo.find({
+      where: { companyId: userId },
+      relations: ['plan'],
+      order: { createdAt: 'DESC' },
+    });
+
+    if (subs.length === 0) {
+      const shelters = await this.shelterRepo.find({
+        where: { companyId: userId, isDeleted: false },
+      });
+      const shelterIds = shelters.map((s) => s.id);
+      if (shelterIds.length > 0) {
+        subs = await this.subRepo.find({
+          where: shelterIds.map((shelterId) => ({ shelterId })),
+          relations: ['plan'],
+          order: { createdAt: 'DESC' },
+        });
+      }
+    }
+
+    return subs.map((sub) => ({
+      id: sub.id,
+      planId: sub.planId,
+      planName: sub.plan?.name ?? null,
+      price: sub.plan ? Number(sub.plan.price) : null,
+      billingInterval: sub.plan?.billingInterval ?? null,
+      status: sub.status,
+      startDate: sub.startDate ?? null,
+      endDate: sub.endDate ?? null,
+      shelterName: sub.shelterName ?? null,
+      createdAt: sub.createdAt,
+      updatedAt: sub.updatedAt,
+    }));
+  }
+
   async subscribeCompany(userId: string, planId: string) {
     const user = await this.userRepo.findOne({ where: { id: userId, role: 'company', isActive: true } });
     if (!user) throw new ForbiddenException('Only active company accounts can subscribe to a plan');

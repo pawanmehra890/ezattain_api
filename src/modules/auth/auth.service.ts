@@ -1,12 +1,17 @@
-import { Injectable, UnauthorizedException, BadRequestException, NotFoundException, ConflictException, Logger } from '@nestjs/common';
+import { Injectable, UnauthorizedException, BadRequestException, NotFoundException, ConflictException, Logger, ForbiddenException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'crypto';
+import { ConfigService } from '@nestjs/config';
 import { AuthUser } from './entities/auth-user.entity';
+import { CompanyRegistrationRequest } from './entities/company-registration-request.entity';
 import { CreateTeamMemberDto, UpdateTeamMemberDto } from './dto/team-member.dto';
 import { LoginDto } from './dto/login.dto';
 import { SignupDto } from './dto/signup.dto';
+import { CompanyRegisterDto } from './dto/company-register.dto';
+import { CompanyActivateDto } from './dto/company-activate.dto';
 import { UpdateAdminPasswordDto } from './dto/update-admin-password.dto';
 import { UpdateAdminProfileDto } from './dto/update-admin-profile.dto';
 import { RequestOtpDto } from './dto/request-otp.dto';
@@ -16,7 +21,9 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { Employee } from '../employees/entities/employee.entity';
 import { EmailService } from '../email/email.service';
+import { SmsService } from '../sms/sms.service';
 import { LoginOtpLog } from './entities/login-otp-log.entity';
+import { CompanyLoginDto } from './dto/company-login.dto';
 
 interface OtpData { otp: string; email: string; role: string; expiresAt: number; verified: boolean; }
 interface LoginUserPayload { email: string; role: string; userId: string; shelterId?: string; employeeId?: string; shelterCode?: string; shelterName?: string; dhsid?: string; logo?: string; profileLogo?: string; profilePicture?: string; customRole?: string; hasPlan?: boolean; }
@@ -31,11 +38,14 @@ export class AuthService {
 
     constructor(
         @InjectRepository(AuthUser) private userRepo: Repository<AuthUser>,
+        @InjectRepository(CompanyRegistrationRequest) private companyRegistrationRepo: Repository<CompanyRegistrationRequest>,
         @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
         @InjectRepository(Employee) private employeeRepo: Repository<Employee>,
         @InjectRepository(LoginOtpLog) private loginOtpLogRepo: Repository<LoginOtpLog>,
         private jwtService: JwtService,
         private emailService: EmailService,
+        private smsService: SmsService,
+        private configService: ConfigService,
     ) {
         this.initializeAdmin();
         setInterval(() => this.cleanupExpiredOtps(), 5 * 60 * 1000);
@@ -139,6 +149,109 @@ export class AuthService {
         await this.emailService.sendLoginOtpEmail(user.email, otp, userName);
         this.logger.log(`Login OTP sent to ${user.email} (${user.role}): ${otp}`);
         return { message: 'OTP has been sent to your email. Use it to complete login.', email: user.email, role: user.role, expiresIn: '10 minutes' };
+    }
+
+    private normalizePhoneDigits(phone: string): string {
+        return phone.replace(/\D/g, '');
+    }
+
+    private async findCompanyByMobile(mobileNumber: string): Promise<AuthUser | null> {
+        const digits = this.normalizePhoneDigits(mobileNumber);
+        if (!digits) return null;
+
+        const companies = await this.userRepo.find({ where: { role: 'company' } });
+        return companies.find((u) => {
+            if (!u.mobileNumber) return false;
+            const stored = this.normalizePhoneDigits(u.mobileNumber);
+            if (!stored) return false;
+            return stored === digits || stored.endsWith(digits) || digits.endsWith(stored);
+        }) ?? null;
+    }
+
+    private buildCompanyLoginPayload(user: AuthUser): LoginUserPayload {
+        return {
+            email: user.email,
+            role: user.role,
+            userId: user.id,
+            shelterId: user.shelterId,
+            customRole: user.customRole,
+            hasPlan: !!user.hasPlan,
+        };
+    }
+
+    async companyLogin(dto: CompanyLoginDto) {
+        let authUser: AuthUser | null = null;
+
+        if (dto.loginMethod === 'email') {
+            const email = dto.email?.trim().toLowerCase();
+            if (!email) throw new BadRequestException('Email is required');
+            authUser = await this.userRepo.findOne({ where: { email, role: 'company' } });
+        } else {
+            if (!dto.mobileNumber?.trim()) throw new BadRequestException('Mobile number is required');
+            authUser = await this.findCompanyByMobile(dto.mobileNumber.trim());
+        }
+
+        if (!authUser) throw new UnauthorizedException('Invalid credentials');
+        if (!authUser.isActive) throw new UnauthorizedException('Your account is deleted or inactive');
+        if (!await bcrypt.compare(dto.password, authUser.password)) {
+            throw new UnauthorizedException('Invalid credentials');
+        }
+
+        const user = this.buildCompanyLoginPayload(authUser);
+        const mfaEnabled = authUser.mfaEnabled !== false;
+
+        if (!mfaEnabled) {
+            const payload = { email: user.email, role: user.role, userId: user.userId, shelterId: user.shelterId, customRole: user.customRole };
+            return {
+                message: 'Login successful (MFA disabled).',
+                email: user.email,
+                role: user.role,
+                channel: dto.loginMethod === 'mobile' ? 'sms' : 'email',
+                expiresIn: '24h',
+                mfaEnabled: false,
+                access_token: this.jwtService.sign(payload),
+                user: { email: user.email, role: user.role, shelterId: user.shelterId, customRole: user.customRole, hasPlan: user.hasPlan },
+            };
+        }
+
+        const otp = this.generateOtp();
+        const otpKey = `login_${user.email}_company`;
+        this.loginOtpStore.set(otpKey, {
+            otp,
+            email: user.email,
+            role: 'company',
+            expiresAt: Date.now() + this.OTP_EXPIRY_TIME,
+            userPayload: user,
+        });
+
+        const userName = [authUser.firstName, authUser.lastName].filter(Boolean).join(' ') || user.email;
+
+        if (dto.loginMethod === 'mobile') {
+            const smsTo = dto.mobileNumber?.trim() || authUser.mobileNumber!;
+            const smsResult = await this.smsService.sendLoginOtp(smsTo, otp);
+            if (!smsResult.success) {
+                throw new BadRequestException(smsResult.error || 'Failed to send OTP SMS');
+            }
+            this.logger.log(`Company login OTP sent via SMS to ${smsTo}: ${otp}`);
+            return {
+                message: 'OTP has been sent to your mobile. Use it to complete login.',
+                email: user.email,
+                role: 'company',
+                channel: 'sms',
+                mobileNumber: smsTo,
+                expiresIn: '5 minutes',
+            };
+        }
+
+        await this.emailService.sendLoginOtpEmail(user.email, otp, userName);
+        this.logger.log(`Company login OTP sent to ${user.email}: ${otp}`);
+        return {
+            message: 'OTP has been sent to your email. Use it to complete login.',
+            email: user.email,
+            role: 'company',
+            channel: 'email',
+            expiresIn: '5 minutes',
+        };
     }
 
     async verifyLoginOtp(verifyOtpDto: VerifyOtpDto) {
@@ -385,5 +498,176 @@ export class AuthService {
         if (!member) throw new NotFoundException(`Team member with id "${id}" not found`);
         await this.userRepo.remove(member);
         return { message: `Team member deleted successfully` };
+    }
+
+    // ─── Company registration (admin-approved signup) ───────────────────────
+
+    private normalizeEmail(email: string): string {
+        return email.trim().toLowerCase();
+    }
+
+    private mapCompanyRegistration(row: CompanyRegistrationRequest) {
+        return {
+            id: row.id,
+            firstName: row.firstName,
+            lastName: row.lastName,
+            email: row.email,
+            mobileNumber: row.mobileNumber,
+            companyName: row.companyName,
+            companyAddress: row.companyAddress,
+            country: row.country,
+            state: row.state,
+            city: row.city,
+            status: row.status,
+            createdAt: row.createdAt,
+            approvedAt: row.approvedAt,
+            activatedAt: row.activatedAt,
+        };
+    }
+
+    private async assertEmailAvailableForCompanyRegistration(email: string, excludeRequestId?: string) {
+        const normalized = this.normalizeEmail(email);
+        const existingUser = await this.userRepo.findOne({ where: { email: normalized } });
+        if (existingUser) {
+            throw new ConflictException(`An account with email "${email}" already exists`);
+        }
+
+        const qb = this.companyRegistrationRepo.createQueryBuilder('r')
+            .where('LOWER(r.email) = :email', { email: normalized })
+            .andWhere('r.status IN (:...statuses)', { statuses: ['pending', 'approved'] });
+        if (excludeRequestId) {
+            qb.andWhere('r.id != :excludeRequestId', { excludeRequestId });
+        }
+        const existingRequest = await qb.getOne();
+        if (existingRequest) {
+            throw new ConflictException('A registration request for this email is already pending or awaiting activation');
+        }
+    }
+
+    async registerCompanyRequest(dto: CompanyRegisterDto) {
+        const email = this.normalizeEmail(dto.email);
+        await this.assertEmailAvailableForCompanyRegistration(email);
+
+        const saved = await this.companyRegistrationRepo.save(this.companyRegistrationRepo.create({
+            firstName: dto.firstName.trim(),
+            lastName: dto.lastName.trim(),
+            email,
+            mobileNumber: dto.mobileNumber.trim(),
+            companyName: dto.companyName.trim(),
+            companyAddress: dto.companyAddress.trim(),
+            country: dto.country.trim(),
+            state: dto.state.trim(),
+            city: dto.city.trim(),
+            status: 'pending',
+        }));
+
+        this.logger.log(`Company registration request submitted: ${saved.email}`);
+        return {
+            message: 'Registration submitted successfully. An admin will review your request.',
+            request: this.mapCompanyRegistration(saved),
+        };
+    }
+
+    async getCompanyRegistrationRequests() {
+        const rows = await this.companyRegistrationRepo.find({ order: { createdAt: 'DESC' } });
+        return { data: rows.map((r) => this.mapCompanyRegistration(r)), total: rows.length };
+    }
+
+    async getCompanyRegistrationRequest(id: string) {
+        const row = await this.companyRegistrationRepo.findOne({ where: { id } });
+        if (!row) throw new NotFoundException('Registration request not found');
+        return { data: this.mapCompanyRegistration(row) };
+    }
+
+    async approveCompanyRegistration(id: string, adminUserId: string) {
+        const row = await this.companyRegistrationRepo.findOne({ where: { id } });
+        if (!row) throw new NotFoundException('Registration request not found');
+        if (row.status === 'activated') {
+            throw new BadRequestException('This company registration is already activated');
+        }
+        if (row.status === 'rejected') {
+            throw new BadRequestException('This registration request was rejected');
+        }
+
+        await this.assertEmailAvailableForCompanyRegistration(row.email, row.id);
+
+        const token = randomBytes(32).toString('hex');
+        const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+        row.status = 'approved';
+        row.approvedAt = new Date();
+        row.approvedBy = adminUserId;
+        row.activationToken = token;
+        row.activationTokenExpiresAt = expiresAt;
+
+        const saved = await this.companyRegistrationRepo.save(row);
+        const frontendUrl = (this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3000').replace(/\/$/, '');
+        const activationUrl = `${frontendUrl}/signup/activate?token=${token}`;
+        const userName = `${saved.firstName} ${saved.lastName}`.trim();
+
+        await this.emailService.sendCompanyActivationEmail(saved.email, userName, saved.companyName, activationUrl);
+
+        return {
+            message: 'Company approved. Activation email sent.',
+            data: this.mapCompanyRegistration(saved),
+        };
+    }
+
+    async getCompanyActivationDetails(token: string) {
+        const row = await this.findValidActivationRequest(token);
+        return {
+            firstName: row.firstName,
+            lastName: row.lastName,
+            email: row.email,
+            mobileNumber: row.mobileNumber,
+            companyName: row.companyName,
+            companyAddress: row.companyAddress,
+            country: row.country,
+            state: row.state,
+            city: row.city,
+        };
+    }
+
+    async activateCompanyAccount(token: string, dto: CompanyActivateDto) {
+        const row = await this.findValidActivationRequest(token);
+        await this.assertEmailAvailableForCompanyRegistration(row.email, row.id);
+
+        const hashedPassword = await bcrypt.hash(dto.password, 10);
+        const user = await this.userRepo.save(this.userRepo.create({
+            email: row.email,
+            password: hashedPassword,
+            role: 'company',
+            firstName: row.firstName,
+            lastName: row.lastName,
+            mobileNumber: row.mobileNumber,
+            isActive: true,
+            hasPlan: false,
+        }));
+
+        row.status = 'activated';
+        row.activatedAt = new Date();
+        row.authUserId = user.id;
+        row.activationToken = undefined;
+        row.activationTokenExpiresAt = undefined;
+        await this.companyRegistrationRepo.save(row);
+
+        const { password: _, ...result } = user;
+        return {
+            message: 'Account activated successfully. You can now log in.',
+            user: result,
+        };
+    }
+
+    private async findValidActivationRequest(token: string): Promise<CompanyRegistrationRequest> {
+        if (!token?.trim()) throw new BadRequestException('Activation token is required');
+        const row = await this.companyRegistrationRepo.findOne({ where: { activationToken: token.trim() } });
+        if (!row) throw new NotFoundException('Invalid or expired activation link');
+        if (row.status !== 'approved') {
+            throw new BadRequestException('This activation link is no longer valid');
+        }
+        if (row.activationTokenExpiresAt && row.activationTokenExpiresAt.getTime() < Date.now()) {
+            throw new BadRequestException('This activation link has expired. Please contact support.');
+        }
+        return row;
     }
 }

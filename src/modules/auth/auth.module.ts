@@ -7,15 +7,18 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { AuthUser } from './entities/auth-user.entity';
+import { CompanyRegistrationRequest } from './entities/company-registration-request.entity';
 import { LoginOtpLog } from './entities/login-otp-log.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { Employee } from '../employees/entities/employee.entity';
 import { EmailModule } from '../email/email.module';
+import { SmsModule } from '../sms/sms.module';
 
 @Module({
   imports: [
     PassportModule,
     EmailModule,
+    SmsModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: async (configService: ConfigService) => ({
@@ -24,7 +27,7 @@ import { EmailModule } from '../email/email.module';
       }),
       inject: [ConfigService],
     }),
-    TypeOrmModule.forFeature([AuthUser, LoginOtpLog, Shelter, Employee]),
+    TypeOrmModule.forFeature([AuthUser, CompanyRegistrationRequest, LoginOtpLog, Shelter, Employee]),
   ],
   controllers: [AuthController],
   providers: [AuthService, JwtStrategy],

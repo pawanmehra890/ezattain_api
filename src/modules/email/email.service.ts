@@ -11,6 +11,7 @@ import {
   announcementHtml,
   workOrderEmailHtml,
   deviceDeletionRequestHtml,
+  companyActivationHtml,
   WorkOrderEmailData,
   AccountCredentialsData,
   EmployeeUpdateData,
@@ -327,6 +328,25 @@ export class EmailService {
       subject: `Device Deletion Request — ${facilityName}`,
       html: deviceDeletionRequestHtml(facilityName, facilityCode, deviceName, deviceSeries, facilityId),
       text: `Device deletion request from ${facilityName} (${facilityCode}) for device ${deviceName} (series: ${deviceSeries}).`,
+    });
+  }
+
+  // ─── 11. Company Registration Activation ───────────────────────────────────
+  async sendCompanyActivationEmail(
+    to: string,
+    userName: string,
+    companyName: string,
+    activationUrl: string,
+  ): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    if (!this.hasCredentials) {
+      this.logger.log(`📧 DEMO MODE — Company activation link to ${to}: ${activationUrl}`);
+      return { success: true };
+    }
+    return this._send({
+      to,
+      subject: 'Your EZAttain Company Registration Was Approved',
+      html: companyActivationHtml(userName, companyName, activationUrl),
+      text: `Your company registration for ${companyName} was approved. Activate your account: ${activationUrl}`,
     });
   }
 

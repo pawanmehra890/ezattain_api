@@ -460,13 +460,13 @@ export class RoomsService {
   async getUnassignedClients(shelterId?: string, companyId?: string) {
     const userWhere: any = {};
     if (companyId) userWhere.companyId = companyId;
-    else if (shelterId) userWhere.shelterId = shelterId;
+    if (shelterId) userWhere.shelterId = shelterId;
     const allUsers = await this.userRepo.find({ where: userWhere });
     if (allUsers.length === 0) return [];
 
     const roomWhere: any = {};
     if (companyId) roomWhere.companyId = companyId;
-    else if (shelterId) roomWhere.shelterId = shelterId;
+    if (shelterId) roomWhere.shelterId = shelterId;
     const rooms = await this.roomRepo.find({ where: roomWhere });
 
     const assignedIds = new Set<string>();

@@ -1,7 +1,7 @@
 import { Injectable, UnauthorizedException, BadRequestException, NotFoundException, ConflictException, Logger, ForbiddenException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, In } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
 import { ConfigService } from '@nestjs/config';
@@ -631,6 +631,85 @@ export class AuthService {
     async getCompanyRegistrationRequests() {
         const rows = await this.companyRegistrationRepo.find({ order: { createdAt: 'DESC' } });
         return { data: rows.map((r) => this.mapCompanyRegistration(r)), total: rows.length };
+    }
+
+    /** Activated company accounts (auth_users role=company) for admin dashboard. */
+    async getRegisteredCompanies(page = 1, limit = 20) {
+        const safePage = Math.max(1, page);
+        const safeLimit = Math.min(Math.max(1, limit), 100);
+
+        const [users, total] = await this.userRepo.findAndCount({
+            where: { role: 'company' },
+            order: { createdAt: 'DESC' },
+            skip: (safePage - 1) * safeLimit,
+            take: safeLimit,
+            select: {
+                id: true,
+                email: true,
+                firstName: true,
+                lastName: true,
+                mobileNumber: true,
+                isActive: true,
+                hasPlan: true,
+                createdAt: true,
+                updatedAt: true,
+            },
+        });
+
+        const userIds = users.map((u) => u.id);
+        const registrations = userIds.length
+            ? await this.companyRegistrationRepo.find({
+                where: { authUserId: In(userIds), status: 'activated' },
+            })
+            : [];
+        const regByUserId = new Map(
+            registrations.filter((r) => r.authUserId).map((r) => [r.authUserId as string, r]),
+        );
+
+        const facilityCountRows = userIds.length
+            ? await this.shelterRepo.createQueryBuilder('s')
+                .select('s.companyId', 'companyId')
+                .addSelect('COUNT(*)', 'count')
+                .where('s.companyId IN (:...userIds)', { userIds })
+                .andWhere('s.isDeleted = :isDeleted', { isDeleted: false })
+                .groupBy('s.companyId')
+                .getRawMany<{ companyId: string; count: string }>()
+            : [];
+        const facilityCountByCompany = new Map(
+            facilityCountRows.map((row) => [row.companyId, parseInt(row.count, 10) || 0]),
+        );
+
+        const data = users.map((u) => {
+            const reg = regByUserId.get(u.id);
+            return {
+                id: u.id,
+                email: u.email,
+                firstName: u.firstName,
+                lastName: u.lastName,
+                mobileNumber: u.mobileNumber,
+                isActive: u.isActive,
+                hasPlan: u.hasPlan,
+                companyName: reg?.companyName ?? null,
+                companyAddress: reg?.companyAddress ?? null,
+                country: reg?.country ?? null,
+                state: reg?.state ?? null,
+                city: reg?.city ?? null,
+                activatedAt: reg?.activatedAt ?? null,
+                createdAt: u.createdAt,
+                updatedAt: u.updatedAt,
+                facilityCount: facilityCountByCompany.get(u.id) ?? 0,
+            };
+        });
+
+        return {
+            data,
+            total,
+            pagination: {
+                page: safePage,
+                limit: safeLimit,
+                totalPages: Math.ceil(total / safeLimit) || 1,
+            },
+        };
     }
 
     async getCompanyRegistrationRequest(id: string) {

@@ -1,5 +1,5 @@
 import { Controller, Post, Get, Patch, Delete, Body, HttpCode, HttpStatus, Request, BadRequestException, Param, Query } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { SignupDto } from './dto/signup.dto';
@@ -15,6 +15,7 @@ import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { VerifyOtpResetPasswordDto } from './dto/verify-otp-reset-password.dto';
 import { Public } from '../../common/decorators/public.decorator';
+import { isAdminRole } from '../../common/utils/role.utils';
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -56,8 +57,26 @@ export class AuthController {
     @ApiBearerAuth()
     @ApiOperation({ summary: 'List company registration requests (admin only)' })
     async getCompanyRegistrations(@Request() req: any) {
-        if (req.user?.role !== 'admin') throw new BadRequestException('Only admin can view company registrations');
+        if (!isAdminRole(req.user?.role)) throw new BadRequestException('Only admin can view company registrations');
         return this.authService.getCompanyRegistrationRequests();
+    }
+
+    @Get('companies')
+    @ApiBearerAuth()
+    @ApiOperation({ summary: 'List registered company accounts (admin only)' })
+    @ApiQuery({ name: 'page', required: false, example: 1 })
+    @ApiQuery({ name: 'limit', required: false, example: 20 })
+    @ApiResponse({ status: 200, description: 'Paginated list of activated company accounts' })
+    @ApiResponse({ status: 400, description: 'Only admin can view registered companies' })
+    async getRegisteredCompanies(
+        @Request() req: any,
+        @Query('page') page?: string,
+        @Query('limit') limit?: string,
+    ) {
+        if (!isAdminRole(req.user?.role)) {
+            throw new BadRequestException('Only admin can view registered companies');
+        }
+        return this.authService.getRegisteredCompanies(Number(page) || 1, Number(limit) || 20);
     }
 
     @Get('company-registrations/:id')

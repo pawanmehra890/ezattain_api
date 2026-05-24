@@ -29,7 +29,9 @@ export class SmsService {
   }
 
   private buildLoginOtpMessage(otp: string): string {
-    return `${otp} is your verification code to sign in to EzAttain. \nThis code will expire in 5 minutes. \nFor your security, do not share this code with anyone.`;
+    const otptemplate =  `${otp} is your verification code to sign in to EzAttain. \nThis code will expire in 5 minutes. \nFor your security, do not share this code with anyone.`;
+    console.log('otptemplate>>>>>>>>>>', otptemplate)
+    return otptemplate;
   }
 
   async sendLoginOtp(to: string, otp: string): Promise<{ success: boolean; error?: string }> {

@@ -75,7 +75,7 @@ export class RoomsController {
         const shelterId = createRoomWithBedDto.shelterId || req.user?.shelterId;
         const userRole = req.user?.role;
         const companyId = req.user?.userId;
-        if (userRole !='company') {
+        if (userRole != 'company') {
             throw new BadRequestException('Only company can create rooms.');
         }
         return this.roomsService.createRoomWithBed(createRoomWithBedDto, shelterId, req.user, companyId);
@@ -148,17 +148,18 @@ export class RoomsController {
     @HttpCode(HttpStatus.OK)
     @ApiOperation({ summary: 'Get all clients not currently assigned to any bed (admin sees all; shelter/staff scoped)' })
     @ApiResponse({ status: 200, description: 'Array of unassigned client records' })
-    @ApiResponse({ status: 400, description: 'Shelter ID missing from token' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     async getUnassignedClients(@Request() req: any) {
         const tokenShelterId = req.user?.shelterId;
         const userRole = req.user?.role;
         if (isAdminRole(userRole)) {
             return this.roomsService.getUnassignedClients();
+        } else if (userRole === 'company') {
+            return this.roomsService.getUnassignedClients(undefined, req.user?.userId);
         } else if (tokenShelterId) {
             return this.roomsService.getUnassignedClients(tokenShelterId);
         } else {
-            throw new BadRequestException('Shelter ID not found in token');
+            return this.roomsService.getUnassignedClients();
         }
     }
 

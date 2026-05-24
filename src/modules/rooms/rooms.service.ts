@@ -457,14 +457,16 @@ export class RoomsService {
     return { total: allBedrooms.length, occupied: allBedrooms.filter(b => b.status === 'occupied').length, vacant: allBedrooms.filter(b => b.status === 'vacant').length, outOfOrder: allBedrooms.filter(b => b.status === 'out of order').length, bedrooms: allBedrooms };
   }
 
-  async getUnassignedClients(shelterId?: string) {
+  async getUnassignedClients(shelterId?: string, companyId?: string) {
     const userWhere: any = {};
-    if (shelterId) userWhere.shelterId = shelterId;
+    if (companyId) userWhere.companyId = companyId;
+    else if (shelterId) userWhere.shelterId = shelterId;
     const allUsers = await this.userRepo.find({ where: userWhere });
     if (allUsers.length === 0) return [];
 
     const roomWhere: any = {};
-    if (shelterId) roomWhere.shelterId = shelterId;
+    if (companyId) roomWhere.companyId = companyId;
+    else if (shelterId) roomWhere.shelterId = shelterId;
     const rooms = await this.roomRepo.find({ where: roomWhere });
 
     const assignedIds = new Set<string>();

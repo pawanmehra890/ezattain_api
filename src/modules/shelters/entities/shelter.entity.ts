@@ -43,8 +43,7 @@ export class Shelter {
   @Column({ nullable: true })
   customerId?: string;
 
-  @Index({ unique: true })
-  @Column({ unique: true, nullable: true })
+  @Column({ nullable: true })
   email?: string;
 
   @Column({ nullable: true })

@@ -575,7 +575,7 @@ export function companyActivationHtml(userName: string, companyName: string, act
           </td>
         </tr>
       </table>
-      ${noticeBlock('info', '&#8505;', 'This activation link expires in <strong>7 days</strong>. If the button does not work, copy and paste this URL into your browser:<br/><br/><span style="word-break:break-all;color:#E8184A;">' + activationUrl + '</span>')}
+      ${noticeBlock('info', '&#8505;', 'This activation link expires in <strong>24 hours</strong>. If the button does not work, copy and paste this URL into your browser:<br/><br/><span style="word-break:break-all;color:#E8184A;">' + activationUrl + '</span>')}
     </div>
   `, `Activate your EZAttain company account for ${companyName}`);
 }

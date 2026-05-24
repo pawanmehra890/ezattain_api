@@ -650,7 +650,7 @@ export class AuthService {
         await this.assertEmailAvailableForCompanyRegistration(row.email, row.id);
 
         const token = randomBytes(32).toString('hex');
-        const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+        const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
         row.status = 'approved';
         row.approvedAt = new Date();

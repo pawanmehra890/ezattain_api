@@ -39,7 +39,7 @@ export class AuthService {
     private loginOtpStore: Map<string, LoginOtpData> = new Map();
     private companyRegistrationOtpStore: Map<string, CompanyRegistrationOtpData> = new Map();
     private readonly OTP_EXPIRY_TIME = 10 * 60 * 1000;
-    private readonly COMPANY_REG_OTP_EXPIRY_TIME = 5 * 60 * 1000;
+    private readonly SHORT_OTP_EXPIRY_TIME = 2 * 60 * 1000;
 
     constructor(
         @InjectRepository(AuthUser) private userRepo: Repository<AuthUser>,
@@ -227,7 +227,7 @@ export class AuthService {
             otp,
             email: user.email,
             role: 'company',
-            expiresAt: Date.now() + this.OTP_EXPIRY_TIME,
+            expiresAt: Date.now() + this.SHORT_OTP_EXPIRY_TIME,
             userPayload: user,
         });
 
@@ -246,18 +246,18 @@ export class AuthService {
                 role: 'company',
                 channel: 'sms',
                 mobileNumber: smsTo,
-                expiresIn: '5 minutes',
+                expiresIn: '2 minutes',
             };
         }
 
-        await this.emailService.sendLoginOtpEmail(user.email, otp, userName);
+        await this.emailService.sendLoginOtpEmail(user.email, otp, userName, 2);
         this.logger.log(`Company login OTP sent to ${user.email}: ${otp}`);
         return {
             message: 'OTP has been sent to your email. Use it to complete login.',
             email: user.email,
             role: 'company',
             channel: 'email',
-            expiresIn: '5 minutes',
+            expiresIn: '2 minutes',
         };
     }
 
@@ -585,7 +585,7 @@ export class AuthService {
         this.companyRegistrationOtpStore.set(key, {
             otp,
             mobileNumber,
-            expiresAt: Date.now() + this.COMPANY_REG_OTP_EXPIRY_TIME,
+            expiresAt: Date.now() + this.SHORT_OTP_EXPIRY_TIME,
         });
 
         const smsResult = await this.smsService.sendLoginOtp(mobileNumber, otp);
@@ -598,7 +598,7 @@ export class AuthService {
         return {
             message: 'OTP has been sent to your mobile number. Enter it to complete registration.',
             mobileNumber,
-            expiresIn: '5 minutes',
+            expiresIn: '2 minutes',
         };
     }
 

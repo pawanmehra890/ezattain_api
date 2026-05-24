@@ -124,16 +124,22 @@ export class EmailService {
   }
 
   // ─── 1. Login OTP ────────────────────────────────────────────────────────
-  async sendLoginOtpEmail(to: string, otp: string, userName?: string): Promise<{ success: boolean; messageId?: string; error?: string }> {
+  async sendLoginOtpEmail(to: string, otp: string, userName?: string, expiresInMinutes = 10): Promise<{ success: boolean; messageId?: string; error?: string }> {
     if (!this.hasCredentials) {
       this.logger.log(`📧 DEMO MODE — Login OTP to ${to}: ${otp}`);
       return { success: true };
     }
+    const text = [
+      `Your EzAttain Verification Code is: ${otp}`,
+      '',
+      `This code will expire in ${expiresInMinutes} minutes for your security purposes.`,
+      'Please do not share this code with anyone.',
+    ].join('\n');
     return this._send({
       to,
       subject: 'Login Verification Code — EZAttain',
-      html: loginOtpHtml(otp, userName),
-      text: `Your EZAttain login OTP: ${otp}. Expires in 10 minutes.`,
+      html: loginOtpHtml(otp, userName, expiresInMinutes),
+      text,
     });
   }
 

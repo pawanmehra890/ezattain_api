@@ -239,14 +239,14 @@ function noticeBlock(type: 'warning' | 'info' | 'success' | 'danger', icon: stri
 }
 
 // ─── 1. Login OTP ─────────────────────────────────────────────────────────────
-export function loginOtpHtml(otp: string, userName?: string): string {
+export function loginOtpHtml(otp: string, userName?: string, expiresInMinutes = 10): string {
   const greeting = userName ? `Hello <strong>${userName}</strong>,` : 'Hello,';
   return emailLayout(`
     <div class="email-body" style="padding:36px 40px;">
       <h2 class="section-title" style="font-size:20px;font-weight:700;color:#120B1E;margin-bottom:6px;">Login Verification</h2>
       <p class="section-sub" style="font-size:14px;color:#6b7280;margin-bottom:24px;">Two-factor authentication code for your session</p>
       <p class="greeting" style="font-size:15px;color:#374151;margin-bottom:16px;">${greeting}</p>
-      <p class="greeting" style="font-size:15px;color:#374151;margin-bottom:16px;">Use the one-time code below to complete your login to EZAttain. This code is valid for <strong>10 minutes</strong>.</p>
+      <p class="greeting" style="font-size:15px;color:#374151;margin-bottom:16px;">Your EzAttain Verification Code is:</p>
 
       <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"
              style="background:linear-gradient(135deg,#FDE8EE,#F3E8FF);border:2px dashed #E8184A;border-radius:12px;margin:24px 0;">
@@ -254,14 +254,16 @@ export function loginOtpHtml(otp: string, userName?: string): string {
           <td style="padding:24px 16px;text-align:center;">
             <p class="otp-label" style="font-size:12px;color:#9B1DCA;font-weight:600;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;">&#128274; One-Time Password</p>
             <p class="otp-code" style="font-size:36px;font-weight:700;letter-spacing:8px;color:#E8184A;font-family:'Courier New',monospace;word-break:break-all;">${otp}</p>
-            <p class="otp-expiry" style="font-size:12px;color:#6b7280;margin-top:10px;">&#8987; Expires in 10 minutes &nbsp;&middot;&nbsp; Do not share this code</p>
+            <p class="otp-expiry" style="font-size:12px;color:#6b7280;margin-top:10px;">&#8987; Expires in ${expiresInMinutes} minutes &nbsp;&middot;&nbsp; Do not share this code</p>
           </td>
         </tr>
       </table>
 
+      <p class="greeting" style="font-size:15px;color:#374151;margin-bottom:16px;">This code will expire in ${expiresInMinutes} minutes for your security purposes.<br/>Please do not share this code with anyone.</p>
+
       ${noticeBlock('warning', '&#9888;&#65039;', 'If you did not attempt to log in, please secure your account immediately by resetting your password.')}
     </div>
-  `, `Your EZAttain login OTP: ${otp}`);
+  `, `Your EzAttain Verification Code is: ${otp}. Expires in ${expiresInMinutes} minutes.`);
 }
 
 // ─── 2. Password Reset OTP ───────────────────────────────────────────────────

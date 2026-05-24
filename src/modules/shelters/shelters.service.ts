@@ -30,13 +30,13 @@ export class SheltersService {
         const shelter = await this.shelterRepo.findOne({ where: { id: createShelterDto.id } });
         if (!shelter) throw new NotFoundException(`Shelter with ID ${createShelterDto.id} not found`);
 
+        if (createShelterDto.name && createShelterDto.name !== shelter.name) {
+          const existing = await this.shelterRepo.findOne({ where: { name: createShelterDto.name } });
+          if (existing) throw new ConflictException(`Shelter with name ${createShelterDto.name} already exists`);
+        }
         if (createShelterDto.code && createShelterDto.code !== shelter.code) {
           const existing = await this.shelterRepo.findOne({ where: { code: createShelterDto.code } });
           if (existing) throw new ConflictException(`Shelter with code ${createShelterDto.code} already exists`);
-        }
-        if (createShelterDto.phone && createShelterDto.phone !== shelter.phone) {
-          const existing = await this.shelterRepo.findOne({ where: { phone: createShelterDto.phone } });
-          if (existing) throw new ConflictException(`Shelter with phone number ${createShelterDto.phone} already exists`);
         }
         if (createShelterDto.dhsid && createShelterDto.dhsid !== shelter.dhsid) {
           const existing = await this.shelterRepo.findOne({ where: { dhsid: createShelterDto.dhsid } });
@@ -60,13 +60,11 @@ export class SheltersService {
 
       if (!createShelterDto.name || !createShelterDto.code) throw new BadRequestException('Name and code are required when creating a new shelter');
 
+      const existingName = await this.shelterRepo.findOne({ where: { name: createShelterDto.name } });
+      if (existingName) throw new ConflictException(`Shelter with name ${createShelterDto.name} already exists`);
+
       const existingCode = await this.shelterRepo.findOne({ where: { code: createShelterDto.code } });
       if (existingCode) throw new ConflictException(`Shelter with code ${createShelterDto.code} already exists`);
-
-      if (createShelterDto.phone) {
-        const existingPhone = await this.shelterRepo.findOne({ where: { phone: createShelterDto.phone } });
-        if (existingPhone) throw new ConflictException(`Shelter with phone number ${createShelterDto.phone} already exists`);
-      }
       if (createShelterDto.dhsid) {
         const existingDhsid = await this.shelterRepo.findOne({ where: { dhsid: createShelterDto.dhsid } });
         if (existingDhsid) throw new ConflictException(`Shelter with DHSID ${createShelterDto.dhsid} already exists`);
@@ -92,7 +90,7 @@ export class SheltersService {
       const saved = await this.shelterRepo.save(shelter);
       this.logger.log(`[CREATE SHELTER] Created: ${saved.name} (${saved.code}) - ID: ${saved.id}`);
       return { message: 'Shelter created successfully. Use update credentials API to set email and password.', shelter: saved };
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error(`[CREATE SHELTER] ERROR: ${error.message}`, error.stack);
       if (error instanceof NotFoundException || error instanceof ConflictException || error instanceof BadRequestException) throw error;
       throw error;
@@ -177,7 +175,7 @@ export class SheltersService {
     const total = await qb.getCount();
     const { entities, raw } = await qb.orderBy(sortCol, sortOrder).skip((page - 1) * limit).take(limit).getRawAndEntities();
     const data = entities.map((e) => mapShelter(e, raw.find(r => r.s_id === e.id)));
-    
+
     return { data, total, page, limit };
   }
 

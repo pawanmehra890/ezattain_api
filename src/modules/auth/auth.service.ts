@@ -182,6 +182,7 @@ export class AuthService {
             shelterId: user.shelterId,
             customRole: user.customRole,
             hasPlan: !!user.hasPlan,
+            profilePicture: user.profilePicture,
         };
     }
 
@@ -216,7 +217,7 @@ export class AuthService {
                 expiresIn: '24h',
                 mfaEnabled: false,
                 access_token: this.jwtService.sign(payload),
-                user: { email: user.email, role: user.role, shelterId: user.shelterId, customRole: user.customRole, hasPlan: user.hasPlan },
+                user: { email: user.email, role: user.role, shelterId: user.shelterId, customRole: user.customRole, hasPlan: user.hasPlan, profilePicture: user.profilePicture },
             };
         }
 
@@ -299,7 +300,7 @@ export class AuthService {
         const user = await this.userRepo.findOne({ where: { email } });
         if (!user) throw new UnauthorizedException('User not found');
         if (!user.isActive) throw new UnauthorizedException('Account is inactive');
-        return { email: user.email, role: user.role, userId: user.id, isActive: user.isActive, firstName: user.firstName, lastName: user.lastName, mobileNumber: user.mobileNumber, timezone: user.timezone, createdAt: (user as any).createdAt, updatedAt: (user as any).updatedAt };
+        return { email: user.email, role: user.role, userId: user.id, isActive: user.isActive, firstName: user.firstName, lastName: user.lastName, mobileNumber: user.mobileNumber, timezone: user.timezone, profilePicture: user.profilePicture, createdAt: (user as any).createdAt, updatedAt: (user as any).updatedAt };
     }
 
     async updateAdminProfile(email: string, dto: UpdateAdminProfileDto) {
@@ -309,8 +310,9 @@ export class AuthService {
         if (dto.lastName !== undefined) user.lastName = dto.lastName;
         if (dto.mobileNumber !== undefined) user.mobileNumber = dto.mobileNumber;
         if (dto.timezone !== undefined) user.timezone = dto.timezone;
+        if (dto.profilePicture !== undefined) user.profilePicture = dto.profilePicture;
         await this.userRepo.save(user);
-        return { message: 'Profile updated successfully', firstName: user.firstName, lastName: user.lastName, mobileNumber: user.mobileNumber, timezone: user.timezone };
+        return { message: 'Profile updated successfully', firstName: user.firstName, lastName: user.lastName, mobileNumber: user.mobileNumber, timezone: user.timezone, profilePicture: user.profilePicture };
     }
 
     async updateAdminPassword(email: string, updatePasswordDto: UpdateAdminPasswordDto) {

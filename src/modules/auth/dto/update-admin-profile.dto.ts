@@ -21,4 +21,9 @@ export class UpdateAdminProfileDto {
   @IsString()
   @IsOptional()
   timezone?: string;
+
+  @ApiPropertyOptional({ description: 'Base64-encoded profile picture (admin/company users)' })
+  @IsString()
+  @IsOptional()
+  profilePicture?: string;
 }

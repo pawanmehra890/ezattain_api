@@ -44,6 +44,9 @@ export class AuthUser {
   @Column({ nullable: true })
   mobileNumber?: string;
 
+  @Column({ nullable: true, type: 'text' })
+  profilePicture?: string;
+
   // Custom role name assigned by admin (references roles.name)
   @Column({ nullable: true })
   customRole?: string;

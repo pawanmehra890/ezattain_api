@@ -164,11 +164,7 @@ export class UsersController {
       throw new BadRequestException('Only admin, company, shelter, and staff users can access bed history');
     }
 
-    if (!isAdminRole(userRole) && !scope.shelterId) {
-      throw new BadRequestException('Shelter ID not found in token or query');
-    }
-
-    return this.usersService.getBedHistoryByClientId(clientId, isAdminRole(userRole) ? scope.shelterId : scope.shelterId);
+    return this.usersService.getBedHistoryByClientId(clientId, scope.shelterId);
   }
 
   @Get('bed-history/enroll/:enrollId')
@@ -191,11 +187,7 @@ export class UsersController {
       throw new BadRequestException('Only admin, company, shelter, and staff users can access bed history');
     }
 
-    if (!isAdminRole(userRole) && !scope.shelterId) {
-      throw new BadRequestException('Shelter ID not found in token or query');
-    }
-
-    return this.usersService.getBedHistoryByEnrollId(enrollId, isAdminRole(userRole) ? scope.shelterId : scope.shelterId);
+    return this.usersService.getBedHistoryByEnrollId(enrollId, scope.shelterId);
   }
 
   @Get(':id')

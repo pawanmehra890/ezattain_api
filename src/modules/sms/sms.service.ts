@@ -23,6 +23,11 @@ export class SmsService {
     return `+${digits}`;
   }
 
+  /** US numbers use country code 1 in E.164 (+1XXXXXXXXXX). */
+  private isUSPhone(e164: string): boolean {
+    return /^\+1\d{10}$/.test(e164);
+  }
+
   /** Indian numbers use country code 91 in E.164 (+91XXXXXXXXXX). */
   private isIndianPhone(e164: string): boolean {
     return /^\+91\d{10}$/.test(e164);
@@ -53,17 +58,18 @@ export class SmsService {
     }
 
     try {
+      const channel = this.isUSPhone(recipient) ? 'sms' : 'sms_oneway';
       await this.zavu.messages.send(
         {
           to: recipient,
-          channel: 'sms_oneway',
+          channel,
           text,
         },
         {
           headers: { 'Zavu-Sender': sender },
         },
       );
-      this.logger.log(`✅ Login OTP SMS sent to ${recipient}`);
+      this.logger.log(`Login OTP SMS sent to ${recipient} via ${channel}`);
       return { success: true };
     } catch (error) {
       this.logger.error(`❌ SMS send failed: ${error.message}`);

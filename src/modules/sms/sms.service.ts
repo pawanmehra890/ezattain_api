@@ -44,24 +44,37 @@ export class SmsService {
 
   async sendLoginOtp(to: string, otp: string): Promise<{ success: boolean; error?: string }> {
     const text = this.buildLoginOtpMessage(otp);
+    return this.sendSms(to, text, { skipIndian: true, logPrefix: 'Login OTP SMS' });
+  }
+
+  async sendAnnouncement(to: string, text: string): Promise<{ success: boolean; error?: string }> {
+    return this.sendSms(to, text, { skipIndian: false, logPrefix: 'Announcement SMS', channel: 'sms' });
+  }
+
+  private async sendSms(
+    to: string,
+    text: string,
+    options: { skipIndian: boolean; logPrefix: string; channel?: 'sms' | 'sms_oneway' },
+  ): Promise<{ success: boolean; error?: string }> {
     const sender = this.configService.get<string>('ZAVU_SENDER') || 'kd75n4bn3yntmjxwftgvxwz5nh873shv';
     const recipient = this.toE164(to);
 
-    // TEMP: only send SMS for non-Indian numbers. Set ZAVU_SKIP_SMS_FOR_INDIAN=false to enable +91 SMS.
-    const skipIndian =
-      this.configService.get<string>('ZAVU_SKIP_SMS_FOR_INDIAN') !== 'false';
-    if (skipIndian && this.isIndianPhone(recipient)) {
-      this.logger.log(`📱 SMS skipped for Indian number ${recipient} (temp). OTP: ${otp}`);
-      return { success: true };
+    if (options.skipIndian) {
+      const skipIndian =
+        this.configService.get<string>('ZAVU_SKIP_SMS_FOR_INDIAN') !== 'false';
+      if (skipIndian && this.isIndianPhone(recipient)) {
+        this.logger.log(`📱 SMS skipped for Indian number ${recipient} (temp).`);
+        return { success: true };
+      }
     }
 
     if (!this.zavu) {
-      this.logger.log(`📱 DEMO SMS to ${recipient}: ${otp}`);
+      this.logger.log(`📱 DEMO ${options.logPrefix} to ${recipient}: ${text}`);
       return { success: true };
     }
 
     try {
-      const channel = this.isUSPhone(recipient) ? 'sms' : 'sms_oneway';
+      const channel = options.channel ?? (this.isUSPhone(recipient) ? 'sms' : 'sms_oneway');
       await this.zavu.messages.send(
         {
           to: recipient,
@@ -72,7 +85,7 @@ export class SmsService {
           headers: { 'Zavu-Sender': sender },
         },
       );
-      this.logger.log(`Login OTP SMS sent to ${recipient} via ${channel}`);
+      this.logger.log(`${options.logPrefix} sent to ${recipient} via ${channel}`);
       return { success: true };
     } catch (error) {
       this.logger.error(`❌ SMS send failed: ${error.message}`);

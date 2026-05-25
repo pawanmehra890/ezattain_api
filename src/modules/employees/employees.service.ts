@@ -188,7 +188,7 @@ export class EmployeesService {
   async getActiveEmployeeEmails(shelterId?: string): Promise<{ employees: Array<{ email: string; fullName: string; shelterId: string }>; count: number }> {
     try {
       const qb = this.employeeRepo.createQueryBuilder('e')
-        .select(['e.email', 'e.fullName', 'e.shelterId'])
+        .select(['e.email', 'e.fullName', 'e.shelterId', 'e.phone'])
         .where('e.isDeleted = false')
         .andWhere('e.isActive = true');
       if (shelterId) qb.andWhere('e.shelterId = :shelterId', { shelterId });
@@ -198,6 +198,7 @@ export class EmployeesService {
         email: e.email,
         fullName: e.fullName || '',
         shelterId: e.shelterId || '',
+        phone: e.phone || '',
       }));
       return { employees: list, count: list.length };
     } catch (error: any) {

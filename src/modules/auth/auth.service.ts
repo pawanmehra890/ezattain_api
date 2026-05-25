@@ -300,7 +300,32 @@ export class AuthService {
         const user = await this.userRepo.findOne({ where: { email } });
         if (!user) throw new UnauthorizedException('User not found');
         if (!user.isActive) throw new UnauthorizedException('Account is inactive');
-        return { email: user.email, role: user.role, userId: user.id, isActive: user.isActive, firstName: user.firstName, lastName: user.lastName, mobileNumber: user.mobileNumber, timezone: user.timezone, profilePicture: user.profilePicture, createdAt: (user as any).createdAt, updatedAt: (user as any).updatedAt };
+
+        let companyName: string | null = null;
+        let companyAddress: string | null = null;
+        if (user.role === 'company') {
+            const registration = await this.companyRegistrationRepo.findOne({
+                where: { authUserId: user.id, status: 'activated' },
+            });
+            companyName = registration?.companyName ?? null;
+            companyAddress = registration?.companyAddress ?? null;
+        }
+
+        return {
+            email: user.email,
+            role: user.role,
+            userId: user.id,
+            isActive: user.isActive,
+            firstName: user.firstName,
+            lastName: user.lastName,
+            mobileNumber: user.mobileNumber,
+            timezone: user.timezone,
+            profilePicture: user.profilePicture,
+            companyName,
+            companyAddress,
+            createdAt: (user as any).createdAt,
+            updatedAt: (user as any).updatedAt,
+        };
     }
 
     async updateAdminProfile(email: string, dto: UpdateAdminProfileDto) {
@@ -312,7 +337,47 @@ export class AuthService {
         if (dto.timezone !== undefined) user.timezone = dto.timezone;
         if (dto.profilePicture !== undefined) user.profilePicture = dto.profilePicture;
         await this.userRepo.save(user);
-        return { message: 'Profile updated successfully', firstName: user.firstName, lastName: user.lastName, mobileNumber: user.mobileNumber, timezone: user.timezone, profilePicture: user.profilePicture };
+
+        let companyName: string | null = null;
+        let companyAddress: string | null = null;
+        if (user.role === 'company' && (dto.companyName !== undefined || dto.companyAddress !== undefined)) {
+            const registration = await this.companyRegistrationRepo.findOne({
+                where: { authUserId: user.id, status: 'activated' },
+            });
+            if (!registration) {
+                throw new BadRequestException('Company registration record not found');
+            }
+            if (dto.companyName !== undefined) {
+                const trimmed = dto.companyName.trim();
+                if (!trimmed) throw new BadRequestException('Company name is required');
+                registration.companyName = trimmed;
+            }
+            if (dto.companyAddress !== undefined) {
+                const trimmed = dto.companyAddress.trim();
+                if (!trimmed) throw new BadRequestException('Company address is required');
+                registration.companyAddress = trimmed;
+            }
+            await this.companyRegistrationRepo.save(registration);
+            companyName = registration.companyName;
+            companyAddress = registration.companyAddress;
+        } else if (user.role === 'company') {
+            const registration = await this.companyRegistrationRepo.findOne({
+                where: { authUserId: user.id, status: 'activated' },
+            });
+            companyName = registration?.companyName ?? null;
+            companyAddress = registration?.companyAddress ?? null;
+        }
+
+        return {
+            message: 'Profile updated successfully',
+            firstName: user.firstName,
+            lastName: user.lastName,
+            mobileNumber: user.mobileNumber,
+            timezone: user.timezone,
+            profilePicture: user.profilePicture,
+            companyName,
+            companyAddress,
+        };
     }
 
     async updateAdminPassword(email: string, updatePasswordDto: UpdateAdminPasswordDto) {

@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsArray, IsEmail, IsOptional } from 'class-validator';
+import { IsString, IsNotEmpty, IsArray, IsEmail, IsOptional, IsBoolean, MaxLength, ValidateIf } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class CreateAnnouncementDto {
@@ -10,6 +10,7 @@ export class CreateAnnouncementDto {
     @ApiProperty({ example: 'The shelter will be closed for maintenance on Sunday 20th.', description: 'Body of the announcement email' })
     @IsString()
     @IsNotEmpty()
+    @MaxLength(120)
     message: string;
 
     @ApiProperty({ example: ['staff@shelter.org', 'manager@shelter.org'], description: 'Recipient email addresses', isArray: true, type: String })
@@ -22,4 +23,21 @@ export class CreateAnnouncementDto {
     @IsString()
     @IsOptional()
     shelterId?: string;
+
+    @ApiPropertyOptional({ example: true, description: 'Send announcement via email' })
+    @IsBoolean()
+    @IsOptional()
+    sendEmail?: boolean;
+
+    @ApiPropertyOptional({ example: false, description: 'Send announcement via SMS' })
+    @IsBoolean()
+    @IsOptional()
+    sendSms?: boolean;
+
+    @ApiPropertyOptional({ example: ['+15550100', '+919012927368'], description: 'Recipient phone numbers for SMS (E.164 or local format)', isArray: true, type: String })
+    @ValidateIf((o) => o.sendSms === true)
+    @IsArray()
+    @IsString({ each: true })
+    @IsOptional()
+    phones?: string[];
 }

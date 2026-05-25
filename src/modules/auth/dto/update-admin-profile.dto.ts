@@ -26,4 +26,14 @@ export class UpdateAdminProfileDto {
   @IsString()
   @IsOptional()
   profilePicture?: string;
+
+  @ApiPropertyOptional({ example: 'Acme Corp', description: 'Company name (stored on company registration record)' })
+  @IsString()
+  @IsOptional()
+  companyName?: string;
+
+  @ApiPropertyOptional({ example: '123 Main St, City, State', description: 'Company address (stored on company registration record)' })
+  @IsString()
+  @IsOptional()
+  companyAddress?: string;
 }

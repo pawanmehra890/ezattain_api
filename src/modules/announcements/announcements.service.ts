@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, Logger, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, MoreThanOrEqual, LessThanOrEqual } from 'typeorm';
 import { Announcement } from './entities/announcement.entity';
@@ -6,6 +6,7 @@ import { Shelter } from '../shelters/entities/shelter.entity';
 import { CreateAnnouncementDto } from './dto/create-announcement.dto';
 import { UpdateAnnouncementDto } from './dto/update-announcement.dto';
 import { EmailService } from '../email/email.service';
+import { SmsService } from '../sms/sms.service';
 import {
   CompanyListScope,
   JwtUserLike,
@@ -24,13 +25,26 @@ export class AnnouncementsService {
         @InjectRepository(Shelter)
         private shelterRepo: Repository<Shelter>,
         private emailService: EmailService,
+        private smsService: SmsService,
     ) { }
 
     async create(createAnnouncementDto: CreateAnnouncementDto, shelterId?: string, userId?: string, user?: JwtUserLike) {
         try {
+            const sendEmail = createAnnouncementDto.sendEmail ?? true;
+            const sendSms = createAnnouncementDto.sendSms ?? false;
+
+            if (!sendEmail && !sendSms) {
+                throw new BadRequestException('Select at least one delivery channel (email or SMS)');
+            }
+            if (sendSms && (!createAnnouncementDto.phones || createAnnouncementDto.phones.length === 0)) {
+                throw new BadRequestException('No phone numbers provided for SMS delivery');
+            }
+
             const companyId = await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId);
             const announcement = this.announcementRepo.create(withCompanyId({
-                ...createAnnouncementDto,
+                subject: createAnnouncementDto.subject,
+                message: createAnnouncementDto.message,
+                emails: createAnnouncementDto.emails,
                 shelterId: shelterId || undefined,
                 createdBy: userId || undefined,
             }, companyId));
@@ -46,16 +60,20 @@ export class AnnouncementsService {
                 }
             }
 
-            this.sendAnnouncementEmails(
+            this.deliverAnnouncement(
                 createAnnouncementDto.subject,
                 createAnnouncementDto.message,
                 createAnnouncementDto.emails,
+                createAnnouncementDto.phones || [],
+                sendEmail,
+                sendSms,
                 customFromEmail,
                 customFromName,
-            ).catch(error => this.logger.error(`Error sending announcement emails: ${error.message}`));
+            ).catch(error => this.logger.error(`Error sending announcement notifications: ${error.message}`));
 
+            const channels = [sendEmail && 'email', sendSms && 'SMS'].filter(Boolean).join(' and ');
             this.logger.log(`Announcement created: ${saved.id}`);
-            return { success: true, message: 'Announcement created successfully. Emails are being sent in the background.', data: saved };
+            return { success: true, message: `Announcement created successfully. Notifications are being sent via ${channels}.`, data: saved };
         } catch (error) {
             this.logger.error(`Error creating announcement: ${error.message}`);
             throw error;
@@ -168,11 +186,36 @@ export class AnnouncementsService {
         }
     }
 
+    private async deliverAnnouncement(
+        subject: string,
+        message: string,
+        emails: string[],
+        phones: string[],
+        sendEmail: boolean,
+        sendSms: boolean,
+        fromEmail?: string,
+        fromName?: string,
+    ) {
+        const tasks: Promise<unknown>[] = [];
+
+        if (sendEmail) {
+            tasks.push(...emails.map(email =>
+                this.emailService.sendAnnouncementEmail(email, subject, message, fromEmail, fromName),
+            ));
+        }
+
+        if (sendSms) {
+            const smsText = `${subject}\n\n${message}`;
+            tasks.push(...phones.map(phone => this.smsService.sendAnnouncement(phone, smsText)));
+        }
+
+        await Promise.allSettled(tasks);
+
+        if (sendEmail) this.logger.log(`Sent announcement emails to ${emails.length} recipients`);
+        if (sendSms) this.logger.log(`Sent announcement SMS to ${phones.length} recipients`);
+    }
+
     private async sendAnnouncementEmails(subject: string, message: string, emails: string[], fromEmail?: string, fromName?: string) {
-        const emailPromises = emails.map(email =>
-            this.emailService.sendAnnouncementEmail(email, subject, message, fromEmail, fromName),
-        );
-        await Promise.allSettled(emailPromises);
-        this.logger.log(`Sent announcement emails to ${emails.length} recipients`);
+        await this.deliverAnnouncement(subject, message, emails, [], true, false, fromEmail, fromName);
     }
 }

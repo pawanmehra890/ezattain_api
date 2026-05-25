@@ -6,11 +6,13 @@ import { Announcement } from './entities/announcement.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { StaffUser } from '../users/entities/user.entity';
 import { EmailModule } from '../email/email.module';
+import { SmsModule } from '../sms/sms.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Announcement, Shelter, StaffUser]),
     EmailModule,
+    SmsModule,
   ],
   controllers: [AnnouncementsController],
   providers: [AnnouncementsService],

@@ -45,6 +45,32 @@ export class UsersService {
     private readonly configService: ConfigService,
   ) { }
 
+  private normalizeCountryCode(countryCode?: string): string {
+    const raw = (countryCode || '+1').trim();
+    if (!raw) return '+1';
+    return raw.startsWith('+') ? raw : `+${raw.replace(/\D/g, '')}`;
+  }
+
+  private normalizeLocalPhone(phone?: string, countryCode?: string): string {
+    let digits = (phone || '').replace(/\D/g, '');
+    const codeDigits = this.normalizeCountryCode(countryCode).replace(/\D/g, '');
+    if (codeDigits && digits.startsWith(codeDigits) && digits.length > 10) {
+      digits = digits.slice(codeDigits.length);
+    }
+    return digits;
+  }
+
+  private normalizePhoneFields(phone?: string, countryCode?: string): { phone: string; countryCode: string } {
+    const normalizedCountryCode = this.normalizeCountryCode(countryCode);
+    const normalizedPhone = this.normalizeLocalPhone(phone, normalizedCountryCode);
+    return { phone: normalizedPhone, countryCode: normalizedCountryCode };
+  }
+
+  private formatFullPhone(phone?: string, countryCode?: string): string {
+    const { phone: localPhone, countryCode: code } = this.normalizePhoneFields(phone, countryCode);
+    return `${code}${localPhone}`;
+  }
+
   private async checkRateLimit(module: string, shelterId?: string): Promise<void> {
     const qb = this.apiSyncLogRepo.createQueryBuilder('log').where('log.module = :module', { module }).orderBy('log.createdAt', 'DESC').limit(1);
     if (shelterId) qb.andWhere('log.shelterId = :shelterId', { shelterId });
@@ -273,10 +299,16 @@ export class UsersService {
       ? await this.userRepo.findOne({ where: { staffUserId: Number(addUserDto.enrollId) } })
       : null;
 
-    if (addUserDto.phone) {
-      addUserDto.phone = addUserDto.phone.replace(/-/g, '');
-      const dup = await this.userRepo.findOne({ where: { phone: addUserDto.phone, shelterId } });
-      if (dup && dup.id !== existing?.id) throw new ConflictException(`User with phone ${addUserDto.phone} already exists in this shelter`);
+    if (addUserDto.phone || addUserDto.countryCode) {
+      const normalizedPhone = this.normalizePhoneFields(addUserDto.phone, addUserDto.countryCode);
+      addUserDto.phone = normalizedPhone.phone;
+      addUserDto.countryCode = normalizedPhone.countryCode;
+      const dup = await this.userRepo.findOne({
+        where: { phone: addUserDto.phone, countryCode: addUserDto.countryCode, shelterId },
+      });
+      if (dup && dup.id !== existing?.id) {
+        throw new ConflictException(`User with phone ${this.formatFullPhone(addUserDto.phone, addUserDto.countryCode)} already exists in this shelter`);
+      }
     }
     if (addUserDto.caresId) {
       const dup = await this.userRepo.findOne({ where: { icCard: addUserDto.caresId } });
@@ -291,7 +323,7 @@ export class UsersService {
     // If user already exists locally, skip Yunatt addUser call (enrollId already registered on device)
     // and just update the local record with any new fields
     if (existing) {
-      const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId, ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}) };
+      const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, countryCode: addUserDto.countryCode, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId, ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}) };
       Object.assign(existing, userData);
       const updated = await this.userRepo.save(existing);
       return { message: 'User already registered on device — local record updated', localUser: updated };
@@ -309,7 +341,7 @@ export class UsersService {
       return { message: 'User not added', externalApiResponse: response.data, localUser: {} };
     }
 
-    const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId, ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}) };
+    const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, countryCode: addUserDto.countryCode, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId, ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}) };
     const created = await this.userRepo.save(this.userRepo.create(userData));
     return { message: 'User added successfully', externalApiResponse: response.data, localUser: created };
   }
@@ -421,11 +453,32 @@ export class UsersService {
     if (!updateUserDto.enrollId) throw new BadRequestException('enrollId is required');
     await this.checkRateLimit('CLIENTS');
 
-    if (updateUserDto.phone) updateUserDto.phone = updateUserDto.phone.replace(/-/g, '');
-    if ((updateUserDto as any).mobile) (updateUserDto as any).mobile = (updateUserDto as any).mobile.replace(/-/g, '');
-
     const existingUser = await this.userRepo.createQueryBuilder('u').where('u."enrollId" = :e', { e: String(updateUserDto.enrollId) }).getOne();
     if (!existingUser) throw new BadRequestException(`User with enrollId ${updateUserDto.enrollId} not found`);
+
+    if ((updateUserDto as any).mobile) (updateUserDto as any).mobile = (updateUserDto as any).mobile.replace(/-/g, '');
+
+    if (updateUserDto.phone !== undefined || updateUserDto.countryCode !== undefined) {
+      const normalizedPhone = this.normalizePhoneFields(
+        updateUserDto.phone ?? existingUser.phone,
+        updateUserDto.countryCode ?? existingUser.countryCode,
+      );
+      updateUserDto.phone = normalizedPhone.phone;
+      updateUserDto.countryCode = normalizedPhone.countryCode;
+
+      const targetShelterId = (updateUserDto as any).shelterId || existingUser.shelterId;
+      if (
+        updateUserDto.phone !== existingUser.phone ||
+        updateUserDto.countryCode !== existingUser.countryCode
+      ) {
+        const dup = await this.userRepo.findOne({
+          where: { phone: updateUserDto.phone, countryCode: updateUserDto.countryCode, shelterId: targetShelterId },
+        });
+        if (dup && dup.id !== existingUser.id) {
+          throw new ConflictException(`User with phone ${this.formatFullPhone(updateUserDto.phone, updateUserDto.countryCode)} already exists`);
+        }
+      }
+    }
 
     const shelterId = (updateUserDto as any).shelterId || existingUser.shelterId;
     const shelter = shelterId ? await this.shelterRepo.findOne({ where: { id: shelterId } }) : null;
@@ -445,7 +498,7 @@ export class UsersService {
     } catch (e: any) { externalApiError = e.message; }
 
     const updateData: any = {};
-    ['staffNumber', 'name', 'departmentId', 'punchPwd', 'email', 'phone', 'idNumber', 'mobile', 'sex', 'address'].forEach(f => { if ((updateUserDto as any)[f] !== undefined) updateData[f] = (updateUserDto as any)[f]; });
+    ['staffNumber', 'name', 'departmentId', 'punchPwd', 'email', 'phone', 'countryCode', 'idNumber', 'mobile', 'sex', 'address'].forEach(f => { if ((updateUserDto as any)[f] !== undefined) updateData[f] = (updateUserDto as any)[f]; });
     if (updateUserDto.gender !== undefined) updateData.sex = updateUserDto.gender === 'Male' ? '0' : updateUserDto.gender === 'Female' ? '1' : updateUserDto.gender;
     if ((updateUserDto as any).caresId !== undefined) {
       const dup = await this.userRepo.findOne({ where: { icCard: (updateUserDto as any).caresId } });

@@ -1,4 +1,4 @@
-import { IsNumber, IsString, IsNotEmpty, IsOptional, IsEmail, Matches } from 'class-validator';
+import { IsNumber, IsString, IsNotEmpty, IsOptional, IsEmail } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateUserDto {
@@ -32,13 +32,15 @@ export class UpdateUserDto {
   @IsOptional()
   email?: string;
 
-  @ApiPropertyOptional({ example: '+1-555-0199', description: 'Updated phone number' })
+  @ApiPropertyOptional({ example: '5550100123', description: 'Local phone number digits (without country code)' })
   @IsString()
   @IsOptional()
-  @Matches(/^[\d\s\-\+\(\)]+$/, {
-    message: 'Phone number must contain only digits, spaces, hyphens, plus signs, and parentheses',
-  })
   phone?: string;
+
+  @ApiPropertyOptional({ example: '+1', description: 'Phone country code' })
+  @IsString()
+  @IsOptional()
+  countryCode?: string;
 
   @ApiPropertyOptional({ example: 'ID-9876', description: 'Government ID number' })
   @IsString()

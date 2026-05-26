@@ -8,7 +8,7 @@ import {
 } from 'typeorm';
 
 @Entity('employees')
-@Index(['phone', 'shelterId'], { unique: true })
+@Index(['phone', 'countryCode', 'shelterId'], { unique: true })
 export class Employee {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -22,6 +22,9 @@ export class Employee {
 
   @Column()
   phone: string;
+
+  @Column({ nullable: true, name: 'country_code', default: '+1' })
+  countryCode?: string;
 
   @Column({ nullable: true })
   department?: string;
@@ -66,6 +69,9 @@ export class Employee {
 
   @Column({ nullable: true })
   mobileNumber?: string;
+
+  @Column({ nullable: true, name: 'mobile_country_code', default: '+1' })
+  mobileCountryCode?: string;
 
   @CreateDateColumn()
   createdAt: Date;

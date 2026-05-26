@@ -17,10 +17,15 @@ export class UpdateShelterProfileDto {
   @IsOptional()
   city?: string;
 
-  @ApiPropertyOptional({ example: '+1-555-0100', description: 'Contact phone number' })
+  @ApiPropertyOptional({ example: '5550100123', description: 'Local contact phone digits (without country code)' })
   @IsString()
   @IsOptional()
   phone?: string;
+
+  @ApiPropertyOptional({ example: '+1', description: 'Contact phone country code' })
+  @IsString()
+  @IsOptional()
+  countryCode?: string;
 
   @ApiPropertyOptional({ example: 'NY', description: 'State abbreviation' })
   @IsString()
@@ -98,10 +103,15 @@ export class UpdateShelterProfileDto {
   @IsOptional()
   lastName?: string;
 
-  @ApiPropertyOptional({ example: '+1-555-0199', description: 'Shelter contact mobile number' })
+  @ApiPropertyOptional({ example: '5550100199', description: 'Local mobile number digits (without country code)' })
   @IsString()
   @IsOptional()
   mobileNumber?: string;
+
+  @ApiPropertyOptional({ example: '+1', description: 'Mobile country code' })
+  @IsString()
+  @IsOptional()
+  mobileCountryCode?: string;
 
   @ApiPropertyOptional({ example: 'America/New_York', description: 'IANA timezone identifier' })
   @IsString()

@@ -12,10 +12,15 @@ export class UpdateEmployeeProfileDto {
   @IsOptional()
   email?: string;
 
-  @ApiPropertyOptional({ example: '+1-555-0100', description: 'Contact phone number' })
+  @ApiPropertyOptional({ example: '5550100123', description: 'Local contact phone digits (without country code)' })
   @IsString()
   @IsOptional()
   phone?: string;
+
+  @ApiPropertyOptional({ example: '+1', description: 'Contact phone country code' })
+  @IsString()
+  @IsOptional()
+  countryCode?: string;
 
   @ApiPropertyOptional({ example: 'data:image/png;base64,...', description: 'Base64-encoded profile picture' })
   @IsString()
@@ -60,8 +65,13 @@ export class UpdateEmployeeProfileDto {
   @IsOptional()
   lastName?: string;
 
-  @ApiPropertyOptional({ example: '+1-555-0101', description: 'Mobile number' })
+  @ApiPropertyOptional({ example: '5550100101', description: 'Local mobile number digits (without country code)' })
   @IsString()
   @IsOptional()
   mobileNumber?: string;
+
+  @ApiPropertyOptional({ example: '+1', description: 'Mobile country code' })
+  @IsString()
+  @IsOptional()
+  mobileCountryCode?: string;
 }

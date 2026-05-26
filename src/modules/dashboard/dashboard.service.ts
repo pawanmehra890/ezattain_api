@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, IsNull } from 'typeorm';
 import { isAdminRole } from '../../common/utils/role.utils';
@@ -73,34 +73,68 @@ export class DashboardService {
     return parseInt(result[0]?.total, 10) || 0;
   }
 
-  async getAdminDashboard() {
+  async getAdminDashboard(filterShelterId?: string) {
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1);
     const sevenDaysAgo = new Date(); sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+    const shelterIds = filterShelterId ? [filterShelterId] : undefined;
 
     const [totalShelters, activeShelters, totalEmployees, activeEmployees, totalClients, totalDevices, totalRooms, totalDepartments, totalAttendance, totalWorkOrders, totalLeaveRecords, totalDayReports, totalMonthReports, todayAttendance, recentAttendance, totalCheckIns, todayCheckIns] = await Promise.all([
-      this.shelterRepo.count(),
-      this.shelterRepo.count({ where: { isActive: true } }),
-      this.employeeRepo.count({ where: { isDeleted: false } }),
-      this.employeeRepo.count({ where: { isActive: true, status: 'active', isDeleted: false } }),
-      this.staffUserRepo.count(),
-      this.deviceRepo.count(),
-      this.roomRepo.count({ where: { deletedAt: IsNull() } }),
+      shelterIds
+        ? this.shelterRepo.count({ where: { id: filterShelterId } })
+        : this.shelterRepo.count(),
+      shelterIds
+        ? this.shelterRepo.count({ where: { id: filterShelterId, isActive: true } })
+        : this.shelterRepo.count({ where: { isActive: true } }),
+      shelterIds
+        ? this.employeeRepo.count({ where: { shelterId: filterShelterId, isDeleted: false } })
+        : this.employeeRepo.count({ where: { isDeleted: false } }),
+      shelterIds
+        ? this.employeeRepo.count({ where: { shelterId: filterShelterId, isActive: true, status: 'active', isDeleted: false } })
+        : this.employeeRepo.count({ where: { isActive: true, status: 'active', isDeleted: false } }),
+      shelterIds
+        ? this.staffUserRepo.count({ where: { shelterId: filterShelterId } })
+        : this.staffUserRepo.count(),
+      shelterIds
+        ? this.deviceRepo.count({ where: { shelterId: filterShelterId } })
+        : this.deviceRepo.count(),
+      shelterIds
+        ? this.roomRepo.count({ where: { shelterId: filterShelterId, deletedAt: IsNull() } })
+        : this.roomRepo.count({ where: { deletedAt: IsNull() } }),
       this.departmentRepo.count(),
-      this.attendanceRepo.count(),
-      this.workOrderRepo.count(),
+      shelterIds
+        ? this.attendanceRepo.count({ where: { shelterId: filterShelterId } })
+        : this.attendanceRepo.count(),
+      shelterIds
+        ? this.workOrderRepo.count({ where: { shelterId: filterShelterId } })
+        : this.workOrderRepo.count(),
       this.leaveRecordRepo.count(),
       this.dayReportRepo.count(),
       this.monthReportRepo.count(),
-      this.attendanceRepo.createQueryBuilder('a').where('a.createdAt >= :today AND a.createdAt < :tomorrow', { today, tomorrow }).getCount(),
-      this.attendanceRepo.createQueryBuilder('a').where('a.createdAt >= :ago', { ago: sevenDaysAgo }).getCount(),
-      this.checkInCheckOutRepo.count({ where: { action: 'check-in' } }),
-      this.checkInCheckOutRepo.createQueryBuilder('c').where("c.action = 'check-in' AND c.createdAt >= :today AND c.createdAt < :tomorrow", { today, tomorrow }).getCount(),
+      shelterIds
+        ? this.attendanceRepo.createQueryBuilder('a').where('a.shelterId = :shelterId AND a.createdAt >= :today AND a.createdAt < :tomorrow', { shelterId: filterShelterId, today, tomorrow }).getCount()
+        : this.attendanceRepo.createQueryBuilder('a').where('a.createdAt >= :today AND a.createdAt < :tomorrow', { today, tomorrow }).getCount(),
+      shelterIds
+        ? this.attendanceRepo.createQueryBuilder('a').where('a.shelterId = :shelterId AND a.createdAt >= :ago', { shelterId: filterShelterId, ago: sevenDaysAgo }).getCount()
+        : this.attendanceRepo.createQueryBuilder('a').where('a.createdAt >= :ago', { ago: sevenDaysAgo }).getCount(),
+      shelterIds
+        ? this.checkInCheckOutRepo.count({ where: { shelterId: filterShelterId, action: 'check-in' } })
+        : this.checkInCheckOutRepo.count({ where: { action: 'check-in' } }),
+      shelterIds
+        ? this.checkInCheckOutRepo.createQueryBuilder('c').where("c.shelterId = :shelterId AND c.action = 'check-in' AND c.createdAt >= :today AND c.createdAt < :tomorrow", { shelterId: filterShelterId, today, tomorrow }).getCount()
+        : this.checkInCheckOutRepo.createQueryBuilder('c').where("c.action = 'check-in' AND c.createdAt >= :today AND c.createdAt < :tomorrow", { today, tomorrow }).getCount(),
     ]);
 
-    const [totalBeds, occupiedBeds, outOfOrderBeds] = await Promise.all([this.countBeds(), this.countBeds(undefined, 'occupied'), this.countBeds(undefined, 'outOfOrder')]);
+    const [totalBeds, occupiedBeds, outOfOrderBeds] = await Promise.all([
+      this.countBeds(shelterIds),
+      this.countBeds(shelterIds, 'occupied'),
+      this.countBeds(shelterIds, 'outOfOrder'),
+    ]);
 
-    const shelters = await this.shelterRepo.find({ select: ['id', 'name', 'code', 'isActive'] });
+    const shelters = await this.shelterRepo.find({
+      ...(filterShelterId ? { where: { id: filterShelterId } } : {}),
+      select: ['id', 'name', 'code', 'isActive'],
+    });
     const sheltersWithStats = await Promise.all(shelters.map(async (shelter) => {
       const [employees, clients, devices, rooms, attendance] = await Promise.all([
         this.employeeRepo.count({ where: { shelterId: shelter.id, isDeleted: false } }),
@@ -115,16 +149,24 @@ export class DashboardService {
     return { role: 'admin', summary: { shelters: { total: totalShelters, active: activeShelters, inactive: totalShelters - activeShelters }, employees: { total: totalEmployees, active: activeEmployees, inactive: totalEmployees - activeEmployees }, clients: { total: totalClients, active: totalClients, inactive: 0 }, users: { total: totalClients }, devices: { total: totalDevices }, rooms: { total: totalRooms, totalBeds, occupied: occupiedBeds, available: totalBeds - occupiedBeds - outOfOrderBeds, outOfOrder: outOfOrderBeds }, departments: { total: totalDepartments }, attendance: { total: totalAttendance, today: todayAttendance, last7Days: recentAttendance }, checkIns: { total: totalCheckIns, today: todayCheckIns }, leaveRecords: { total: totalLeaveRecords }, dayReports: { total: totalDayReports }, monthReports: { total: totalMonthReports }, workOrders: { total: totalWorkOrders } }, breakdown: { byShelter: sheltersWithStats } };
   }
 
-  async getCompanyDashboard(companyId: string) {
+  async getCompanyDashboard(companyId: string, filterShelterId?: string) {
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate() + 1);
     const sevenDaysAgo = new Date(); sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
 
     // Get all shelters belonging to this company
-    const shelters = await this.shelterRepo.find({
+    let shelters = await this.shelterRepo.find({
       where: { companyId, isDeleted: false },
       select: ['id', 'name', 'code', 'isActive'],
     });
+
+    if (filterShelterId) {
+      shelters = shelters.filter((shelter) => shelter.id === filterShelterId);
+      if (shelters.length === 0) {
+        throw new BadRequestException('Shelter not found or does not belong to your company');
+      }
+    }
+
     const shelterIds = shelters.map(s => s.id);
 
     if (shelterIds.length === 0) {

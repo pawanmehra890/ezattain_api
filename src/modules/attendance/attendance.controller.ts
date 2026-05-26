@@ -129,7 +129,7 @@ export class AttendanceController {
   @ApiQuery({ name: 'series', required: false, description: 'Filter by device series number' })
   @ApiQuery({ name: 'bedNumber', required: false, description: 'Filter by bed number' })
   @ApiQuery({ name: 'roomNumber', required: false, example: '101', description: 'Filter by room number (resolved to roomId internally)' })
-  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin only)' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin/company)' })
   @ApiQuery({ name: 'atten', required: false, description: 'Exclude meal-related records (Breakfast, Lunch, Dinner) when present' })
   @ApiQuery({ name: 'meals', required: false, description: 'Show only meal-related records when present' })
   @ApiQuery({ name: 'remark', required: false, example: 'Breakfast', description: 'Filter by specific remark value' })
@@ -164,34 +164,19 @@ export class AttendanceController {
     const limitNum = limit ? parseInt(limit, 10) : 10;
     const tokenShelterId = req?.user?.shelterId;
     const userRole = req?.user?.role;
-
-    let shelterId: string | undefined;
-    let companyId: string | undefined;
-
-    if (isAdminRole(userRole)) {
-      shelterId = shelterIdParam || undefined;
-    } else if (userRole === 'company') {
-      companyId = req?.user?.userId;
-      if (shelterIdParam) {
-        shelterId = shelterIdParam;
-      }
-    } else if (tokenShelterId) {
-      shelterId = tokenShelterId;
-    } else {
-      shelterId = shelterIdParam;
-    }
+    const scope = resolveListScope(userRole, req?.user?.userId, tokenShelterId, shelterIdParam?.trim() || undefined);
 
     let roomId: string | undefined;
     if (roomNumber) {
-      const room = await this.roomService.findByRoomNumber(roomNumber, shelterId);
+      const room = await this.roomService.findByRoomNumber(roomNumber, scope.shelterId);
       if (room) { roomId = room.id.toString(); }
     }
 
     return this.attendanceService.findAll({
       page: pageNum,
       limit: limitNum,
-      shelterId,
-      companyId,
+      shelterId: scope.shelterId,
+      companyId: scope.companyId,
       startDate,
       endDate,
       machineType,
@@ -225,7 +210,7 @@ export class AttendanceController {
   @ApiQuery({ name: 'machinetype', required: false, description: 'Filter by machine type' })
   @ApiQuery({ name: 'machinefor', required: false, description: 'Filter by machine purpose' })
   @ApiQuery({ name: 'checkIn', required: false, enum: ['true', 'false'], description: 'true = arrival; false = departure' })
-  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin only)' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin/company)' })
   @ApiQuery({ name: 'atten', required: false, description: 'Exclude meal-related records when present' })
   @ApiQuery({ name: 'meals', required: false, description: 'Show only meal-related records when present' })
   @ApiQuery({ name: 'remark', required: false, example: 'Lunch', description: 'Filter by specific remark value' })
@@ -258,33 +243,19 @@ export class AttendanceController {
     const limitNum = limit ? parseInt(limit, 10) : 50;
     const userRole = req?.user?.role;
     const tokenShelterId = req?.user?.shelterId;
-    let shelterId: string | undefined;
-    let companyId: string | undefined;
-
-    if (isAdminRole(userRole)) {
-      shelterId = shelterIdParam;
-    } else if (userRole === 'company') {
-      companyId = req?.user?.userId;
-      if (shelterIdParam) {
-        shelterId = shelterIdParam;
-      }
-    } else if (tokenShelterId) {
-      shelterId = tokenShelterId;
-    } else {
-      shelterId = shelterIdParam;
-    }
+    const scope = resolveListScope(userRole, req?.user?.userId, tokenShelterId, shelterIdParam?.trim() || undefined);
 
     let roomId: string | undefined;
     if (roomNumber) {
-      const room = await this.roomService.findByRoomNumber(roomNumber, shelterId);
+      const room = await this.roomService.findByRoomNumber(roomNumber, scope.shelterId);
       if (room) { roomId = room.id.toString(); }
     }
 
     return this.attendanceService.findAll({
       page: pageNum,
       limit: limitNum,
-      shelterId,
-      companyId,
+      shelterId: scope.shelterId,
+      companyId: scope.companyId,
       startDate,
       endDate,
       enrollId: enrollId ? parseInt(enrollId, 10) : undefined,

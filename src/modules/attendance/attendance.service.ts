@@ -302,22 +302,25 @@ export class AttendanceService {
 
     // Company role: shelterId + companyId (AND), or companyId only
     if (companyId && effectiveShelterId) {
-      qb.andWhere('a.companyId = :companyId', { companyId });
-      if (filters.source === 'manual') {
-        qb.andWhere('a.shelterId = :shelterId', { shelterId: effectiveShelterId });
-      } else {
+      qb.andWhere('a.shelterId = :shelterId', { shelterId: effectiveShelterId });
+      qb.andWhere(
+        'a.shelterId IN (SELECT s.id::text FROM shelters s WHERE s.company_id::text = :companyId AND s."isDeleted" = false)',
+        { companyId, shelterId: effectiveShelterId },
+      );
+      if (filters.source !== 'manual') {
         const deviceQb = this.deviceRepo.createQueryBuilder('d').select('d.series').where('d.shelterId = :shelterId', { shelterId: effectiveShelterId });
         if (filters.machineType) deviceQb.andWhere('d.machineType = :machineType', { machineType: filters.machineType });
         if (filters.machineFor) deviceQb.andWhere('d.machineFor ILIKE :machineFor', { machineFor: filters.machineFor });
         const seriesList = (await deviceQb.getMany()).map(d => d.series).filter(Boolean) as string[];
         if (seriesList.length > 0) {
           qb.andWhere('(a.shelterId = :shelterId OR a.series IN (:...seriesList))', { shelterId: effectiveShelterId, seriesList });
-        } else {
-          qb.andWhere('a.shelterId = :shelterId', { shelterId: effectiveShelterId });
         }
       }
     } else if (companyId) {
-      qb.andWhere('a.companyId = :companyId', { companyId });
+      qb.andWhere(
+        '(a.companyId = :companyId OR a.shelterId IN (SELECT s.id::text FROM shelters s WHERE s.company_id::text = :companyId AND s."isDeleted" = false))',
+        { companyId },
+      );
     } else if (effectiveShelterId) {
       await applyShelterOnlyScope(effectiveShelterId);
     } else if (effectiveShelterIds && effectiveShelterIds.length > 0) {

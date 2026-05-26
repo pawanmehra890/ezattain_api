@@ -11,7 +11,7 @@ import { Employee } from '../employees/entities/employee.entity';
 import { EmailService } from '../email/email.service';
 import { WorkOrderEmailService } from './work-order-email-template.service';
 import { WorkOrderCategoryService } from './work-order-category.service';
-import { CompanyListScope, applyCompanyScopeToQueryBuilder, buildCompanyScopeWhere } from '../../common/utils/company-scope.utils';
+import { CompanyListScope, applyShelterLinkedCompanyScopeToQueryBuilder, buildCompanyScopeWhere } from '../../common/utils/company-scope.utils';
 
 @Injectable()
 export class WorkOrdersService {
@@ -125,7 +125,7 @@ export class WorkOrdersService {
   async findAll(scope: CompanyListScope = {}, page = 1, limit = 10, startDate?: string, endDate?: string, employeeId?: string, status?: string, priority?: string, search?: string, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
     const WO_SORT_COLS: Record<string, string> = { requestDate: 'wo.requestDate', createdAt: 'wo.createdAt', title: 'wo.title', status: 'wo.status', priorityLevel: 'wo.priorityLevel', workOrderNumber: 'wo.workOrderNumber', roomNo: 'wo.roomNo' };
     const qb = this.workOrderRepo.createQueryBuilder('wo').orderBy(WO_SORT_COLS[sortBy || ''] || 'wo.createdAt', sortOrder);
-    applyCompanyScopeToQueryBuilder(qb, 'wo', scope);
+    applyShelterLinkedCompanyScopeToQueryBuilder(qb, 'wo', scope);
     if (employeeId) qb.andWhere('wo.createdBy = :employeeId', { employeeId });
     if (startDate) { const s = new Date(startDate); s.setHours(0, 0, 0, 0); qb.andWhere('wo.requestDate >= :s', { s }); }
     if (endDate) { const e = new Date(endDate); e.setHours(23, 59, 59, 999); qb.andWhere('wo.requestDate <= :e', { e }); }
@@ -254,9 +254,10 @@ export class WorkOrdersService {
   }
 
   async findAllWithHistory(scope: CompanyListScope = {}, page = 1, limit = 10, employeeId?: string) {
-    const where: any = { ...buildCompanyScopeWhere(scope) };
-    if (employeeId) where.createdBy = employeeId;
-    const [workOrders, total] = await this.workOrderRepo.findAndCount({ where, order: { createdAt: 'DESC' }, skip: (page - 1) * limit, take: limit });
+    const qb = this.workOrderRepo.createQueryBuilder('wo').orderBy('wo.createdAt', 'DESC');
+    applyShelterLinkedCompanyScopeToQueryBuilder(qb, 'wo', scope);
+    if (employeeId) qb.andWhere('wo.createdBy = :employeeId', { employeeId });
+    const [workOrders, total] = await qb.skip((page - 1) * limit).take(limit).getManyAndCount();
     const data = await Promise.all(workOrders.map(async (wo) => {
       const history = await this.historyRepo.find({ where: { workOrderId: wo.id }, order: { changedAt: 'ASC' } });
       return { ...wo, history };

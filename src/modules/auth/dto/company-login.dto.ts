@@ -12,11 +12,17 @@ export class CompanyLoginDto {
   @IsNotEmpty()
   email?: string;
 
-  @ApiPropertyOptional({ example: '+12025550123' })
+  @ApiPropertyOptional({ example: '5550100123', description: 'Local mobile number digits (without country code)' })
   @ValidateIf((o) => o.loginMethod === 'mobile')
   @IsString()
   @IsNotEmpty()
   mobileNumber?: string;
+
+  @ApiPropertyOptional({ example: '+1', description: 'Mobile country code' })
+  @ValidateIf((o) => o.loginMethod === 'mobile')
+  @IsString()
+  @IsOptional()
+  countryCode?: string;
 
   @ApiProperty({ example: 'password123', minLength: 6 })
   @IsString()

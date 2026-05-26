@@ -19,7 +19,7 @@ import { CreateWorkOrderDto } from './dto/create-work-order.dto';
 import { UpdateWorkOrderDto } from './dto/update-work-order.dto';
 import { SendWorkOrderEmailDto } from './dto/send-work-order-email.dto';
 import { isAdminRole } from '../../common/utils/role.utils';
-import { resolveListScope, CompanyListScope } from '../../common/utils/company-scope.utils';
+import { resolveListScope } from '../../common/utils/company-scope.utils';
 
 @ApiTags('Work Orders')
 @ApiBearerAuth()
@@ -69,7 +69,7 @@ export class WorkOrdersController {
   @ApiOperation({ summary: 'Get all work orders with their complete status history' })
   @ApiQuery({ name: 'page',      required: false, example: 1  })
   @ApiQuery({ name: 'limit',     required: false, example: 10 })
-  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter (admin only)' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin/company)' })
   @ApiResponse({ status: 200, description: 'Paginated work orders with history' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findAllWithHistory(
@@ -79,23 +79,19 @@ export class WorkOrdersController {
     @Query('shelterId') shelterIdParam?: string,
   ) {
     const userRole = req.user?.role;
-    const shelterId = req.user?.shelterId;
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 10;
-    let scope: CompanyListScope;
+    const scope = resolveListScope(userRole, req.user?.userId, req.user?.shelterId, shelterIdParam?.trim() || undefined);
     let employeeId = req.user?.employeeId;
 
-    if (userRole === 'admin' || userRole === 'team_member' || userRole === 'company') {
-      scope = resolveListScope(userRole, req.user?.userId, shelterId, shelterIdParam);
-    } else if (userRole === 'shelter') {
-      if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
-      scope = { shelterId };
-    } else if (userRole === 'staff') {
-      if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
-      scope = { shelterId };
-      employeeId = undefined;
-    } else {
+    if (userRole === 'shelter' || userRole === 'staff') {
+      if (!scope.shelterId) throw new BadRequestException('Shelter ID not found in token');
+    } else if (!isAdminRole(userRole) && userRole !== 'company') {
       throw new ForbiddenException('Unauthorized access');
+    }
+
+    if (userRole === 'staff') {
+      employeeId = undefined;
     }
 
     return this.workOrdersService.findAllWithHistory(scope, pageNum, limitNum, employeeId);
@@ -106,7 +102,7 @@ export class WorkOrdersController {
   @ApiOperation({ summary: 'List work orders – admin sees all/filter by shelterId; shelter/staff scoped to their shelter' })
   @ApiQuery({ name: 'page',      required: false, example: 1 })
   @ApiQuery({ name: 'limit',     required: false, example: 10 })
-  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin only)' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin/company)' })
   @ApiQuery({ name: 'startDate', required: false, example: '2024-01-01', description: 'Start date filter (YYYY-MM-DD)' })
   @ApiQuery({ name: 'endDate',   required: false, example: '2024-12-31', description: 'End date filter (YYYY-MM-DD)' })
   @ApiQuery({ name: 'status',    required: false, enum: ['pending', 'in_progress', 'completed', 'cancelled'] })
@@ -128,24 +124,20 @@ export class WorkOrdersController {
     @Query('sortOrder') sortOrder?: string,
   ) {
     const userRole = req.user?.role;
-    const shelterId = req.user?.shelterId;
     const pageNum = page ? parseInt(page, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 10;
     const sortDir = sortOrder === 'ASC' ? 'ASC' : 'DESC';
+    const scope = resolveListScope(userRole, req.user?.userId, req.user?.shelterId, shelterIdParam?.trim() || undefined);
     let employeeId = req.user?.employeeId;
-    let scope: CompanyListScope;
 
-    if (userRole === 'admin' || userRole === 'team_member' || userRole === 'company') {
-      scope = resolveListScope(userRole, req.user?.userId, shelterId, shelterIdParam);
-    } else if (userRole === 'shelter') {
-      if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
-      scope = { shelterId };
-    } else if (userRole === 'staff') {
-      if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
-      scope = { shelterId };
-      employeeId = undefined;
-    } else {
+    if (userRole === 'shelter' || userRole === 'staff') {
+      if (!scope.shelterId) throw new BadRequestException('Shelter ID not found in token');
+    } else if (!isAdminRole(userRole) && userRole !== 'company') {
       throw new ForbiddenException('Unauthorized access');
+    }
+
+    if (userRole === 'staff') {
+      employeeId = undefined;
     }
 
     return this.workOrdersService.findAll(scope, pageNum, limitNum, startDate, endDate, employeeId, status, priority, search, sortBy, sortDir);

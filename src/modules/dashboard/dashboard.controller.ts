@@ -9,7 +9,6 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { DashboardService } from './dashboard.service';
-import { isAdminRole } from '../../common/utils/role.utils';
 import { resolveListScope } from '../../common/utils/company-scope.utils';
 
 @ApiTags('Dashboard')
@@ -21,27 +20,35 @@ export class DashboardController {
   @Get()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get role-appropriate dashboard summary (admin / shelter / staff – determined from JWT)' })
+  @ApiQuery({ name: 'shelterId', required: false, description: 'Filter dashboard by shelter ID' })
   @ApiResponse({ status: 200, description: 'Dashboard summary object (structure varies by role)' })
   @ApiResponse({ status: 400, description: 'User role, shelter ID, or employee ID missing from token' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async getDashboard(@Request() req: any) {
+  async getDashboard(@Request() req: any, @Query('shelterId') shelterIdParam?: string) {
     const userRole = req.user?.role;
     const shelterId = req.user?.shelterId;
     const employeeId = req.user?.employeeId;
     if (!userRole) throw new BadRequestException('User role not found in token');
-    if (userRole === 'admin' || userRole === 'team_member') return this.dashboardService.getAdminDashboard();
-    if (userRole === 'shelter' || userRole === 'company') {
-      if (userRole === 'company') {
-        const companyId = req.user?.userId;
-        if (!companyId) throw new BadRequestException('Company ID not found in token');
-        return this.dashboardService.getCompanyDashboard(companyId);
-      }
-      if (!shelterId) throw new BadRequestException('Shelter ID not found in token');
-      return this.dashboardService.getShelterDashboard(shelterId);
+
+    const scope = resolveListScope(userRole, req.user?.userId, shelterId, shelterIdParam?.trim() || undefined);
+
+    if (userRole === 'admin' || userRole === 'team_member') {
+      return this.dashboardService.getAdminDashboard(scope.shelterId);
+    }
+    if (userRole === 'company') {
+      const companyId = req.user?.userId;
+      if (!companyId) throw new BadRequestException('Company ID not found in token');
+      return this.dashboardService.getCompanyDashboard(companyId, scope.shelterId);
+    }
+    if (userRole === 'shelter') {
+      const effectiveShelterId = scope.shelterId || shelterId;
+      if (!effectiveShelterId) throw new BadRequestException('Shelter ID not found in token');
+      return this.dashboardService.getShelterDashboard(effectiveShelterId);
     }
     if (userRole === 'staff') {
-      if (!employeeId || !shelterId) throw new BadRequestException('Employee ID or Shelter ID not found in token');
-      return this.dashboardService.getEmployeeDashboard(employeeId, shelterId);
+      const effectiveShelterId = scope.shelterId || shelterId;
+      if (!employeeId || !effectiveShelterId) throw new BadRequestException('Employee ID or Shelter ID not found in token');
+      return this.dashboardService.getEmployeeDashboard(employeeId, effectiveShelterId);
     }
     throw new BadRequestException('Invalid user role');
   }

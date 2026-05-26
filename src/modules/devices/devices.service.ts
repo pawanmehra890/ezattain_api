@@ -13,6 +13,7 @@ import { UpdateDeviceDto } from './dto/update-device.dto';
 import { EmailService } from '../email/email.service';
 import { PlanLimitsService } from '../member-plans/plan-limits.service';
 import { parseRequestPayload, trimResponseBody } from '../../common/services/yunatt-logger.service';
+import { CompanyListScope, applyShelterLinkedCompanyScopeToQueryBuilder } from '../../common/utils/company-scope.utils';
 
 @Injectable()
 export class DevicesService {
@@ -126,9 +127,14 @@ export class DevicesService {
   }
 
   async findAll(shelterId?: string, page: number = 1, limit: number = 15, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'ASC') {
+    return this.findAllScoped(shelterId ? { shelterId } : {}, page, limit, sortBy, sortOrder);
+  }
+
+  async findAllScoped(scope: CompanyListScope = {}, page: number = 1, limit: number = 15, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'ASC') {
     const DEV_SORT_COLS: Record<string, string> = { name: 'd.name', series: 'd.series', machineType: 'd.machineType', location: 'd.location', createdAt: 'd.createdAt' };
-    const qb = this.deviceRepo.createQueryBuilder('d').orderBy(DEV_SORT_COLS[sortBy || ''] || 'd.name', sortOrder).skip((page - 1) * limit).take(limit);
-    if (shelterId) qb.andWhere('d.shelterId = :shelterId', { shelterId });
+    const qb = this.deviceRepo.createQueryBuilder('d');
+    applyShelterLinkedCompanyScopeToQueryBuilder(qb, 'd', scope);
+    qb.orderBy(DEV_SORT_COLS[sortBy || ''] || 'd.name', sortOrder).skip((page - 1) * limit).take(limit);
     const [devices, total] = await qb.getManyAndCount();
     const enriched = await this.enrichWithShelterName(devices);
     return { statusCode: 200, message: 'Devices fetched successfully', data: enriched, pagination: { total, page, limit, totalPages: Math.ceil(total / limit) } };

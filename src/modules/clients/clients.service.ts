@@ -62,6 +62,8 @@ export class ClientsService {
     const shelter = await this.shelterRepo.findOne({ where: { id: employee.shelterId } });
     if (!shelter) throw new NotFoundException(`Shelter with ID ${employee.shelterId} not found`);
 
+    if (createClientDto.phone) createClientDto.phone = createClientDto.phone.replace(/-/g, '');
+
     const dupEmail = await this.clientRepo.findOne({ where: { email: createClientDto.email, shelterId: employee.shelterId } });
     if (dupEmail) throw new ConflictException(`Client with email ${createClientDto.email} already exists in this shelter`);
 
@@ -121,6 +123,8 @@ export class ClientsService {
       if (!newShelter) throw new NotFoundException(`Shelter with ID ${updateData.shelterId} not found`);
       targetShelterId = updateData.shelterId;
     }
+
+    if (updateData.phone) updateData.phone = updateData.phone.replace(/-/g, '');
 
     if (updateData.email && updateData.email !== client.email) {
       const dup = await this.clientRepo.findOne({ where: { email: updateData.email, shelterId: targetShelterId } });
@@ -207,6 +211,8 @@ export class ClientsService {
       if (!newShelter) throw new NotFoundException(`Shelter with ID ${updateData.shelterId} not found`);
       targetShelterId = updateData.shelterId;
     }
+
+    if (updateData.phone) updateData.phone = updateData.phone.replace(/-/g, '');
 
     if (updateData.email && updateData.email !== client.email) {
       const dup = await this.clientRepo.findOne({ where: { email: updateData.email, shelterId: targetShelterId } });

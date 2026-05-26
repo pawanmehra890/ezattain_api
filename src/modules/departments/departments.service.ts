@@ -22,6 +22,7 @@ export class DepartmentsService {
     ) { }
 
     async create(createDepartmentDto: CreateDepartmentDto, shelterId?: string, user?: JwtUserLike) {
+        if (createDepartmentDto.phone) createDepartmentDto.phone = createDepartmentDto.phone.replace(/-/g, '');
         const companyId = await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId);
         if (createDepartmentDto.id) {
             const existing = await this.departmentRepo.findOne({ where: { departmentId: Number(createDepartmentDto.id) } });
@@ -48,6 +49,11 @@ export class DepartmentsService {
     async bulkCreate(bulkCreateDto: BulkCreateDepartmentDto, shelterId?: string, user?: JwtUserLike) {
         const results = { created: 0, updated: 0, deleted: 0, errors: [] as string[] };
         if (!bulkCreateDto.rows.length) return { message: 'No records to process', results };
+
+        bulkCreateDto.rows.forEach(r => {
+            if (r.phone) r.phone = r.phone.replace(/-/g, '');
+        });
+
         const companyId = await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId);
 
         // Delete existing records that share the same (name, shelterId) as incoming synced rows
@@ -292,7 +298,7 @@ export class DepartmentsService {
             const dept = this.departmentRepo.create({
                 name: row.name,
                 code: row.code ?? undefined,
-                phone: row.phone ?? undefined,
+                phone: row.phone ? row.phone.replace(/-/g, '') : undefined,
                 remark: row.remark ?? undefined,
                 shelterId: dto.facilityId,
                 companyId,
@@ -337,6 +343,8 @@ export class DepartmentsService {
         if (dept.departmentId != null) {
             throw new ForbiddenException('Synced departments cannot be edited');
         }
+
+        if (dto.phone) dto.phone = dto.phone.replace(/-/g, '');
 
         dept.name = dto.name;
         dept.code = dto.code ?? dept.code;

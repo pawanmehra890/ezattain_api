@@ -58,6 +58,36 @@ export function applyCompanyScopeToQueryBuilder<T extends ObjectLiteral>(
   }
 }
 
+/** Scope list queries for rows linked via shelterId (rooms, devices, work orders, etc.). */
+export function applyShelterLinkedCompanyScopeToQueryBuilder<T extends ObjectLiteral>(
+  qb: SelectQueryBuilder<T>,
+  alias: string,
+  scope: CompanyListScope,
+): void {
+  const shelterCol = `${alias}."shelterId"`;
+
+  if (scope.companyId && scope.shelterId) {
+    qb.andWhere(`${shelterCol} = :scopeShelterId`, { scopeShelterId: scope.shelterId });
+    qb.andWhere(
+      `${shelterCol} IN (SELECT s.id::text FROM shelters s WHERE s.company_id::text = :scopeCompanyId AND s."isDeleted" = false)`,
+      { scopeCompanyId: scope.companyId, scopeShelterId: scope.shelterId },
+    );
+    return;
+  }
+
+  if (scope.companyId) {
+    qb.andWhere(
+      `${shelterCol} IN (SELECT s.id::text FROM shelters s WHERE s.company_id::text = :scopeCompanyId AND s."isDeleted" = false)`,
+      { scopeCompanyId: scope.companyId },
+    );
+    return;
+  }
+
+  if (scope.shelterId) {
+    qb.andWhere(`${shelterCol} = :scopeShelterId`, { scopeShelterId: scope.shelterId });
+  }
+}
+
 export function buildCompanyScopeWhere(scope: CompanyListScope): Record<string, string> {
   const where: Record<string, string> = {};
   if (scope.companyId) where.companyId = scope.companyId;

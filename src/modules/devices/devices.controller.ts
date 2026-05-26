@@ -19,6 +19,7 @@ import { AddDeviceDto } from './dto/add-device.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 import { isAdminRole } from '../../common/utils/role.utils';
+import { resolveListScope } from '../../common/utils/company-scope.utils';
 
 @ApiTags('Devices')
 @ApiBearerAuth()
@@ -83,34 +84,24 @@ export class DevicesController {
 
     @Get()
     @ApiOperation({ summary: 'List all devices – company sees only their own; shelter users see only their own; admin sees all or filters by shelterId' })
-    @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin only)' })
+    @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin/company)' })
     @ApiQuery({ name: 'page',      required: false, example: 1 })
     @ApiQuery({ name: 'limit',     required: false, example: 15 })
     @ApiResponse({ status: 200, description: 'Paginated list of devices' })
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     async findAll(@Request() req: any, @Query('shelterId') shelterIdParam?: string, @Query('page') page?: string, @Query('limit') limit?: string, @Query('sortBy') sortBy?: string, @Query('sortOrder') sortOrder?: string) {
         const role: string = req.user?.role;
-        const userId: string = req.user?.userId;
         const tokenShelterId = req.user?.shelterId;
-        const isAdmin = isAdminRole(role);
         const pageNum = parseInt(page || '1', 10) || 1;
         const limitNum = parseInt(limit || '15', 10) || 15;
         const sortDir = sortOrder === 'DESC' ? 'DESC' : 'ASC';
+        const scope = resolveListScope(role, req.user?.userId, tokenShelterId, shelterIdParam?.trim() || undefined);
 
-        // Company users: only see devices they registered, optionally scoped to a facility
-        if (role === 'company') {
-            return this.devicesService.findByCompany(userId, pageNum, limitNum, sortBy, sortDir, shelterIdParam || undefined);
+        if ((role === 'shelter' || role === 'staff') && scope.shelterId && tokenShelterId && scope.shelterId !== tokenShelterId) {
+            throw new BadRequestException('You can only view devices for your own shelter');
         }
 
-        let targetShelterId: string | undefined;
-        if (shelterIdParam) {
-            if (tokenShelterId && !isAdmin && shelterIdParam !== tokenShelterId) throw new BadRequestException('You can only view devices for your own shelter');
-            targetShelterId = shelterIdParam;
-        } else if (tokenShelterId) {
-            targetShelterId = tokenShelterId;
-        }
-        if (targetShelterId) return this.devicesService.findByShelter(targetShelterId, pageNum, limitNum, sortBy, sortDir);
-        return this.devicesService.findAll(undefined, pageNum, limitNum, sortBy, sortDir);
+        return this.devicesService.findAllScoped(scope, pageNum, limitNum, sortBy, sortDir);
     }
 
     @Put('update/:series')

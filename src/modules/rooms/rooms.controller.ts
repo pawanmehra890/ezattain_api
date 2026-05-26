@@ -182,8 +182,8 @@ export class RoomsController {
     }
 
     @Get()
-    @ApiOperation({ summary: 'List rooms – shelter/staff see own shelter; admin can filter by shelterId' })
-    @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin only)' })
+    @ApiOperation({ summary: 'List rooms – shelter/staff see own shelter; admin/company can filter by shelterId' })
+    @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin/company)' })
     @ApiQuery({ name: 'room', required: false, description: 'Filter by room number', example: '101' })
     @ApiQuery({ name: 'status', required: false, description: 'Filter by bed status', enum: ['vacant', 'occupied', 'out of order'] })
     @ApiQuery({ name: 'page', required: false, example: 1, description: 'Page number (default: 1)' })
@@ -209,18 +209,10 @@ export class RoomsController {
         const noPagination = noPaginationParam === 'true';
         const sortDir = sortOrder === 'ASC' ? 'ASC' : 'DESC';
 
-        if (userRole === 'company') {
-            const scope = resolveListScope(userRole, req.user?.userId, tokenShelterId, shelterIdParam);
-            const includeShelterName = true;
-            return this.roomsService.findAll(scope, roomNumber, status, includeShelterName, page, limit, noPagination, sortBy, sortDir);
-        }
+        const scope = resolveListScope(userRole, req.user?.userId, tokenShelterId, shelterIdParam?.trim() || undefined);
+        const includeShelterName = userRole === 'company' || isAdminRole(userRole);
 
-        if (tokenShelterId) {
-            return this.roomsService.findByShelter(tokenShelterId, roomNumber, status, page, limit, noPagination, sortBy, sortDir);
-        }
-
-        const includeShelterName = isAdminRole(userRole);
-        return this.roomsService.findAll({ shelterId: shelterIdParam }, roomNumber, status, includeShelterName, page, limit, noPagination, sortBy, sortDir);
+        return this.roomsService.findAll(scope, roomNumber, status, includeShelterName, page, limit, noPagination, sortBy, sortDir);
     }
 
     @Patch(':id/room-status')

@@ -191,13 +191,14 @@ export class AuthService {
     private async findCompanyByMobile(mobileNumber: string, countryCode?: string): Promise<AuthUser | null> {
         const normalized = this.normalizePhoneFields(mobileNumber, countryCode);
         const digits = normalized.phone;
+        const code = normalized.countryCode;
         if (!digits) return null;
 
         const companies = await this.userRepo.find({ where: { role: 'company' } });
         return companies.find((u) => {
             if (!u.mobileNumber) return false;
             const stored = this.normalizePhoneFields(u.mobileNumber, u.countryCode);
-            return stored.phone === digits || stored.phone.endsWith(digits) || digits.endsWith(stored.phone);
+            return stored.phone === digits && stored.countryCode === code;
         }) ?? null;
     }
 
@@ -214,7 +215,6 @@ export class AuthService {
     }
 
     async companyLogin(dto: CompanyLoginDto) {
-        if (dto.mobileNumber) dto.mobileNumber = dto.mobileNumber.replace(/-/g, '');
         let authUser: AuthUser | null = null;
 
         if (dto.loginMethod === 'email') {
@@ -223,7 +223,10 @@ export class AuthService {
             authUser = await this.userRepo.findOne({ where: { email, role: 'company' } });
         } else {
             if (!dto.mobileNumber?.trim()) throw new BadRequestException('Mobile number is required');
-            authUser = await this.findCompanyByMobile(dto.mobileNumber.trim());
+            const normalized = this.normalizePhoneFields(dto.mobileNumber.trim(), dto.countryCode);
+            dto.mobileNumber = normalized.phone;
+            dto.countryCode = normalized.countryCode;
+            authUser = await this.findCompanyByMobile(dto.mobileNumber, dto.countryCode);
         }
 
         if (!authUser) throw new UnauthorizedException('Invalid credentials');
@@ -262,10 +265,7 @@ export class AuthService {
         const userName = [authUser.firstName, authUser.lastName].filter(Boolean).join(' ') || user.email;
 
         if (dto.loginMethod === 'mobile') {
-            const smsTo = this.formatFullPhone(
-                dto.mobileNumber?.trim() || authUser.mobileNumber,
-                authUser.countryCode,
-            );
+            const smsTo = this.formatFullPhone(authUser.mobileNumber, authUser.countryCode);
             const smsResult = await this.smsService.sendLoginOtp(smsTo, otp);
             if (!smsResult.success) {
                 throw new BadRequestException(smsResult.error || 'Failed to send OTP SMS');
@@ -276,7 +276,8 @@ export class AuthService {
                 email: user.email,
                 role: 'company',
                 channel: 'sms',
-                mobileNumber: smsTo,
+                mobileNumber: authUser.mobileNumber,
+                countryCode: authUser.countryCode || '+1',
                 expiresIn: '2 minutes',
             };
         }

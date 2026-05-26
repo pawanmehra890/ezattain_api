@@ -15,7 +15,7 @@ import { Shelter } from '../shelters/entities/shelter.entity';
 import {
   CompanyListScope,
   JwtUserLike,
-  applyCompanyScopeToQueryBuilder,
+  applyShelterLinkedCompanyScopeToQueryBuilder,
   resolveCompanyIdForInsert,
   withCompanyId,
 } from '../../common/utils/company-scope.utils';
@@ -138,7 +138,7 @@ export class RoomsService {
 
   async findAll(scope: CompanyListScope = {}, roomNumber?: string, status?: string, includeShelterName: boolean = false, page: number = 1, limit: number = 10, noPagination: boolean = false, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
     const qb = this.roomRepo.createQueryBuilder('r').where('r.deletedAt IS NULL');
-    applyCompanyScopeToQueryBuilder(qb, 'r', scope);
+    applyShelterLinkedCompanyScopeToQueryBuilder(qb, 'r', scope);
     if (roomNumber) qb.andWhere('r.roomNumber ILIKE :rn', { rn: `%${roomNumber}%` });
     const ROOM_SORT_COLS: Record<string, string> = { roomNumber: 'r.roomNumber', floor: 'r.floor', createdAt: 'r.createdAt' };
     const roomSortCol = ROOM_SORT_COLS[sortBy || ''] || 'r.roomNumber';

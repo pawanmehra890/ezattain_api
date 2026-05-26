@@ -3,6 +3,7 @@ import {
     Post,
     Get,
     Patch,
+    Delete,
     Body,
     Param,
     Query,
@@ -226,5 +227,26 @@ export class DepartmentsController {
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     async findById(@Param('id') id: string) {
         return this.departmentsService.findById(parseInt(id, 10));
+    }
+
+    @Delete('company/:id')
+    @UseGuards(RolesGuard)
+    @Roles('company')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+        summary: 'Delete a pending department created by the company user',
+        description: 'Only pending (not-yet-synced) departments can be deleted. The record must belong to the logged-in company user.',
+    })
+    @ApiParam({ name: 'id', description: 'MongoDB UUID of the department record', example: '522cfe94-05ba-475e-b0ea-de57ec3123bc' })
+    @ApiResponse({ status: 200, description: 'Department deleted successfully' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    @ApiResponse({ status: 403, description: 'Forbidden — not owner or already synced' })
+    @ApiResponse({ status: 404, description: 'Department not found' })
+    async companyDelete(
+        @Param('id') id: string,
+        @Request() req: any,
+    ) {
+        const companyId: string = req.user?.userId;
+        return this.departmentsService.companyDeleteDepartment(id, companyId);
     }
 }

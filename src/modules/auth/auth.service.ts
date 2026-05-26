@@ -70,6 +70,7 @@ export class AuthService {
     }
 
     async signup(dto: SignupDto): Promise<Omit<AuthUser, 'password'>> {
+        if (dto.mobileNumber) dto.mobileNumber = dto.mobileNumber.replace(/-/g, '');
         const existing = await this.userRepo.findOne({ where: { email: dto.email } });
         if (existing) throw new ConflictException(`An account with email "${dto.email}" already exists`);
 
@@ -187,6 +188,7 @@ export class AuthService {
     }
 
     async companyLogin(dto: CompanyLoginDto) {
+        if (dto.mobileNumber) dto.mobileNumber = dto.mobileNumber.replace(/-/g, '');
         let authUser: AuthUser | null = null;
 
         if (dto.loginMethod === 'email') {
@@ -329,6 +331,7 @@ export class AuthService {
     }
 
     async updateAdminProfile(email: string, dto: UpdateAdminProfileDto) {
+        if (dto.mobileNumber) dto.mobileNumber = dto.mobileNumber.replace(/-/g, '');
         const user = await this.userRepo.findOne({ where: { email } });
         if (!user) throw new UnauthorizedException('User not found');
         if (dto.firstName !== undefined) user.firstName = dto.firstName;
@@ -546,6 +549,7 @@ export class AuthService {
     // ─── Team Members ──────────────────────────────────────────────────────────
 
     async createTeamMember(dto: CreateTeamMemberDto): Promise<Omit<AuthUser, 'password'>> {
+        if (dto.mobileNumber) dto.mobileNumber = dto.mobileNumber.replace(/-/g, '');
         const existing = await this.userRepo.findOne({ where: { email: dto.email } });
         if (existing) throw new ConflictException(`A user with email "${dto.email}" already exists`);
         const hashed = await bcrypt.hash(dto.password, 10);
@@ -573,6 +577,7 @@ export class AuthService {
     }
 
     async updateTeamMember(id: string, dto: UpdateTeamMemberDto): Promise<Omit<AuthUser, 'password'>> {
+        if (dto.mobileNumber) dto.mobileNumber = dto.mobileNumber.replace(/-/g, '');
         const member = await this.userRepo.findOne({ where: { id, role: 'team_member' } });
         if (!member) throw new NotFoundException(`Team member with id "${id}" not found`);
         if (dto.password) {
@@ -640,6 +645,7 @@ export class AuthService {
     }
 
     async sendCompanyRegistrationOtp(dto: CompanyRegisterDto) {
+        if (dto.mobileNumber) dto.mobileNumber = dto.mobileNumber.replace(/-/g, '');
         const email = this.normalizeEmail(dto.email);
         await this.assertEmailAvailableForCompanyRegistration(email);
 
@@ -668,6 +674,7 @@ export class AuthService {
     }
 
     async registerCompanyRequest(dto: CompanyRegisterVerifyDto) {
+        if (dto.mobileNumber) dto.mobileNumber = dto.mobileNumber.replace(/-/g, '');
         const email = this.normalizeEmail(dto.email);
         await this.assertEmailAvailableForCompanyRegistration(email);
 

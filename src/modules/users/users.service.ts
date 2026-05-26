@@ -59,6 +59,8 @@ export class UsersService {
   }
 
   async create(createUserDto: CreateUserDto, user?: JwtUserLike): Promise<StaffUser> {
+    if (createUserDto.phone) createUserDto.phone = createUserDto.phone.replace(/-/g, '');
+    if (createUserDto.mobile) createUserDto.mobile = createUserDto.mobile.replace(/-/g, '');
     const payload = await enrichWithCompanyIdFromShelter(this.shelterRepo, createUserDto, user);
     const existing = createUserDto.id != null
       ? await this.userRepo.findOne({ where: { staffUserId: Number(createUserDto.id) } })
@@ -70,6 +72,11 @@ export class UsersService {
   async bulkCreate(bulkCreateDto: BulkCreateUserDto, user?: JwtUserLike) {
     const results = { created: 0, updated: 0, errors: [] as string[] };
     if (!bulkCreateDto.rows.length) return { message: 'No records to process', results };
+
+    bulkCreateDto.rows.forEach(r => {
+      if (r.phone) r.phone = r.phone.replace(/-/g, '');
+      if (r.mobile) r.mobile = r.mobile.replace(/-/g, '');
+    });
 
     const shelterIds = [...new Set(bulkCreateDto.rows.map(r => r.shelterId).filter(Boolean))] as string[];
     const shelterCompanyMap = await buildShelterCompanyIdMap(this.shelterRepo, shelterIds);
@@ -267,6 +274,7 @@ export class UsersService {
       : null;
 
     if (addUserDto.phone) {
+      addUserDto.phone = addUserDto.phone.replace(/-/g, '');
       const dup = await this.userRepo.findOne({ where: { phone: addUserDto.phone, shelterId } });
       if (dup && dup.id !== existing?.id) throw new ConflictException(`User with phone ${addUserDto.phone} already exists in this shelter`);
     }
@@ -412,6 +420,9 @@ export class UsersService {
   async updateUser(updateUserDto: UpdateUserDto) {
     if (!updateUserDto.enrollId) throw new BadRequestException('enrollId is required');
     await this.checkRateLimit('CLIENTS');
+
+    if (updateUserDto.phone) updateUserDto.phone = updateUserDto.phone.replace(/-/g, '');
+    if ((updateUserDto as any).mobile) (updateUserDto as any).mobile = (updateUserDto as any).mobile.replace(/-/g, '');
 
     const existingUser = await this.userRepo.createQueryBuilder('u').where('u."enrollId" = :e', { e: String(updateUserDto.enrollId) }).getOne();
     if (!existingUser) throw new BadRequestException(`User with enrollId ${updateUserDto.enrollId} not found`);

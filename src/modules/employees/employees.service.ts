@@ -32,6 +32,8 @@ export class EmployeesService {
     const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
     if (!shelter) throw new NotFoundException(`Shelter with ID ${shelterId} not found`);
 
+    if (createEmployeeDto.phone) createEmployeeDto.phone = createEmployeeDto.phone.replace(/-/g, '');
+
     const dupEmail = await this.employeeRepo.findOne({ where: { email: createEmployeeDto.email, shelterId } });
     if (dupEmail) throw new ConflictException(`Employee with email ${createEmployeeDto.email} already exists in this shelter`);
 
@@ -253,6 +255,8 @@ export class EmployeesService {
     if (employee.isDeleted) throw new BadRequestException('Employee account is deleted');
     if (!employee.isActive) throw new BadRequestException('Employee account is inactive');
 
+    if (updateProfileDto.phone) updateProfileDto.phone = updateProfileDto.phone.replace(/-/g, '');
+
     if (updateProfileDto.email && updateProfileDto.email !== employee.email) {
       const dup = await this.employeeRepo.findOne({ where: { email: updateProfileDto.email, shelterId: employee.shelterId } });
       if (dup && dup.id !== employee.id) throw new ConflictException(`Employee with email ${updateProfileDto.email} already exists`);
@@ -314,10 +318,13 @@ export class EmployeesService {
         const row = data[i] as any;
         const rowNumber = i + 2;
         try {
+          let phoneVal = row['Phone'] || row['phone'] || '';
+          if (phoneVal) phoneVal = String(phoneVal).replace(/-/g, '').trim();
+
           const employeeData: CreateEmployeeDto = {
             fullName: row['Full Name'] || row['fullName'] || '',
             email: row['Email'] || row['email'] || '',
-            phone: row['Phone'] || row['phone'] || '',
+            phone: phoneVal,
             department: row['Department'] || row['department'] || undefined,
             sex: row['Sex'] !== undefined ? parseInt(row['Sex']) : undefined,
             status: row['Status'] || row['status'] || 'active',
@@ -359,6 +366,8 @@ export class EmployeesService {
       department: employee.department, sex: employee.sex, status: employee.status,
       isActive: employee.isActive,
     };
+
+    if (updateEmployeeDto.phone) updateEmployeeDto.phone = updateEmployeeDto.phone.replace(/-/g, '');
 
     if (updateEmployeeDto.email && updateEmployeeDto.email !== employee.email) {
       const dup = await this.employeeRepo.findOne({ where: { email: updateEmployeeDto.email, shelterId: shelterId || employee.shelterId } });

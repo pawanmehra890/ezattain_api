@@ -348,7 +348,7 @@ export class RoomsService {
     if (!user) throw new NotFoundException(`User with enrollId ${assignUserToBedDto.enrollId} not found`);
 
     // Check if user already assigned elsewhere
-    const allRooms = await this.roomRepo.find();
+    const allRooms = await this.roomRepo.find({ where: { deletedAt: IsNull() } });
     for (const r of allRooms) {
       const existingBed = (r.beds || []).find((b: any) => b.assignedUserId === assignUserToBedDto.enrollId);
       if (existingBed) throw new BadRequestException({ message: `User ${assignUserToBedDto.enrollId} is already assigned to bed ${existingBed.bedNumber} in room ${r.roomNumber}.` });
@@ -403,7 +403,7 @@ export class RoomsService {
   }
 
   async getAllRoomsWithBedAssignments(shelterId?: string) {
-    const where: any = {};
+    const where: any = { deletedAt: IsNull() };
     if (shelterId) where.shelterId = shelterId;
     const rooms = await this.roomRepo.find({ where });
     const roomsWithAssignments = await Promise.all(rooms.map(async room => {
@@ -464,7 +464,7 @@ export class RoomsService {
     const allUsers = await this.userRepo.find({ where: userWhere });
     if (allUsers.length === 0) return [];
 
-    const roomWhere: any = {};
+    const roomWhere: any = { deletedAt: IsNull() };
     if (companyId) roomWhere.companyId = companyId;
     if (shelterId) roomWhere.shelterId = shelterId;
     const rooms = await this.roomRepo.find({ where: roomWhere });

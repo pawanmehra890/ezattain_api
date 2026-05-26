@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, IsNull } from 'typeorm';
 import { isAdminRole } from '../../common/utils/role.utils';
 import { CompanyListScope } from '../../common/utils/company-scope.utils';
 import { Shelter } from '../shelters/entities/shelter.entity';
@@ -35,8 +35,8 @@ export class DashboardService {
 
   // Helper: count beds with a condition from JSONB column
   private async countBeds(shelterIds?: string[], condition?: 'occupied' | 'outOfOrder'): Promise<number> {
-    const qb = this.roomRepo.createQueryBuilder('r');
-    if (shelterIds?.length) qb.where('r.shelterId IN (:...shelterIds)', { shelterIds });
+    const qb = this.roomRepo.createQueryBuilder('r').where('r.deletedAt IS NULL');
+    if (shelterIds?.length) qb.andWhere('r.shelterId IN (:...shelterIds)', { shelterIds });
 
     if (condition === 'occupied') {
       qb.andWhere(`EXISTS (SELECT 1 FROM jsonb_array_elements(r.beds) AS b WHERE (b->>'assignedUserId') IS NOT NULL AND (b->>'assignedUserId') != '')`);
@@ -47,8 +47,8 @@ export class DashboardService {
     if (!condition) {
       const result = await this.roomRepo.query(
         shelterIds?.length
-          ? `SELECT COALESCE(SUM(jsonb_array_length(beds)), 0) as total FROM rooms WHERE "shelterId" = ANY($1)`
-          : `SELECT COALESCE(SUM(jsonb_array_length(beds)), 0) as total FROM rooms`,
+          ? `SELECT COALESCE(SUM(jsonb_array_length(beds)), 0) as total FROM rooms WHERE "deletedAt" IS NULL AND "shelterId" = ANY($1)`
+          : `SELECT COALESCE(SUM(jsonb_array_length(beds)), 0) as total FROM rooms WHERE "deletedAt" IS NULL`,
         shelterIds?.length ? [shelterIds] : []
       );
       return parseInt(result[0]?.total, 10) || 0;
@@ -57,8 +57,8 @@ export class DashboardService {
     if (condition === 'occupied') {
       const result = await this.roomRepo.query(
         shelterIds?.length
-          ? `SELECT COUNT(*) as total FROM rooms r, jsonb_array_elements(r.beds) b WHERE r."shelterId" = ANY($1) AND (b->>'assignedUserId') IS NOT NULL AND (b->>'assignedUserId') != ''`
-          : `SELECT COUNT(*) as total FROM rooms r, jsonb_array_elements(r.beds) b WHERE (b->>'assignedUserId') IS NOT NULL AND (b->>'assignedUserId') != ''`,
+          ? `SELECT COUNT(*) as total FROM rooms r, jsonb_array_elements(r.beds) b WHERE r."deletedAt" IS NULL AND r."shelterId" = ANY($1) AND (b->>'assignedUserId') IS NOT NULL AND (b->>'assignedUserId') != ''`
+          : `SELECT COUNT(*) as total FROM rooms r, jsonb_array_elements(r.beds) b WHERE r."deletedAt" IS NULL AND (b->>'assignedUserId') IS NOT NULL AND (b->>'assignedUserId') != ''`,
         shelterIds?.length ? [shelterIds] : []
       );
       return parseInt(result[0]?.total, 10) || 0;
@@ -66,8 +66,8 @@ export class DashboardService {
 
     const result = await this.roomRepo.query(
       shelterIds?.length
-        ? `SELECT COUNT(*) as total FROM rooms r, jsonb_array_elements(r.beds) b WHERE r."shelterId" = ANY($1) AND b->>'status' = 'out of order'`
-        : `SELECT COUNT(*) as total FROM rooms r, jsonb_array_elements(r.beds) b WHERE b->>'status' = 'out of order'`,
+        ? `SELECT COUNT(*) as total FROM rooms r, jsonb_array_elements(r.beds) b WHERE r."deletedAt" IS NULL AND r."shelterId" = ANY($1) AND b->>'status' = 'out of order'`
+        : `SELECT COUNT(*) as total FROM rooms r, jsonb_array_elements(r.beds) b WHERE r."deletedAt" IS NULL AND b->>'status' = 'out of order'`,
       shelterIds?.length ? [shelterIds] : []
     );
     return parseInt(result[0]?.total, 10) || 0;
@@ -85,7 +85,7 @@ export class DashboardService {
       this.employeeRepo.count({ where: { isActive: true, status: 'active', isDeleted: false } }),
       this.staffUserRepo.count(),
       this.deviceRepo.count(),
-      this.roomRepo.count(),
+      this.roomRepo.count({ where: { deletedAt: IsNull() } }),
       this.departmentRepo.count(),
       this.attendanceRepo.count(),
       this.workOrderRepo.count(),
@@ -106,7 +106,7 @@ export class DashboardService {
         this.employeeRepo.count({ where: { shelterId: shelter.id, isDeleted: false } }),
         this.staffUserRepo.count({ where: { shelterId: shelter.id } }),
         this.deviceRepo.count({ where: { shelterId: shelter.id } }),
-        this.roomRepo.count({ where: { shelterId: shelter.id } }),
+        this.roomRepo.count({ where: { shelterId: shelter.id, deletedAt: IsNull() } }),
         this.attendanceRepo.count({ where: { shelterId: shelter.id } }),
       ]);
       return { shelterId: shelter.id, name: shelter.name, code: shelter.code, isActive: shelter.isActive, employees, clients, devices, rooms, attendance };
@@ -149,7 +149,7 @@ export class DashboardService {
       this.employeeRepo.createQueryBuilder('e').where('e.shelterId IN (:...ids)', { ids: shelterIds }).andWhere('e.isActive = true').andWhere("e.status = 'active'").andWhere('e.isDeleted = false').getCount(),
       this.staffUserRepo.createQueryBuilder('u').where('u.shelterId IN (:...ids)', { ids: shelterIds }).getCount(),
       this.deviceRepo.createQueryBuilder('d').where('d.shelterId IN (:...ids)', { ids: shelterIds }).getCount(),
-      this.roomRepo.createQueryBuilder('r').where('r.shelterId IN (:...ids)', { ids: shelterIds }).getCount(),
+      this.roomRepo.createQueryBuilder('r').where('r.deletedAt IS NULL').andWhere('r.shelterId IN (:...ids)', { ids: shelterIds }).getCount(),
       this.attendanceRepo.createQueryBuilder('a').where('a.shelterId IN (:...ids)', { ids: shelterIds }).getCount(),
       this.workOrderRepo.createQueryBuilder('w').where('w.shelterId IN (:...ids)', { ids: shelterIds }).getCount(),
       this.attendanceRepo.createQueryBuilder('a').where('a.shelterId IN (:...ids)', { ids: shelterIds }).andWhere('a.createdAt >= :today AND a.createdAt < :tomorrow', { today, tomorrow }).getCount(),
@@ -171,7 +171,7 @@ export class DashboardService {
         this.employeeRepo.count({ where: { shelterId: shelter.id, isDeleted: false } }),
         this.staffUserRepo.count({ where: { shelterId: shelter.id } }),
         this.deviceRepo.count({ where: { shelterId: shelter.id } }),
-        this.roomRepo.count({ where: { shelterId: shelter.id } }),
+        this.roomRepo.count({ where: { shelterId: shelter.id, deletedAt: IsNull() } }),
         this.attendanceRepo.count({ where: { shelterId: shelter.id } }),
       ]);
       return { shelterId: shelter.id, name: shelter.name, code: shelter.code, isActive: shelter.isActive, employees, clients, devices, rooms, attendance };
@@ -203,7 +203,7 @@ export class DashboardService {
       this.employeeRepo.count({ where: { shelterId, isActive: true, status: 'active', isDeleted: false } }),
       this.staffUserRepo.count({ where: { shelterId } }),
       this.deviceRepo.count({ where: { shelterId } }),
-      this.roomRepo.count({ where: { shelterId } }),
+      this.roomRepo.count({ where: { shelterId, deletedAt: IsNull() } }),
       this.attendanceRepo.count({ where: { shelterId } }),
       this.workOrderRepo.count({ where: { shelterId } }),
       this.attendanceRepo.createQueryBuilder('a').where('a.shelterId = :shelterId AND a.createdAt >= :today AND a.createdAt < :tomorrow', { shelterId, today, tomorrow }).getCount(),
@@ -226,7 +226,7 @@ export class DashboardService {
       this.staffUserRepo.count({ where: { createdByEmployeeId: employeeId, shelterId } }),
       this.employeeRepo.count({ where: { shelterId, isDeleted: false } }),
       this.deviceRepo.count({ where: { shelterId } }),
-      this.roomRepo.count({ where: { shelterId } }),
+      this.roomRepo.count({ where: { shelterId, deletedAt: IsNull() } }),
       this.staffUserRepo.count({ where: { shelterId } }),
       this.attendanceRepo.count({ where: { shelterId } }),
       this.attendanceRepo.createQueryBuilder('a').where('a.shelterId = :shelterId AND a.createdAt >= :today AND a.createdAt < :tomorrow', { shelterId, today, tomorrow }).getCount(),

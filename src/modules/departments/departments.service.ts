@@ -359,4 +359,35 @@ export class DepartmentsService {
             data: updated,
         };
     }
+
+    /**
+     * Delete a pending (not-yet-synced) department created by the company user.
+     * Only the owning company user can delete their own department.
+     * Synced departments (departmentId is set) cannot be deleted.
+     */
+    async companyDeleteDepartment(
+        id: string,
+        companyId: string,
+    ): Promise<{ statusCode: number; message: string }> {
+        const dept = await this.departmentRepo.findOne({ where: { id } });
+
+        if (!dept) {
+            throw new NotFoundException('Department not found');
+        }
+
+        if (dept.companyId !== companyId) {
+            throw new ForbiddenException('You do not have permission to delete this department');
+        }
+
+        if (dept.departmentId != null) {
+            throw new ForbiddenException('Synced departments cannot be deleted');
+        }
+
+        await this.departmentRepo.remove(dept);
+
+        return {
+            statusCode: 200,
+            message: 'Department deleted successfully',
+        };
+    }
 }

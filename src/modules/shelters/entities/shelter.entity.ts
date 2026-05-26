@@ -31,6 +31,9 @@ export class Shelter {
   @Column({ nullable: true })
   phone?: string;
 
+  @Column({ nullable: true, name: 'country_code', default: '+1' })
+  countryCode?: string;
+
   @Column({ nullable: true })
   state?: string;
 
@@ -91,6 +94,9 @@ export class Shelter {
 
   @Column({ nullable: true })
   mobileNumber?: string;
+
+  @Column({ nullable: true, name: 'mobile_country_code', default: '+1' })
+  mobileCountryCode?: string;
 
   @Column({ nullable: true, default: 'America/New_York' })
   timezone?: string;

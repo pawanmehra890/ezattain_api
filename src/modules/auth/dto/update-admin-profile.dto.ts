@@ -12,10 +12,15 @@ export class UpdateAdminProfileDto {
   @IsOptional()
   lastName?: string;
 
-  @ApiPropertyOptional({ example: '+1-555-0100', description: 'Admin mobile number' })
+  @ApiPropertyOptional({ example: '5550100123', description: 'Local mobile number digits (without country code)' })
   @IsString()
   @IsOptional()
   mobileNumber?: string;
+
+  @ApiPropertyOptional({ example: '+1', description: 'Mobile country code' })
+  @IsString()
+  @IsOptional()
+  countryCode?: string;
 
   @ApiPropertyOptional({ example: 'America/New_York', description: 'IANA timezone identifier' })
   @IsString()

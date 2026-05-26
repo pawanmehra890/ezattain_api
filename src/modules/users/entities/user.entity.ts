@@ -9,7 +9,7 @@ import {
 
 @Entity('staff_users')
 @Index(['email', 'shelterId'], { unique: true })
-@Index(['phone', 'shelterId'], { unique: true })
+@Index(['phone', 'countryCode', 'shelterId'], { unique: true })
 @Index(['icCard'], { unique: true })
 export class StaffUser {
   @PrimaryGeneratedColumn('uuid')
@@ -80,6 +80,9 @@ export class StaffUser {
 
   @Column({ nullable: true })
   phone?: string;
+
+  @Column({ nullable: true, name: 'country_code', default: '+1' })
+  countryCode?: string;
 
   @Column({ nullable: true })
   appLogin?: boolean;

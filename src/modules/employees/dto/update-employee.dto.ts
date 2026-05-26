@@ -12,10 +12,15 @@ export class UpdateEmployeeDto {
   @IsOptional()
   email?: string;
 
-  @ApiPropertyOptional({ example: '+1-555-0199', description: 'Employee contact phone number' })
+  @ApiPropertyOptional({ example: '5550100123', description: 'Local phone number digits (without country code)' })
   @IsString()
   @IsOptional()
   phone?: string;
+
+  @ApiPropertyOptional({ example: '+1', description: 'Phone country code' })
+  @IsString()
+  @IsOptional()
+  countryCode?: string;
 
   @ApiPropertyOptional({ example: 'dept-uuid-1234', description: 'Department ID' })
   @IsString()

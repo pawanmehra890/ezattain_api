@@ -44,6 +44,9 @@ export class AuthUser {
   @Column({ nullable: true })
   mobileNumber?: string;
 
+  @Column({ nullable: true, name: 'country_code', default: '+1' })
+  countryCode?: string;
+
   @Column({ nullable: true, type: 'text' })
   profilePicture?: string;
 

@@ -12,10 +12,15 @@ export class CreateEmployeeDto {
     @IsNotEmpty()
     email: string;
 
-    @ApiProperty({ example: '+1-555-0100', description: 'Employee contact phone number' })
+    @ApiProperty({ example: '5550100123', description: 'Local phone number digits (without country code)' })
     @IsString()
     @IsNotEmpty()
     phone: string;
+
+    @ApiProperty({ example: '+1', description: 'Phone country code' })
+    @IsString()
+    @IsNotEmpty()
+    countryCode: string;
 
     @ApiPropertyOptional({ example: 'dept-uuid-1234', description: 'Department ID to assign the employee to' })
     @IsString()

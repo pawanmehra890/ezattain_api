@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsEmail, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class CompanyRegisterDto {
   @ApiProperty({ example: 'John' })
@@ -19,11 +19,17 @@ export class CompanyRegisterDto {
   @IsNotEmpty()
   email: string;
 
-  @ApiProperty({ example: '+12025550123' })
+  @ApiProperty({ example: '5550100123', description: 'Local mobile number digits (without country code)' })
   @IsString()
   @IsNotEmpty()
-  @MaxLength(30)
+  @MaxLength(20)
   mobileNumber: string;
+
+  @ApiPropertyOptional({ example: '+1', description: 'Mobile country code' })
+  @IsString()
+  @IsOptional()
+  @MaxLength(10)
+  countryCode?: string;
 
   @ApiProperty({ example: 'Acme Corp' })
   @IsString()

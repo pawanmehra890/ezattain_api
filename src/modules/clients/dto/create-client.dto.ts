@@ -12,10 +12,15 @@ export class CreateClientDto {
   @IsNotEmpty()
   email: string;
 
-  @ApiProperty({ example: '+1-555-0100', description: 'Client phone number' })
+  @ApiProperty({ example: '5550100123', description: 'Local phone number digits (without country code)' })
   @IsString()
   @IsNotEmpty()
   phone: string;
+
+  @ApiPropertyOptional({ example: '+1', description: 'Phone country code' })
+  @IsString()
+  @IsOptional()
+  countryCode?: string;
 
   @ApiPropertyOptional({ example: '123 Main St, Springfield', description: 'Client home address' })
   @IsString()

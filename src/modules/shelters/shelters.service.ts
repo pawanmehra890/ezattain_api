@@ -21,6 +21,27 @@ export class SheltersService {
     private readonly planLimitsService: PlanLimitsService,
   ) { }
 
+  private normalizeCountryCode(countryCode?: string): string {
+    const raw = (countryCode || '+1').trim();
+    if (!raw) return '+1';
+    return raw.startsWith('+') ? raw : `+${raw.replace(/\D/g, '')}`;
+  }
+
+  private normalizeLocalPhone(phone?: string, countryCode?: string): string {
+    let digits = (phone || '').replace(/\D/g, '');
+    const codeDigits = this.normalizeCountryCode(countryCode).replace(/\D/g, '');
+    if (codeDigits && digits.startsWith(codeDigits) && digits.length > 10) {
+      digits = digits.slice(codeDigits.length);
+    }
+    return digits;
+  }
+
+  private normalizePhoneFields(phone?: string, countryCode?: string): { phone: string; countryCode: string } {
+    const normalizedCountryCode = this.normalizeCountryCode(countryCode);
+    const normalizedPhone = this.normalizeLocalPhone(phone, normalizedCountryCode);
+    return { phone: normalizedPhone, countryCode: normalizedCountryCode };
+  }
+
   async create(createShelterDto: CreateShelterDto) {
     try {
       this.logger.log(`[CREATE SHELTER] Starting - Request data: ${JSON.stringify(createShelterDto)}`);
@@ -229,7 +250,24 @@ export class SheltersService {
       if (existingShelter && existingShelter.id !== shelter.id) throw new ConflictException(`Shelter with dhsid ${updateProfileDto.dhsid} already exists`);
     }
 
-    const fields = ['name', 'address', 'city', 'phone', 'state', 'country', 'zipCode', 'email', 'billingEmail', 'token', 'customerId', 'dhsid', 'organisationId', 'profileLogo', 'fromEmail', 'fromName', 'firstName', 'lastName', 'mobileNumber', 'timezone'] as const;
+    if (updateProfileDto.phone !== undefined || updateProfileDto.countryCode !== undefined) {
+      const normalized = this.normalizePhoneFields(
+        updateProfileDto.phone ?? shelter.phone,
+        updateProfileDto.countryCode ?? shelter.countryCode,
+      );
+      updateProfileDto.phone = normalized.phone;
+      updateProfileDto.countryCode = normalized.countryCode;
+    }
+    if (updateProfileDto.mobileNumber !== undefined || updateProfileDto.mobileCountryCode !== undefined) {
+      const normalized = this.normalizePhoneFields(
+        updateProfileDto.mobileNumber ?? shelter.mobileNumber,
+        updateProfileDto.mobileCountryCode ?? shelter.mobileCountryCode,
+      );
+      updateProfileDto.mobileNumber = normalized.phone;
+      updateProfileDto.mobileCountryCode = normalized.countryCode;
+    }
+
+    const fields = ['name', 'address', 'city', 'phone', 'countryCode', 'state', 'country', 'zipCode', 'email', 'billingEmail', 'token', 'customerId', 'dhsid', 'organisationId', 'profileLogo', 'fromEmail', 'fromName', 'firstName', 'lastName', 'mobileNumber', 'mobileCountryCode', 'timezone'] as const;
     for (const f of fields) { if (updateProfileDto[f] !== undefined) (shelter as any)[f] = updateProfileDto[f]; }
 
     if (updateProfileDto.password) {

@@ -9,7 +9,7 @@ import {
 
 @Entity('clients')
 @Index(['email', 'shelterId'], { unique: true })
-@Index(['phone', 'shelterId'], { unique: true })
+@Index(['phone', 'countryCode', 'shelterId'], { unique: true })
 export class Client {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -22,6 +22,9 @@ export class Client {
 
   @Column()
   phone: string;
+
+  @Column({ nullable: true, name: 'country_code', default: '+1' })
+  countryCode?: string;
 
   @Column({ nullable: true })
   address?: string;

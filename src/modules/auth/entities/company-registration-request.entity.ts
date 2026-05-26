@@ -27,6 +27,9 @@ export class CompanyRegistrationRequest {
   @Column()
   mobileNumber: string;
 
+  @Column({ nullable: true, name: 'country_code', default: '+1' })
+  countryCode?: string;
+
   @Column()
   companyName: string;
 

@@ -51,6 +51,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
         password: config.get<string>('DB_PASSWORD'),
         database: config.get<string>('DB_NAME'),
         entities: [__dirname + '/**/*.entity.{js,ts}'],
+        // DB_SYNC=true runs ALTER on all tables — requires DB user to OWN every table (e.g. shelters).
+        // Use scripts/*.sql for schema changes when the app user is not the table owner (common on MAMP).
         synchronize: config.get('DB_SYNC') === 'true',
         uuidExtension: 'pgcrypto',
       }),

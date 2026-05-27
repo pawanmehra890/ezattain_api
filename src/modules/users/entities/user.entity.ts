@@ -78,6 +78,15 @@ export class StaffUser {
   @Column({ nullable: true })
   email?: string;
 
+  @Column({ name: 'is_email_verified', type: 'boolean', default: false })
+  isEmailVerified: boolean;
+
+  @Column({ name: 'email_verification_token', type: 'varchar', length: 255, nullable: true })
+  emailVerificationToken?: string | null;
+
+  @Column({ name: 'email_verification_expires_at', type: 'timestamptz', nullable: true })
+  emailVerificationExpiresAt?: Date | null;
+
   @Column({ nullable: true })
   phone?: string;
 

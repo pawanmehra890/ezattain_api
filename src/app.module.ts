@@ -16,6 +16,7 @@ import { LeaveRecordsModule } from './modules/leave-records/leave-records.module
 import { DevicesModule } from './modules/devices/devices.module';
 import { SheltersModule } from './modules/shelters/shelters.module';
 import { EmployeesModule } from './modules/employees/employees.module';
+import { EmployeeInvitationsModule } from './modules/employee-invitations/employee-invitations.module';
 import { CheckInCheckOutModule } from './modules/check-in-check-out/check-in-check-out.module';
 import { ClientsModule } from './modules/clients/clients.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
@@ -70,6 +71,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
     DevicesModule,
     SheltersModule,
     EmployeesModule,
+    EmployeeInvitationsModule,
     CheckInCheckOutModule,
     ClientsModule,
     DashboardModule,

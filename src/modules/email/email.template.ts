@@ -601,3 +601,24 @@ export function clientEmailVerificationHtml(clientName: string, verificationUrl:
     </div>
   `, 'Verify your EZAttain client email');
 }
+
+// ─── 13. Employee Self-Verification Onboarding Invitation ───────────────────
+export function employeeInvitationHtml(name: string, inviteUrl: string): string {
+  return emailLayout(`
+    <div class="email-body" style="padding:36px 40px;">
+      <h2 class="section-title" style="font-size:20px;font-weight:700;color:#120B1E;margin-bottom:6px;">Join the EZAttain Team!</h2>
+      <p class="section-sub" style="font-size:14px;color:#6b7280;margin-bottom:24px;">Employee self-verification and onboarding invite</p>
+      <p class="greeting" style="font-size:15px;color:#374151;margin-bottom:16px;">Hello <strong>${name}</strong>,</p>
+      <p class="greeting" style="font-size:15px;color:#374151;margin-bottom:16px;">You have been invited to join EZAttain as an employee. Click the button below to complete your self-verification form (including details like address, photo, signature, and mobile verification) to activate your account.</p>
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+        <tr>
+          <td align="center" style="padding:24px 0;">
+            <a href="${inviteUrl}" class="btn-primary" style="display:inline-block;background:linear-gradient(135deg,#E8184A,#9B1DCA);color:#ffffff !important;font-size:14px;font-weight:600;padding:12px 28px;border-radius:8px;text-align:center;text-decoration:none;">Complete Verification & Join</a>
+          </td>
+        </tr>
+      </table>
+      ${noticeBlock('info', '&#8505;', 'This link will let you register and self-verify securely. If the button above does not work, copy and paste this URL into your browser:<br/><br/><span style="word-break:break-all;color:#E8184A;">' + inviteUrl + '</span>')}
+    </div>
+  `, `Self-verification invitation to join EZAttain`);
+}
+

@@ -57,8 +57,8 @@ export class EmployeeInvitation {
   status: string;
 
   @Index()
-  @Column({ name: 'shelter_id' })
-  shelterId: string;
+  @Column({ name: 'shelter_id', nullable: true })
+  shelterId?: string;
 
   @Index()
   @Column({ nullable: true, name: 'company_id' })

@@ -39,23 +39,23 @@ export class EmployeeInvitationsService {
     const email = dto.email.trim().toLowerCase();
 
     // 1. Resolve shelterId
-    const shelterId = dto.shelterId || user.shelterId;
-    if (!shelterId) {
-      throw new BadRequestException('Shelter ID is required.');
-    }
+    const shelterId = dto.shelterId || user.shelterId || undefined;
 
-    // 2. Verify shelter exists
-    const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
-    if (!shelter) {
-      throw new NotFoundException(`Shelter with ID ${shelterId} not found`);
-    }
-
-    // 3. Resolve companyId
+    // 2. Resolve companyId
     let companyId: string | undefined;
     if (user.role === 'company' && user.userId) {
       companyId = user.userId;
-    } else {
-      companyId = shelter.companyId;
+    }
+
+    // 3. Verify shelter exists if provided
+    if (shelterId) {
+      const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
+      if (!shelter) {
+        throw new NotFoundException(`Shelter with ID ${shelterId} not found`);
+      }
+      if (!companyId) {
+        companyId = shelter.companyId;
+      }
     }
 
     // 4. Validate if email is already an employee in this shelter/company

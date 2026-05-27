@@ -13,6 +13,7 @@ import {
   deviceDeletionRequestHtml,
   companyActivationHtml,
   clientEmailVerificationHtml,
+  employeeInvitationHtml,
   WorkOrderEmailData,
   AccountCredentialsData,
   EmployeeUpdateData,
@@ -372,6 +373,24 @@ export class EmailService {
       subject: 'Verify your email — EZAttain',
       html: clientEmailVerificationHtml(clientName, verificationUrl),
       text: `Please verify your email for your EZAttain client profile: ${verificationUrl}`,
+    });
+  }
+
+  // ─── 13. Employee Self-Verification Onboarding Invitation ──────────────────
+  async sendEmployeeInvitationEmail(
+    to: string,
+    name: string,
+    inviteUrl: string,
+  ): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    if (!this.hasCredentials) {
+      this.logger.log(`📧 DEMO MODE — Employee invitation to ${to}: ${inviteUrl}`);
+      return { success: true };
+    }
+    return this._send({
+      to,
+      subject: 'Self-verification Invitation — EZAttain',
+      html: employeeInvitationHtml(name, inviteUrl),
+      text: `Hello ${name}, you have been invited to join EZAttain as an employee. Complete your verification here: ${inviteUrl}`,
     });
   }
 

@@ -12,6 +12,7 @@ import {
   workOrderEmailHtml,
   deviceDeletionRequestHtml,
   companyActivationHtml,
+  clientEmailVerificationHtml,
   WorkOrderEmailData,
   AccountCredentialsData,
   EmployeeUpdateData,
@@ -353,6 +354,24 @@ export class EmailService {
       subject: 'Your EZAttain Company Registration Was Approved',
       html: companyActivationHtml(userName, companyName, activationUrl),
       text: `Your company registration for ${companyName} was approved. Activate your account: ${activationUrl}`,
+    });
+  }
+
+  // ─── 12. Client Email Verification ─────────────────────────────────────────
+  async sendClientEmailVerificationEmail(
+    to: string,
+    clientName: string,
+    verificationUrl: string,
+  ): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    if (!this.hasCredentials) {
+      this.logger.log(`📧 DEMO MODE — Client email verification link to ${to}: ${verificationUrl}`);
+      return { success: true };
+    }
+    return this._send({
+      to,
+      subject: 'Verify your email — EZAttain',
+      html: clientEmailVerificationHtml(clientName, verificationUrl),
+      text: `Please verify your email for your EZAttain client profile: ${verificationUrl}`,
     });
   }
 

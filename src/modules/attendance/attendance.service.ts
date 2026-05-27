@@ -253,6 +253,74 @@ export class AttendanceService {
     return shelters.map(s => s.id);
   }
 
+  /** When no date range is sent, limit scan to recent rows (major list perf win). */
+  private static readonly DEFAULT_LIST_DAYS = 90;
+
+  private applyDefaultListDateWindow(
+    qb: SelectQueryBuilder<Attendance>,
+    filters: { startDate?: string; endDate?: string },
+  ): { applied: boolean; startDate?: string; endDate?: string } {
+    if (filters.startDate && filters.endDate) return { applied: false };
+    const end = new Date();
+    const start = new Date();
+    start.setDate(start.getDate() - AttendanceService.DEFAULT_LIST_DAYS);
+    const fmt = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const startDate = fmt(start);
+    const endDate = fmt(end);
+    qb.andWhere('a.arriveTimeStr >= :defaultStart AND a.arriveTimeStr <= :defaultEnd', {
+      defaultStart: `${startDate} 00:00:00`,
+      defaultEnd: `${endDate} 23:59:59`,
+    });
+    return { applied: true, startDate, endDate };
+  }
+
+  private applyRemarkFilters(
+    qb: SelectQueryBuilder<Attendance>,
+    filters: { meals?: boolean; atten?: boolean; remark?: string },
+  ): void {
+    const normalizedRemark = filters.remark?.trim();
+    const validRemarks = ['breakfast', 'lunch', 'dinner', 'curfew'];
+    if (normalizedRemark && validRemarks.includes(normalizedRemark.toLowerCase())) {
+      qb.andWhere('a.remark ILIKE :remark', { remark: `%${normalizedRemark}%` });
+    } else if (filters.meals) {
+      qb.andWhere(
+        `(LOWER(a.remark) LIKE '%breakfast%' OR LOWER(a.remark) LIKE '%lunch%' OR LOWER(a.remark) LIKE '%dinner%')`,
+      );
+    } else if (filters.atten) {
+      qb.andWhere(
+        `(a.remark IS NULL OR TRIM(a.remark) = '' OR (LOWER(a.remark) NOT LIKE '%breakfast%' AND LOWER(a.remark) NOT LIKE '%lunch%' AND LOWER(a.remark) NOT LIKE '%dinner%'))`,
+      );
+    }
+  }
+
+  private async buildEnrollIdToBedMap(
+    enrollIds: number[],
+    opts: { shelterId?: string; shelterIds?: string[]; roomId?: string },
+  ): Promise<Map<number, { roomNumber: string; bedNumber: string; roomId: string; floor: number }>> {
+    const map = new Map<number, { roomNumber: string; bedNumber: string; roomId: string; floor: number }>();
+    if (!enrollIds.length) return map;
+    const enrollSet = new Set(enrollIds);
+
+    const roomQb = this.roomRepo
+      .createQueryBuilder('r')
+      .select(['r.id', 'r.roomNumber', 'r.floor', 'r.beds']);
+    if (opts.shelterId) roomQb.andWhere('r.shelterId = :shelterId', { shelterId: opts.shelterId });
+    else if (opts.shelterIds?.length) roomQb.andWhere('r.shelterId IN (:...shelterIds)', { shelterIds: opts.shelterIds });
+    if (opts.roomId) roomQb.andWhere('r.id = :roomId', { roomId: opts.roomId });
+
+    const rooms = await roomQb.getMany();
+    for (const r of rooms) {
+      for (const b of r.beds || []) {
+        const eid = b.assignedUserId != null ? Number(b.assignedUserId) : NaN;
+        if (!isNaN(eid) && enrollSet.has(eid)) {
+          map.set(eid, { roomNumber: r.roomNumber, bedNumber: b.bedNumber, roomId: r.id, floor: r.floor });
+        }
+      }
+    }
+    return map;
+  }
+
   async findAll(filters: {
     page?: number; limit?: number; shelterId?: string; shelterIds?: string[]; companyId?: string; startDate?: string; endDate?: string;
     machineType?: string; machineFor?: string; enrollId?: number; clientName?: string;
@@ -261,70 +329,26 @@ export class AttendanceService {
     event?: string;
     sortBy?: string; sortOrder?: 'ASC' | 'DESC';
   }) {
-    const page = filters.page || 1, limit = filters.limit || 10;
+    const page = filters.page || 1;
+    const limit = filters.limit || 10;
     const qb = this.attendanceRepo.createQueryBuilder('a');
 
     const effectiveShelterId = filters.shelterId;
     const effectiveShelterIds = filters.shelterIds;
     const companyId = filters.companyId;
 
-    const applyShelterOnlyScope = async (shelterId: string) => {
-      if (filters.source === 'manual') {
-        qb.andWhere('a.shelterId = :shelterId', { shelterId });
-        return;
-      }
-      const deviceQb = this.deviceRepo.createQueryBuilder('d').select('d.series').where('d.shelterId = :shelterId', { shelterId });
-      if (filters.machineType) deviceQb.andWhere('d.machineType = :machineType', { machineType: filters.machineType });
-      if (filters.machineFor) deviceQb.andWhere('d.machineFor ILIKE :machineFor', { machineFor: filters.machineFor });
-      const seriesList = (await deviceQb.getMany()).map(d => d.series).filter(Boolean) as string[];
-      if (seriesList.length > 0) {
-        qb.andWhere('(a.shelterId = :shelterId OR a.series IN (:...seriesList))', { shelterId, seriesList });
-      } else {
-        qb.andWhere('a.shelterId = :shelterId', { shelterId });
-      }
-    };
-
-    const applyMultiShelterScope = async (shelterIds: string[]) => {
-      if (filters.source === 'manual') {
-        qb.andWhere('a.shelterId IN (:...shelterIds)', { shelterIds });
-        return;
-      }
-      const deviceQb = this.deviceRepo.createQueryBuilder('d').select('d.series').where('d.shelterId IN (:...shelterIds)', { shelterIds });
-      if (filters.machineType) deviceQb.andWhere('d.machineType = :machineType', { machineType: filters.machineType });
-      if (filters.machineFor) deviceQb.andWhere('d.machineFor ILIKE :machineFor', { machineFor: filters.machineFor });
-      const seriesList = (await deviceQb.getMany()).map(d => d.series).filter(Boolean) as string[];
-      if (seriesList.length > 0) {
-        qb.andWhere('(a.shelterId IN (:...shelterIds) OR a.series IN (:...seriesList))', { shelterIds, seriesList });
-      } else {
-        qb.andWhere('a.shelterId IN (:...shelterIds)', { shelterIds });
-      }
-    };
-
-    // Company role: shelterId + companyId (AND), or companyId only
+    // Scope: prefer shelterId index (fast) over shelterId OR series OR subqueries
     if (companyId && effectiveShelterId) {
       qb.andWhere('a.shelterId = :shelterId', { shelterId: effectiveShelterId });
-      qb.andWhere(
-        'a.shelterId IN (SELECT s.id::text FROM shelters s WHERE s.company_id::text = :companyId AND s."isDeleted" = false)',
-        { companyId, shelterId: effectiveShelterId },
-      );
-      if (filters.source !== 'manual') {
-        const deviceQb = this.deviceRepo.createQueryBuilder('d').select('d.series').where('d.shelterId = :shelterId', { shelterId: effectiveShelterId });
-        if (filters.machineType) deviceQb.andWhere('d.machineType = :machineType', { machineType: filters.machineType });
-        if (filters.machineFor) deviceQb.andWhere('d.machineFor ILIKE :machineFor', { machineFor: filters.machineFor });
-        const seriesList = (await deviceQb.getMany()).map(d => d.series).filter(Boolean) as string[];
-        if (seriesList.length > 0) {
-          qb.andWhere('(a.shelterId = :shelterId OR a.series IN (:...seriesList))', { shelterId: effectiveShelterId, seriesList });
-        }
-      }
     } else if (companyId) {
       qb.andWhere(
         '(a.companyId = :companyId OR a.shelterId IN (SELECT s.id::text FROM shelters s WHERE s.company_id::text = :companyId AND s."isDeleted" = false))',
         { companyId },
       );
     } else if (effectiveShelterId) {
-      await applyShelterOnlyScope(effectiveShelterId);
-    } else if (effectiveShelterIds && effectiveShelterIds.length > 0) {
-      await applyMultiShelterScope(effectiveShelterIds);
+      qb.andWhere('a.shelterId = :shelterId', { shelterId: effectiveShelterId });
+    } else if (effectiveShelterIds?.length) {
+      qb.andWhere('a.shelterId IN (:...shelterIds)', { shelterIds: effectiveShelterIds });
     }
 
     if (filters.source) qb.andWhere('a.source = :source', { source: filters.source });
@@ -334,46 +358,50 @@ export class AttendanceService {
     if (filters.checkIn !== undefined) qb.andWhere('a.inout = :inout', { inout: filters.checkIn });
     if (filters.roomNumber) qb.andWhere('a.roomNumber ILIKE :roomNumber', { roomNumber: `%${filters.roomNumber}%` });
 
-    // Event filter — only applied when explicitly requested (e.g. curfew page passes "4,5")
     if (filters.event) {
-      const eventValues = filters.event.split(',').map(e => parseInt(e.trim(), 10)).filter(e => !isNaN(e));
+      const eventValues = filters.event.split(',').map((e) => parseInt(e.trim(), 10)).filter((e) => !isNaN(e));
       if (eventValues.length > 0) qb.andWhere('a.event IN (:...eventValues)', { eventValues });
     }
 
-    // Remark/meal filtering
-    const normalizedRemark = filters.remark?.trim();
-    const validRemarks = ['breakfast', 'lunch', 'dinner', 'curfew'];
-    if (normalizedRemark && validRemarks.includes(normalizedRemark.toLowerCase())) {
-      qb.andWhere('a.remark ILIKE :remark', { remark: `%${normalizedRemark}%` });
-    } else if (filters.meals) {
-      qb.andWhere("a.remark ~* 'breakfast|lunch|dinner'");
-    } else if (filters.atten) {
-      qb.andWhere("(a.remark IS NULL OR a.remark = '' OR a.remark !~* 'breakfast|lunch|dinner')");
-    }
+    this.applyRemarkFilters(qb, filters);
 
-    // Bed number filtering
     if (filters.bedNumber) {
       const nb = filters.bedNumber.trim();
-      const roomQb = this.roomRepo.createQueryBuilder('r');
+      const roomQb = this.roomRepo.createQueryBuilder('r').select(['r.beds']);
       if (filters.shelterId) roomQb.andWhere('r.shelterId = :shelterId', { shelterId: filters.shelterId });
-      else if (filters.shelterIds && filters.shelterIds.length > 0) roomQb.andWhere('r.shelterId IN (:...shelterIds)', { shelterIds: filters.shelterIds });
+      else if (filters.shelterIds?.length) roomQb.andWhere('r.shelterId IN (:...shelterIds)', { shelterIds: filters.shelterIds });
       if (filters.roomId) roomQb.andWhere('r.id = :roomId', { roomId: filters.roomId });
       const rooms = await roomQb.getMany();
       const enrollIds: number[] = [];
-      rooms.forEach(r => (r.beds || []).forEach((b: any) => {
-        if (b.bedNumber?.trim().toLowerCase() === nb.toLowerCase() && b.assignedUserId != null) enrollIds.push(Number(b.assignedUserId));
-      }));
-      if (enrollIds.length > 0) qb.andWhere('(a.enrollId IN (:...enrollIds) OR (a.source = :manual AND a.bedNumber ILIKE :bn))', { enrollIds, manual: 'manual', bn: nb });
-      else qb.andWhere('a.source = :manual AND a.bedNumber ILIKE :bn', { manual: 'manual', bn: nb });
+      rooms.forEach((r) =>
+        (r.beds || []).forEach((b: any) => {
+          if (b.bedNumber?.trim().toLowerCase() === nb.toLowerCase() && b.assignedUserId != null) {
+            enrollIds.push(Number(b.assignedUserId));
+          }
+        }),
+      );
+      if (enrollIds.length > 0) {
+        qb.andWhere('(a.enrollId IN (:...enrollIds) OR (a.source = :manual AND a.bedNumber ILIKE :bn))', {
+          enrollIds,
+          manual: 'manual',
+          bn: nb,
+        });
+      } else {
+        qb.andWhere('a.source = :manual AND a.bedNumber ILIKE :bn', { manual: 'manual', bn: nb });
+      }
     }
 
-    // Date range filtering
     if (filters.startDate && filters.endDate) {
-      const s = this.normalizeDate(filters.startDate), e = this.normalizeDate(filters.endDate);
-      qb.andWhere('a.arriveTimeStr >= :start AND a.arriveTimeStr <= :end', { start: `${s} 00:00:00`, end: `${e} 23:59:59` });
+      const s = this.normalizeDate(filters.startDate);
+      const e = this.normalizeDate(filters.endDate);
+      qb.andWhere('a.arriveTimeStr >= :start AND a.arriveTimeStr <= :end', {
+        start: `${s} 00:00:00`,
+        end: `${e} 23:59:59`,
+      });
     }
 
-    // Dynamic sort — only allow actual DB columns on the attendance table
+    const defaultDateRange = this.applyDefaultListDateWindow(qb, filters);
+
     const ATTENDANCE_SORT_COLS: Record<string, string> = {
       arriveTime: 'a.arriveTime',
       arriveTimeStr: 'a.arriveTimeStr',
@@ -386,54 +414,86 @@ export class AttendanceService {
     };
     const sortDir = filters.sortOrder === 'ASC' ? 'ASC' : 'DESC';
     if (filters.sortBy === 'roomNumber') {
-      // Natural numeric sort: extract leading digits, fall back to string sort
-      qb.orderBy(`CAST(NULLIF(regexp_replace(a.roomNumber, '\\D', '', 'g'), '') AS INTEGER)`, sortDir, 'NULLS LAST')
-        .addOrderBy('a.roomNumber', sortDir);
+      qb.orderBy(`CAST(NULLIF(regexp_replace(a.roomNumber, '\\D', '', 'g'), '') AS INTEGER)`, sortDir, 'NULLS LAST').addOrderBy(
+        'a.roomNumber',
+        sortDir,
+      );
     } else {
       const sortCol = ATTENDANCE_SORT_COLS[filters.sortBy || ''] || 'a.arriveTime';
       qb.orderBy(sortCol, sortDir);
     }
-    qb.skip((page - 1) * limit).take(limit);
-    const [rows, total] = await qb.getManyAndCount();
 
-    // Enrich with device info, bed assignments, shelter names
-    const seriesList = [...new Set(rows.map(r => r.series).filter(Boolean))];
+    const [rows, total] = await Promise.all([
+      qb.clone().skip((page - 1) * limit).take(limit).getMany(),
+      qb.getCount(),
+    ]);
+
+    if (rows.length === 0) {
+      return {
+        total,
+        rows: [],
+        timezone: {
+          filter: 'UTC',
+          note: 'Date filtering uses UTC timestamps.',
+          ...(defaultDateRange.applied
+            ? { defaultDateRange: { days: AttendanceService.DEFAULT_LIST_DAYS, ...defaultDateRange } }
+            : {}),
+        },
+      };
+    }
+
+    const pageSeriesList = [...new Set(rows.map((r) => r.series).filter(Boolean))] as string[];
+    const pageEnrollIds = [...new Set(rows.map((r) => r.enrollId).filter(Boolean))] as number[];
+    const pageShelterIds = [...new Set(rows.map((r) => r.shelterId).filter(Boolean))] as string[];
+
+    const [devices, enrollIdToBed, shelters, passesForFlag] = await Promise.all([
+      pageSeriesList.length > 0
+        ? (() => {
+            const deviceQb = this.deviceRepo
+              .createQueryBuilder('d')
+              .select(['d.series', 'd.name', 'd.machineType', 'd.machineFor', 'd.location'])
+              .where('d.series IN (:...pageSeriesList)', { pageSeriesList });
+            if (filters.machineFor) deviceQb.andWhere('d.machineFor ILIKE :machineFor', { machineFor: filters.machineFor });
+            return deviceQb.getMany();
+          })()
+        : Promise.resolve([]),
+      this.buildEnrollIdToBedMap(pageEnrollIds, {
+        shelterId: filters.shelterId,
+        shelterIds: filters.shelterIds,
+        roomId: filters.roomId,
+      }),
+      pageShelterIds.length > 0
+        ? this.shelterRepo
+            .createQueryBuilder('s')
+            .select(['s.id', 's.name'])
+            .where('s.id IN (:...pageShelterIds)', { pageShelterIds })
+            .getMany()
+        : Promise.resolve([]),
+      pageShelterIds.length > 0 && pageEnrollIds.length > 0
+        ? this.clientPassRepo
+            .createQueryBuilder('p')
+            .where('p.shelterId IN (:...pageShelterIds)', { pageShelterIds })
+            .andWhere('p.enrollId IN (:...pageEnrollIds)', { pageEnrollIds })
+            .getMany()
+        : Promise.resolve([]),
+    ]);
+
     const deviceMap = new Map<string, any>();
-    if (seriesList.length > 0) {
-      const deviceQb = this.deviceRepo.createQueryBuilder('d').where('d.series IN (:...seriesList)', { seriesList });
-      if (filters.machineFor) deviceQb.andWhere('d.machineFor ILIKE :machineFor', { machineFor: filters.machineFor });
-      const devices = await deviceQb.getMany();
-      devices.forEach(d => { if (d.series) deviceMap.set(d.series.trim(), { machineName: d.name, machineType: d.machineType, machineFor: d.machineFor, location: d.location }); });
-    }
+    devices.forEach((d) => {
+      if (d.series) {
+        deviceMap.set(d.series.trim(), {
+          machineName: d.name,
+          machineType: d.machineType,
+          machineFor: d.machineFor,
+          location: d.location,
+        });
+      }
+    });
 
-    const enrollIds = [...new Set(rows.map(r => r.enrollId).filter(Boolean))];
-    const enrollIdToBed = new Map<number, any>();
-    if (enrollIds.length > 0) {
-      const roomQb = this.roomRepo.createQueryBuilder('r');
-      if (filters.shelterId) roomQb.andWhere('r.shelterId = :shelterId', { shelterId: filters.shelterId });
-      else if (filters.shelterIds && filters.shelterIds.length > 0) roomQb.andWhere('r.shelterId IN (:...shelterIds)', { shelterIds: filters.shelterIds });
-      if (filters.roomId) roomQb.andWhere('r.id = :roomId', { roomId: filters.roomId });
-      const rooms = await roomQb.getMany();
-      rooms.forEach(r => (r.beds || []).forEach((b: any) => {
-        const eid = b.assignedUserId != null ? Number(b.assignedUserId) : NaN;
-        if (!isNaN(eid) && enrollIds.includes(eid)) enrollIdToBed.set(eid, { roomNumber: r.roomNumber, bedNumber: b.bedNumber, roomId: r.id, floor: r.floor });
-      }));
-    }
-
-    const shelterIds = [...new Set(rows.map(r => r.shelterId).filter(Boolean))];
     const shelterMap = new Map<string, string>();
-    if (shelterIds.length > 0) {
-      const shelters = await this.shelterRepo.createQueryBuilder('s').select(['s.id', 's.name']).where('s.id IN (:...shelterIds)', { shelterIds }).getMany();
-      shelters.forEach(s => shelterMap.set(s.id, s.name));
-    }
+    shelters.forEach((s) => shelterMap.set(s.id, s.name));
 
-    // Passes for flag
-    let passesForFlag: any[] = [];
-    if (shelterIds.length > 0 && rows.length > 0) {
-      passesForFlag = await this.clientPassRepo.createQueryBuilder('p').where('p.shelterId IN (:...shelterIds)', { shelterIds }).getMany();
-    }
-
-    const enriched = rows.map(record => {
+    const enriched = rows.map((record) => {
       const obj: any = { ...record };
       // Reconstruct arriveTime from arriveTimeStr if missing.
       // Parse as LOCAL time (no UTC offset) — arriveTimeStr is already wall-clock time.
@@ -491,7 +551,19 @@ export class AttendanceService {
       return true;
     });
 
-    return { total, rows: enriched, timezone: { filter: 'UTC', note: 'Date filtering uses UTC timestamps.' } };
+    return {
+      total,
+      rows: enriched,
+      timezone: {
+        filter: 'UTC',
+        note: defaultDateRange.applied
+          ? `No date range provided — showing last ${AttendanceService.DEFAULT_LIST_DAYS} days.`
+          : 'Date filtering uses UTC timestamps.',
+        ...(defaultDateRange.applied
+          ? { defaultDateRange: { days: AttendanceService.DEFAULT_LIST_DAYS, ...defaultDateRange } }
+          : {}),
+      },
+    };
   }
 
   async findByStaffId(staffId: number, scope: CompanyListScope = {}) {

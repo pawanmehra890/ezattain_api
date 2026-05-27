@@ -196,9 +196,15 @@ export class DepartmentsController {
                 if (!shelter) {
                     throw new BadRequestException('Shelter not found or does not belong to your company');
                 }
-                if (shelter.customerId) { 
-                    return this.departmentsService.findByCustomerId(parseInt(shelter.customerId, 10));
+                if (shelter.customerId) {
+                    const result = await this.departmentsService.findByCustomerId(parseInt(shelter.customerId, 10));
+                    result.departments = result.departments.filter(
+                        (d) => d.shelterId === queryShelterId && d.departmentId != null,
+                    );
+                    return result;
                 }
+                const departments = await this.departmentsService.findAll(queryShelterId, userId);
+                return { departments, rooms: [], categories: [] };
             }
             if (queryCustomerId) {
                 const cid = parseInt(queryCustomerId, 10);
@@ -216,6 +222,8 @@ export class DepartmentsController {
             if (shelter?.customerId) {
                 return this.departmentsService.findByCustomerId(parseInt(shelter.customerId, 10));
             }
+            const departments = await this.departmentsService.findAll(shelterId);
+            return { departments, rooms: [], categories: [] };
         }
         return this.departmentsService.findAll();
     }

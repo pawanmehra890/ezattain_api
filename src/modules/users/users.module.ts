@@ -12,14 +12,20 @@ import { CheckInCheckOut } from '../check-in-check-out/entities/check-in-check-o
 import { Client } from '../clients/entities/client.entity';
 import { Attendance } from '../attendance/entities/attendance.entity';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
+import { Department } from '../departments/entities/department.entity';
+import { SmsModule } from '../sms/sms.module';
+import { EmailModule } from '../email/email.module';
+import { UsersClientVerificationService } from './users-client-verification.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([StaffUser, Shelter, Room, CheckInCheckOut, Client, Attendance, ApiSyncLog]),
+    TypeOrmModule.forFeature([StaffUser, Shelter, Room, CheckInCheckOut, Client, Attendance, ApiSyncLog, Department]),
     HttpModule.register({ timeout: 5000, maxRedirects: 5 }),
+    SmsModule,
+    EmailModule,
   ],
   controllers: [UsersController],
-  providers: [UsersService, UsersCronService, YunattLoggerService],
+  providers: [UsersService, UsersCronService, YunattLoggerService, UsersClientVerificationService],
   exports: [UsersService],
 })
 export class UsersModule { }

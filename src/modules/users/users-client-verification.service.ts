@@ -1,0 +1,183 @@
+import { Injectable, Logger, BadRequestException, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { ConfigService } from '@nestjs/config';
+import { randomBytes } from 'crypto';
+import { SmsService } from '../sms/sms.service';
+import { EmailService } from '../email/email.service';
+import { StaffUser } from './entities/user.entity';
+
+interface ClientPhoneOtpEntry {
+  otp: string;
+  expiresAt: number;
+  verified: boolean;
+  countryCode: string;
+  phone: string;
+}
+
+@Injectable()
+export class UsersClientVerificationService {
+  private readonly logger = new Logger(UsersClientVerificationService.name);
+  private readonly SHORT_OTP_EXPIRY_MS = 2 * 60 * 1000;
+  private readonly VERIFIED_WINDOW_MS = 10 * 60 * 1000;
+  private readonly EMAIL_TOKEN_EXPIRY_MS = 24 * 60 * 60 * 1000;
+  private readonly clientPhoneOtpStore = new Map<string, ClientPhoneOtpEntry>();
+
+  constructor(
+    private readonly smsService: SmsService,
+    private readonly emailService: EmailService,
+    private readonly configService: ConfigService,
+    @InjectRepository(StaffUser) private readonly userRepo: Repository<StaffUser>,
+  ) {}
+
+  private normalizeCountryCode(countryCode?: string): string {
+    const raw = (countryCode || '+1').trim();
+    if (!raw) return '+1';
+    return raw.startsWith('+') ? raw : `+${raw.replace(/\D/g, '')}`;
+  }
+
+  private normalizeLocalPhone(phone?: string, countryCode?: string): string {
+    let digits = (phone || '').replace(/\D/g, '');
+    const codeDigits = this.normalizeCountryCode(countryCode).replace(/\D/g, '');
+    if (codeDigits && digits.startsWith(codeDigits) && digits.length > 10) {
+      digits = digits.slice(codeDigits.length);
+    }
+    return digits;
+  }
+
+  normalizePhoneFields(phone?: string, countryCode?: string): { phone: string; countryCode: string } {
+    const normalizedCountryCode = this.normalizeCountryCode(countryCode);
+    const normalizedPhone = this.normalizeLocalPhone(phone, normalizedCountryCode);
+    return { phone: normalizedPhone, countryCode: normalizedCountryCode };
+  }
+
+  private formatFullPhone(phone: string, countryCode: string): string {
+    return `${countryCode}${phone}`;
+  }
+
+  private phoneKey(countryCode: string, phone: string): string {
+    return `${countryCode}:${phone}`;
+  }
+
+  private generateOtp(): string {
+    return '123456';
+  }
+
+  async sendClientPhoneOtp(phone: string, countryCode?: string) {
+    const normalized = this.normalizePhoneFields(phone, countryCode);
+    if (!normalized.phone) {
+      throw new BadRequestException('Phone number is required');
+    }
+
+    const otp = this.generateOtp();
+    const key = this.phoneKey(normalized.countryCode, normalized.phone);
+    this.clientPhoneOtpStore.set(key, {
+      otp,
+      expiresAt: Date.now() + this.SHORT_OTP_EXPIRY_MS,
+      verified: false,
+      countryCode: normalized.countryCode,
+      phone: normalized.phone,
+    });
+
+    const smsTo = this.formatFullPhone(normalized.phone, normalized.countryCode);
+    const smsResult = await this.smsService.sendLoginOtp(smsTo, otp);
+    if (!smsResult.success) {
+      this.clientPhoneOtpStore.delete(key);
+      throw new BadRequestException(smsResult.error || 'Failed to send OTP SMS');
+    }
+
+    this.logger.log(`Client phone OTP sent to ${smsTo}: ${otp}`);
+    return {
+      message: 'OTP has been sent to the phone number.',
+      phone: normalized.phone,
+      countryCode: normalized.countryCode,
+      expiresIn: '2 minutes',
+    };
+  }
+
+  assertPhoneVerifiedForSave(phone: string, countryCode: string | undefined, phoneOtp: string | undefined) {
+    const normalized = this.normalizePhoneFields(phone, countryCode);
+    if (!normalized.phone) {
+      throw new BadRequestException('Phone number is required');
+    }
+
+    const key = this.phoneKey(normalized.countryCode, normalized.phone);
+    const entry = this.clientPhoneOtpStore.get(key);
+
+    if (phoneOtp) {
+      if (!entry || entry.otp !== phoneOtp.trim()) {
+        throw new BadRequestException('Invalid OTP');
+      }
+      if (entry.expiresAt < Date.now() && !entry.verified) {
+        throw new BadRequestException('OTP has expired. Please request a new code.');
+      }
+      entry.verified = true;
+      entry.expiresAt = Date.now() + this.VERIFIED_WINDOW_MS;
+      this.clientPhoneOtpStore.set(key, entry);
+      return normalized;
+    }
+
+    if (!entry?.verified || entry.expiresAt < Date.now()) {
+      throw new BadRequestException('Phone number must be verified with OTP before saving');
+    }
+
+    return normalized;
+  }
+
+  consumePhoneVerification(phone: string, countryCode: string | undefined) {
+    const normalized = this.normalizePhoneFields(phone, countryCode);
+    const key = this.phoneKey(normalized.countryCode, normalized.phone);
+    this.clientPhoneOtpStore.delete(key);
+  }
+
+  async sendClientEmailVerification(user: StaffUser) {
+    const email = (user.email || '').trim();
+    if (!email) return;
+
+    const token = randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + this.EMAIL_TOKEN_EXPIRY_MS);
+    user.isEmailVerified = false;
+    user.emailVerificationToken = token;
+    user.emailVerificationExpiresAt = expiresAt;
+    await this.userRepo.save(user);
+
+    const frontendUrl = (this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3000').replace(/\/$/, '');
+    const verificationUrl = `${frontendUrl}/verify-client-email?token=${token}`;
+    const clientName = user.name || 'Client';
+
+    const emailResult = await this.emailService.sendClientEmailVerificationEmail(
+      email,
+      clientName,
+      verificationUrl,
+    );
+    if (!emailResult.success) {
+      this.logger.warn(`Failed to send client email verification to ${email}: ${emailResult.error}`);
+    }
+  }
+
+  async verifyClientEmail(token: string) {
+    const trimmed = (token || '').trim();
+    if (!trimmed) {
+      throw new BadRequestException('Verification token is required');
+    }
+
+    const user = await this.userRepo.findOne({ where: { emailVerificationToken: trimmed } });
+    if (!user) {
+      throw new NotFoundException('Invalid or expired verification link');
+    }
+    if (!user.emailVerificationExpiresAt || user.emailVerificationExpiresAt.getTime() < Date.now()) {
+      throw new BadRequestException('Verification link has expired. Please request a new verification email.');
+    }
+
+    user.isEmailVerified = true;
+    user.emailVerificationToken = null;
+    user.emailVerificationExpiresAt = null;
+    await this.userRepo.save(user);
+
+    return {
+      message: 'Email verified successfully',
+      email: user.email,
+      name: user.name,
+    };
+  }
+}

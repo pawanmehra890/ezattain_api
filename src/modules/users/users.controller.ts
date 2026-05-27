@@ -23,6 +23,8 @@ import { UsersUploadExcelDto } from './dto/upload-excel.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 import { isAdminRole } from '../../common/utils/role.utils';
 import { resolveListScope } from '../../common/utils/company-scope.utils';
+import { Public } from '../../common/decorators/public.decorator';
+import { ClientPhoneOtpSendDto } from './dto/client-phone-otp.dto';
 
 @ApiTags('Clients (Users)')
 @ApiBearerAuth()
@@ -106,6 +108,21 @@ export class UsersController {
     }
 
     throw new BadRequestException('Invalid user role');
+  }
+
+  @Get('verify-email')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verify client email from link token (public)' })
+  @ApiQuery({ name: 'token', required: true, description: 'Email verification token' })
+  @ApiResponse({ status: 200, description: 'Email verified successfully' })
+  @ApiResponse({ status: 400, description: 'Invalid or expired token' })
+  async verifyClientEmail(@Query('token') token: string) {
+    try {
+      return await this.usersService.verifyClientEmail(token);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
   }
 
   @Get('enroll/:enrollId')
@@ -218,6 +235,21 @@ export class UsersController {
         throw new HttpException('Sync is already running — please wait for it to complete.', HttpStatus.CONFLICT);
       }
       throw new HttpException(err?.message || 'Sync failed', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  @Post('client-phone-otp/send')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Send OTP to verify a client phone number before add/update' })
+  @ApiBody({ type: ClientPhoneOtpSendDto })
+  @ApiResponse({ status: 200, description: 'OTP sent successfully' })
+  @ApiResponse({ status: 400, description: 'Validation or SMS error' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async sendClientPhoneOtp(@Body() dto: ClientPhoneOtpSendDto) {
+    try {
+      return await this.usersService.sendClientPhoneOtp(dto.phone, dto.countryCode);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
     }
   }
 

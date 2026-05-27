@@ -136,10 +136,15 @@ export class DepartmentsService {
     }
 
     async findAll(shelterId?: string, companyId?: string) {
+        if (shelterId) {
+            return this.departmentRepo.find({
+                where: { shelterId, departmentId: Not(IsNull()) },
+                order: { name: 'ASC' },
+            });
+        }
+
         if (companyId) {
-            // Company users see:
-            // 1. Departments they created directly (companyId matches)
-            // 2. Departments whose customerId matches any shelter that belongs to this company
+            // Company users (no facility selected): own rows + synced rows for their shelters' customer IDs
             const companyShelters = await this.shelterRepo.find({
                 where: { companyId },
                 select: ['customerId'],
@@ -160,14 +165,12 @@ export class DepartmentsService {
             }
 
             return qb.orderBy('d.name', 'ASC').getMany();
-        } 
-
-        const where: any = {};
-        if (shelterId) {
-            where.shelterId = shelterId;
         }
-        where.customerId = Not(IsNull());
-        return this.departmentRepo.find({ where, order: { name: 'ASC' } });
+
+        return this.departmentRepo.find({
+            where: { departmentId: Not(IsNull()) },
+            order: { name: 'ASC' },
+        });
     }
 
     /**

@@ -13,6 +13,7 @@ import { RemoveUserDto } from './dto/remove-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UsersUploadExcelDto } from './dto/upload-excel.dto';
 import { Shelter } from '../shelters/entities/shelter.entity';
+import { Department } from '../departments/entities/department.entity';
 import { Room } from '../rooms/entities/room.entity';
 import { CheckInCheckOut } from '../check-in-check-out/entities/check-in-check-out.entity';
 import { Client } from '../clients/entities/client.entity';
@@ -27,6 +28,7 @@ import {
   resolveCompanyIdForInsert,
   withCompanyId,
 } from '../../common/utils/company-scope.utils';
+import { UsersClientVerificationService } from './users-client-verification.service';
 
 @Injectable()
 export class UsersService {
@@ -41,9 +43,70 @@ export class UsersService {
     @InjectRepository(Client) private clientRepo: Repository<Client>,
     @InjectRepository(Attendance) private attendanceRepo: Repository<Attendance>,
     @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
+    @InjectRepository(Department) private departmentRepo: Repository<Department>,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
+    private readonly clientVerification: UsersClientVerificationService,
   ) { }
+
+  async sendClientPhoneOtp(phone: string, countryCode?: string) {
+    return this.clientVerification.sendClientPhoneOtp(phone, countryCode);
+  }
+
+  async verifyClientEmail(token: string) {
+    return this.clientVerification.verifyClientEmail(token);
+  }
+
+  private normalizeEmail(email?: string): string {
+    return (email || '').trim().toLowerCase();
+  }
+
+  /** Yunatt uses errCode 400001 for several conflicts — only treat enroll/user-exists as recoverable. */
+  private isYunattEnrollIdAlreadyExists(msg?: string): boolean {
+    const m = (msg || '').toLowerCase();
+    if (m.includes('department')) return false;
+    return (
+      (m.includes('enroll') && m.includes('exist')) ||
+      (m.includes('user') && m.includes('exist')) ||
+      m.includes('already exist')
+    );
+  }
+
+  private mapGenderToSex(gender?: string): string | undefined {
+    if (!gender) return undefined;
+    const g = gender.toLowerCase();
+    if (g === 'male') return '0';
+    if (g === 'female') return '1';
+    return gender;
+  }
+
+  private buildLocalUserData(
+    addUserDto: AddUserDto,
+    shelterId: string,
+    customerId: string,
+    employeeId: string | undefined,
+    resolvedCompanyId: string | undefined,
+    normalizedCaresId: string | undefined,
+  ): Partial<StaffUser> {
+    return {
+      staffUserId: addUserDto.enrollId,
+      enrollId: addUserDto.enrollId.toString(),
+      staffNumber: addUserDto.staffNumber,
+      name: addUserDto.name,
+      departmentId: addUserDto.departmentId,
+      punchPwd: addUserDto.punchPwd,
+      phone: addUserDto.phone,
+      countryCode: addUserDto.countryCode,
+      email: addUserDto.email,
+      icCard: normalizedCaresId,
+      sex: this.mapGenderToSex(addUserDto.gender),
+      customerId: parseInt(customerId, 10),
+      shelterId,
+      createdByEmployeeId: employeeId,
+      isEmailVerified: false,
+      ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}),
+    };
+  }
 
   private normalizeCountryCode(countryCode?: string): string {
     const raw = (countryCode || '+1').trim();
@@ -288,16 +351,57 @@ export class UsersService {
     };
   }
 
+  private assertShelterDeviceConfigured(shelter: Shelter) {
+    if (!shelter.token?.trim() || !shelter.customerId?.trim()) {
+      throw new BadRequestException(
+        'This facility is missing attendance device credentials (API token and customer ID). Configure them in facility settings, sync departments, then add clients.',
+      );
+    }
+  }
+
+  private async assertDepartmentOnFacility(shelter: Shelter, departmentId: number) {
+    const dept = await this.departmentRepo.findOne({
+      where: {
+        shelterId: shelter.id,
+        departmentId,
+        customerId: parseInt(shelter.customerId!, 10),
+      },
+    });
+    if (!dept) {
+      throw new BadRequestException(
+        `Department ${departmentId} is not registered on this facility. Sync departments for this facility after device credentials are configured.`,
+      );
+    }
+  }
+
   async addUser(addUserDto: AddUserDto, shelterId: string, employeeId?: string, user?: JwtUserLike, companyId?: string) {
     await this.checkRateLimit('CLIENTS', shelterId);
     const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
     if (!shelter) throw new BadRequestException(`Shelter ${shelterId} not found`);
+    this.assertShelterDeviceConfigured(shelter);
+    await this.assertDepartmentOnFacility(shelter, addUserDto.departmentId);
     // Use explicitly passed companyId (current user's userId) first, then fall back to shelter's companyId
     const resolvedCompanyId = companyId || (await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId)) || shelter.companyId || undefined;
     const { baseUrl, apiToken, customerId } = this.getShelterCredentials(shelter);
     const existing = addUserDto.enrollId != null
       ? await this.userRepo.findOne({ where: { staffUserId: Number(addUserDto.enrollId) } })
       : null;
+
+    if (!addUserDto.phone?.trim()) {
+      throw new BadRequestException('Phone number is required');
+    }
+    if (!addUserDto.phoneOtp?.trim()) {
+      throw new BadRequestException('Phone OTP is required. Verify the phone number before saving.');
+    }
+
+    const verifiedPhone = this.clientVerification.assertPhoneVerifiedForSave(
+      addUserDto.phone,
+      addUserDto.countryCode,
+      addUserDto.phoneOtp,
+    );
+    addUserDto.phone = verifiedPhone.phone;
+    addUserDto.countryCode = verifiedPhone.countryCode;
+    this.clientVerification.consumePhoneVerification(addUserDto.phone, addUserDto.countryCode);
 
     if (addUserDto.phone || addUserDto.countryCode) {
       const normalizedPhone = this.normalizePhoneFields(addUserDto.phone, addUserDto.countryCode);
@@ -323,26 +427,40 @@ export class UsersService {
     // If user already exists locally, skip Yunatt addUser call (enrollId already registered on device)
     // and just update the local record with any new fields
     if (existing) {
-      const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, countryCode: addUserDto.countryCode, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId, ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}) };
+      const userData: any = { ...this.buildLocalUserData(addUserDto, shelterId, customerId, employeeId, resolvedCompanyId, normalizedCaresId), isEmailVerified: addUserDto.email ? false : existing.isEmailVerified };
       Object.assign(existing, userData);
       const updated = await this.userRepo.save(existing);
+      if (addUserDto.email?.trim()) {
+        await this.clientVerification.sendClientEmailVerification(updated);
+      }
       return { message: 'User already registered on device — local record updated', localUser: updated };
     }
 
     // New user — register on Yunatt device first
     const response = await firstValueFrom(this.httpService.post(`${baseUrl}/addUser`, requestBody));
     if (response.data.result !== 200) {
-      if (response.data.errCode === 400001) {
-        // enrollId exists on Yunatt but not locally — save locally and return success
-        this.logger.warn(`[addUser] enrollId ${addUserDto.enrollId} exists on Yunatt (errCode 400001) — saving locally only`);
-      } else {
-        throw new Error(`External API error: ${response.data.msg} (errCode: ${response.data.errCode})`);
+      const yunattMsg = response.data.msg || 'Device rejected this client';
+      if (response.data.errCode === 400001 && this.isYunattEnrollIdAlreadyExists(yunattMsg)) {
+        this.logger.warn(`[addUser] enrollId ${addUserDto.enrollId} already on Yunatt — saving locally`);
+        const userData = this.buildLocalUserData(addUserDto, shelterId, customerId, employeeId, resolvedCompanyId, normalizedCaresId);
+        const created = await this.userRepo.save(this.userRepo.create(userData));
+        if (addUserDto.email?.trim()) {
+          await this.clientVerification.sendClientEmailVerification(created);
+        }
+        return {
+          message: 'User already registered on device — saved locally',
+          externalApiResponse: response.data,
+          localUser: created,
+        };
       }
-      return { message: 'User not added', externalApiResponse: response.data, localUser: {} };
+      throw new BadRequestException(yunattMsg);
     }
 
-    const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, countryCode: addUserDto.countryCode, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId, ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}) };
+    const userData = this.buildLocalUserData(addUserDto, shelterId, customerId, employeeId, resolvedCompanyId, normalizedCaresId);
     const created = await this.userRepo.save(this.userRepo.create(userData));
+    if (addUserDto.email?.trim()) {
+      await this.clientVerification.sendClientEmailVerification(created);
+    }
     return { message: 'User added successfully', externalApiResponse: response.data, localUser: created };
   }
 
@@ -458,6 +576,9 @@ export class UsersService {
 
     if ((updateUserDto as any).mobile) (updateUserDto as any).mobile = (updateUserDto as any).mobile.replace(/-/g, '');
 
+    let phoneChanged = false;
+    let emailChanged = false;
+
     if (updateUserDto.phone !== undefined || updateUserDto.countryCode !== undefined) {
       const normalizedPhone = this.normalizePhoneFields(
         updateUserDto.phone ?? existingUser.phone,
@@ -466,11 +587,26 @@ export class UsersService {
       updateUserDto.phone = normalizedPhone.phone;
       updateUserDto.countryCode = normalizedPhone.countryCode;
 
-      const targetShelterId = (updateUserDto as any).shelterId || existingUser.shelterId;
-      if (
+      phoneChanged =
         updateUserDto.phone !== existingUser.phone ||
-        updateUserDto.countryCode !== existingUser.countryCode
-      ) {
+        updateUserDto.countryCode !== existingUser.countryCode;
+
+      if (phoneChanged) {
+        if (!updateUserDto.phoneOtp?.trim()) {
+          throw new BadRequestException('Phone OTP is required when changing the phone number.');
+        }
+        const verifiedPhone = this.clientVerification.assertPhoneVerifiedForSave(
+          updateUserDto.phone,
+          updateUserDto.countryCode,
+          updateUserDto.phoneOtp,
+        );
+        updateUserDto.phone = verifiedPhone.phone;
+        updateUserDto.countryCode = verifiedPhone.countryCode;
+        this.clientVerification.consumePhoneVerification(updateUserDto.phone, updateUserDto.countryCode);
+      }
+
+      const targetShelterId = (updateUserDto as any).shelterId || existingUser.shelterId;
+      if (phoneChanged) {
         const dup = await this.userRepo.findOne({
           where: { phone: updateUserDto.phone, countryCode: updateUserDto.countryCode, shelterId: targetShelterId },
         });
@@ -478,6 +614,10 @@ export class UsersService {
           throw new ConflictException(`User with phone ${this.formatFullPhone(updateUserDto.phone, updateUserDto.countryCode)} already exists`);
         }
       }
+    }
+
+    if (updateUserDto.email !== undefined) {
+      emailChanged = this.normalizeEmail(updateUserDto.email) !== this.normalizeEmail(existingUser.email);
     }
 
     const shelterId = (updateUserDto as any).shelterId || existingUser.shelterId;
@@ -511,8 +651,18 @@ export class UsersService {
       updateData.shelterId = (updateUserDto as any).shelterId;
     }
 
+    if (emailChanged) {
+      updateData.isEmailVerified = false;
+      updateData.emailVerificationToken = null;
+      updateData.emailVerificationExpiresAt = null;
+    }
+
     Object.assign(existingUser, updateData);
     const updatedUser = await this.userRepo.save(existingUser);
+
+    if (emailChanged && updatedUser.email?.trim()) {
+      await this.clientVerification.sendClientEmailVerification(updatedUser);
+    }
     const result: any = { message: externalApiSuccess ? 'User updated in external API and local database' : 'User updated in local database (external API failed)', localDatabase: { updated: true, user: { id: updatedUser.id, enrollId: updatedUser.enrollId, name: updatedUser.name, staffNumber: updatedUser.staffNumber } } };
     if (externalApiSuccess) result.externalApiResponse = externalApiResponse; else result.externalApiError = externalApiError;
     return result;

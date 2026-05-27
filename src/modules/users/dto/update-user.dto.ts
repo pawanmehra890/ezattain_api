@@ -76,4 +76,9 @@ export class UpdateUserDto {
   @IsString()
   @IsOptional()
   shelterId?: string;
+
+  @ApiPropertyOptional({ example: '123456', description: 'OTP sent to phone — required when phone number changes' })
+  @IsString()
+  @IsOptional()
+  phoneOtp?: string;
 }

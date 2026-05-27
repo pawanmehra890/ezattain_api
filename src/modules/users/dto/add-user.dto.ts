@@ -56,4 +56,9 @@ export class AddUserDto {
   @IsUUID()
   @IsOptional()
   shelterId?: string;
+
+  @ApiPropertyOptional({ example: '123456', description: 'OTP sent to phone — required before creating a client' })
+  @IsString()
+  @IsOptional()
+  phoneOtp?: string;
 }

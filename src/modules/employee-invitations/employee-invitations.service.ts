@@ -15,6 +15,7 @@ import { AuthUser } from '../auth/entities/auth-user.entity';
 import { EmployeeFacility } from '../employees/entities/employee-facility.entity';
 import { VerifyEmployeeInvitationDto } from './dto/verify-employee-invitation.dto';
 import { RejectEmployeeInvitationDto } from './dto/reject-employee-invitation.dto';
+import { Role } from '../roles/entities/role.entity';
 
 interface EmployeeOtpEntry {
   otp: string;
@@ -36,6 +37,8 @@ export class EmployeeInvitationsService {
     private readonly authUserRepo: Repository<AuthUser>,
     @InjectRepository(EmployeeFacility)
     private readonly employeeFacilityRepo: Repository<EmployeeFacility>,
+    @InjectRepository(Role)
+    private readonly roleRepo: Repository<Role>,
     private readonly smsService: SmsService,
     private readonly emailService: EmailService,
     private readonly configService: ConfigService,
@@ -355,6 +358,22 @@ export class EmployeeInvitationsService {
       }
     }
 
+    // Delete associated pre-created Employee and AuthUser records if they exist
+    const employee = await this.employeeRepo.findOne({
+      where: { email: invitation.invitedEmail },
+    });
+    if (employee) {
+      await this.employeeFacilityRepo.delete({ employeId: employee.id });
+      await this.employeeRepo.remove(employee);
+    }
+
+    const authUser = await this.authUserRepo.findOne({
+      where: { email: invitation.invitedEmail },
+    });
+    if (authUser) {
+      await this.authUserRepo.remove(authUser);
+    }
+
     await this.invitationRepo.remove(invitation);
     return {
       message: 'Employee invitation cancelled successfully.',
@@ -377,6 +396,21 @@ export class EmployeeInvitationsService {
     invitation.rejectionReason = undefined;
     await this.invitationRepo.save(invitation);
 
+    // Resolve standard vs custom roles
+    let finalRole = dto.role;
+    let finalCustomRole: string | undefined = undefined;
+
+    const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(dto.role);
+    if (isUuid) {
+      const roleEntity = await this.roleRepo.findOne({ where: { id: dto.role } });
+      if (roleEntity) {
+        finalCustomRole = roleEntity.name;
+        finalRole = 'staff';
+      } else {
+        finalRole = 'staff';
+      }
+    }
+
     // Find or create associated Employee record
     let employee = await this.employeeRepo.findOne({
       where: { email: invitation.invitedEmail },
@@ -394,12 +428,14 @@ export class EmployeeInvitationsService {
         shelterId: invitation.shelterId || invitation.facilityId || undefined,
         status: 'active',
         password: invitation.password || '',
-        role: dto.role,
+        role: finalRole,
+        customRole: finalCustomRole || undefined,
         isActive: true,
       };
       employee = (await this.employeeRepo.save(this.employeeRepo.create(employeeData))) as unknown as Employee;
     } else {
-      employee.role = dto.role;
+      employee.role = finalRole;
+      employee.customRole = finalCustomRole || undefined;
       employee.status = 'active';
       employee.isActive = true;
       await this.employeeRepo.save(employee);
@@ -414,13 +450,15 @@ export class EmployeeInvitationsService {
       const authUserData: any = {
         email: invitation.invitedEmail,
         password: invitation.password || '',
-        role: dto.role,
+        role: finalRole,
+        customRole: finalCustomRole || undefined,
         isActive: true,
         shelterId: invitation.shelterId || invitation.facilityId || undefined,
       };
       authUser = (await this.authUserRepo.save(this.authUserRepo.create(authUserData))) as unknown as AuthUser;
     } else {
-      authUser.role = dto.role;
+      authUser.role = finalRole;
+      authUser.customRole = finalCustomRole || undefined;
       authUser.isActive = true;
       await this.authUserRepo.save(authUser);
     }
@@ -480,6 +518,32 @@ export class EmployeeInvitationsService {
     return {
       statusCode: 200,
       message: 'Success',
+    };
+  }
+
+  async getInvitationByToken(token: string) {
+    const invitation = await this.invitationRepo.findOne({ where: { token } });
+    if (!invitation) {
+      throw new NotFoundException('Invalid or expired employee invitation link');
+    }
+    return {
+      id: invitation.id,
+      firstName: invitation.firstName,
+      lastName: invitation.lastName,
+      invitedEmail: invitation.invitedEmail,
+      mobile: invitation.mobile,
+      countryCode: invitation.countryCode,
+      country: invitation.country,
+      state: invitation.state,
+      city: invitation.city,
+      address: invitation.address,
+      zipcode: invitation.zipcode,
+      shelterId: invitation.shelterId,
+      companyId: invitation.companyId,
+      status: invitation.status,
+      role: invitation.role,
+      facilityId: invitation.facilityId,
+      rejectionReason: invitation.rejectionReason,
     };
   }
 }

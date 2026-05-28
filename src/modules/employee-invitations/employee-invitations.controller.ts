@@ -18,6 +18,13 @@ export class EmployeeInvitationsController {
   }
 
   @Public()
+  @Get('by-token')
+  async getInvitationByToken(@Query('token') token: string) {
+    if (!token) throw new BadRequestException('Token is required.');
+    return this.service.getInvitationByToken(token);
+  }
+
+  @Public()
   @Post('submit-verification')
   @HttpCode(HttpStatus.OK)
   async submitVerification(@Body() dto: SubmitVerificationDto) {

@@ -281,7 +281,7 @@ export class EmployeeInvitationsService {
       shelterId: finalShelterId,
       companyId: finalCompanyId,
       role: role || 'staff',
-      facilityId: facilityId || null,
+      facilityId: facilityId || undefined,
       token,
       status: 'pending',
     });

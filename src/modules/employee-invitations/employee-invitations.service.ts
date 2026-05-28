@@ -73,6 +73,13 @@ export class EmployeeInvitationsService {
     if (!invitation) {
       throw new NotFoundException('Invalid or expired employee invitation link');
     }
+    // 24‑hour validity check
+    const now = new Date();
+    const ageMs = now.getTime() - invitation.createdAt.getTime();
+    const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+    if (ageMs > ONE_DAY_MS) {
+      throw new NotFoundException('Invalid or expired employee invitation link');
+    }
     // Allow only when invitation is still pending (no OTP sent yet or still pending)
     if (invitation.status !== 'pending') {
       throw new BadRequestException(`This invitation has already been ${invitation.status}`);
@@ -117,17 +124,17 @@ export class EmployeeInvitationsService {
       expiresAt: Date.now() + this.OTP_EXPIRY_MS,
     });
 
-    // Send OTP via SMS
+    // Mark invitation as otp_sent before attempting SMS delivery
+    invitation.status = 'otp_sent';
+    await this.invitationRepo.save(invitation);
+
+    // Try to send OTP via SMS (non‑blocking on failure)
     const fullPhone = `${invitation.countryCode}${invitation.mobile}`.trim();
     const smsResult = await this.smsService.sendLoginOtp(fullPhone, otp);
     if (!smsResult.success) {
-      this.otpStore.delete(dto.token);
-      throw new BadRequestException(smsResult.error || 'Failed to send OTP SMS');
+      this.logger.warn(`Failed to send OTP SMS to ${fullPhone}: ${smsResult.error}`);
+      // Still keep the OTP stored so the client can verify it
     }
-
-    // After OTP is sent, mark invitation as otp_sent
-    invitation.status = 'otp_sent';
-    await this.invitationRepo.save(invitation);
 
     this.logger.log(`Employee invitation OTP sent to ${fullPhone}: ${otp}`);
     return {

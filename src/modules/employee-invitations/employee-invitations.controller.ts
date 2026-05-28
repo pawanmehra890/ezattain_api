@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Body, Query, HttpCode, HttpStatus, Req } from '@nestjs/common';
 import { EmployeeInvitationsService } from './employee-invitations.service';
+import { CreateEmployeeInvitationDto } from './dto/create-employee-invitation.dto';
 import { SubmitVerificationDto } from './dto/submit-verification.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { Public } from '../../common/decorators/public.decorator';
@@ -26,6 +27,12 @@ export class EmployeeInvitationsController {
   @HttpCode(HttpStatus.OK)
   async verifyOtp(@Body() dto: VerifyOtpDto) {
     return this.service.verifyOtp(dto);
+  }
+
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  async inviteEmployee(@Body() dto: CreateEmployeeInvitationDto, @Req() req: any) {
+    return this.service.inviteEmployee(dto, req.user);
   }
 
   @Get()

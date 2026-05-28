@@ -2,10 +2,14 @@ import { Injectable, Logger, BadRequestException, NotFoundException, ConflictExc
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'crypto';
 import { EmployeeInvitation } from './entities/employee-invitation.entity';
+import { CreateEmployeeInvitationDto } from './dto/create-employee-invitation.dto';
 import { SubmitVerificationDto } from './dto/submit-verification.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { SmsService } from '../sms/sms.service';
+import { EmailService } from '../email/email.service';
+import { ConfigService } from '@nestjs/config';
 import { Employee } from '../employees/entities/employee.entity';
 import { AuthUser } from '../auth/entities/auth-user.entity';
 
@@ -28,6 +32,8 @@ export class EmployeeInvitationsService {
     @InjectRepository(AuthUser)
     private readonly authUserRepo: Repository<AuthUser>,
     private readonly smsService: SmsService,
+    private readonly emailService: EmailService,
+    private readonly configService: ConfigService,
   ) {}
 
   private generateOtp(): string {
@@ -207,5 +213,88 @@ export class EmployeeInvitationsService {
     qb.orderBy('inv.createdAt', 'DESC');
     const data = await qb.getMany();
     return { data };
+  }
+
+  async inviteEmployee(dto: CreateEmployeeInvitationDto, reqUser: any) {
+    const { invitedEmail, firstName, lastName, shelterId } = dto;
+
+    const finalShelterId = shelterId || reqUser?.shelterId;
+    const finalCompanyId = reqUser?.companyId;
+
+    if (!finalShelterId) {
+      throw new BadRequestException('Shelter ID is required to send an employee invitation.');
+    }
+
+    const existingEmployee = await this.employeeRepo.findOne({
+      where: { email: invitedEmail, shelterId: finalShelterId, isDeleted: false },
+    });
+    if (existingEmployee) {
+      throw new ConflictException(`An employee with email ${invitedEmail} already exists in this shelter.`);
+    }
+
+    const existingInvitation = await this.invitationRepo.findOne({
+      where: { invitedEmail, shelterId: finalShelterId, status: 'pending' },
+    });
+    if (existingInvitation) {
+      throw new ConflictException(`A pending invitation has already been sent to ${invitedEmail}.`);
+    }
+
+    const token = randomBytes(16).toString('hex');
+
+    const newInvitation = this.invitationRepo.create({
+      invitedEmail,
+      firstName,
+      lastName,
+      shelterId: finalShelterId,
+      companyId: finalCompanyId,
+      token,
+      status: 'pending',
+    });
+
+    const saved = await this.invitationRepo.save(newInvitation);
+
+    const frontendUrl = (this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3000').replace(/\/$/, '');
+    const invitationLink = `${frontendUrl}/employee/verify?token=${token}`;
+
+    const userName = `${firstName || ''} ${lastName || ''}`.trim() || 'Employee';
+    const emailHtml = `
+      <div style="font-family: 'Inter', sans-serif; background-color: #f3f4f6; padding: 40px; text-align: center;">
+        <div style="max-width: 600px; margin: 0 auto; background-color: #ffffff; padding: 40px; border-radius: 16px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
+          <h2 style="color: #ff2d78; margin-bottom: 24px;">Welcome to EZAttain!</h2>
+          <p style="font-size: 16px; color: #374151; line-height: 1.5; margin-bottom: 32px;">
+            Hello ${userName},<br/><br/>
+            You have been invited to join EZAttain as an employee. To complete your account setup and self-verify your details, please click the button below:
+          </p>
+          <a href="${invitationLink}" style="display: inline-block; background-color: #ff2d78; color: #ffffff; font-weight: bold; text-decoration: none; padding: 12px 28px; border-radius: 8px; font-size: 16px; box-shadow: 0 4px 6px rgba(255, 45, 120, 0.2);">
+            Verify & Activate Account
+          </a>
+          <p style="font-size: 14px; color: #6b7280; margin-top: 32px;">
+            If the button above does not work, copy and paste this link in your browser:<br/>
+            <a href="${invitationLink}" style="color: #ff2d78;">${invitationLink}</a>
+          </p>
+        </div>
+      </div>
+    `;
+
+    try {
+      await this.emailService.sendEmail({
+        to: invitedEmail,
+        subject: 'You have been invited to join EZAttain!',
+        html: emailHtml,
+      });
+    } catch (err) {
+      this.logger.error(`Error sending invitation email: ${err.message}`);
+    }
+
+    return {
+      message: 'Employee invitation sent successfully.',
+      data: {
+        id: saved.id,
+        invitedEmail: saved.invitedEmail,
+        token: saved.token,
+        status: saved.status,
+        invitationLink,
+      },
+    };
   }
 }

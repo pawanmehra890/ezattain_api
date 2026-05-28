@@ -45,8 +45,7 @@ export class EmployeeInvitationsService {
   ) { }
 
   private generateOtp(): string {
-    // Return standard '123456' to remain consistent with other OTP flows in this codebase
-    return '123456';
+    return Math.floor(100000 + Math.random() * 900000).toString();
   }
 
   async verifyToken(token: string) {

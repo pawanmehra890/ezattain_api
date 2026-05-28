@@ -12,11 +12,11 @@ export class EmployeeInvitation {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ name: 'first_name', length: 100 })
-  firstName: string;
+  @Column({ name: 'first_name', length: 100, nullable: true })
+  firstName?: string;
 
-  @Column({ name: 'last_name', length: 100 })
-  lastName: string;
+  @Column({ name: 'last_name', length: 100, nullable: true })
+  lastName?: string;
 
   @Column({ name: 'invited_email', length: 255 })
   invitedEmail: string;

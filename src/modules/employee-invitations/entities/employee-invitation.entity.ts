@@ -18,8 +18,8 @@ export class EmployeeInvitation {
   @Column({ name: 'last_name', length: 100, nullable: true })
   lastName?: string;
 
-  @Column({ name: 'invited_email', length: 255 })
-  invitedEmail: string;
+  @Column({ name: 'invited_email', length: 255, nullable: true })
+  invitedEmail?: string;
 
   @Column({ length: 30, nullable: true })
   mobile?: string;
@@ -49,11 +49,11 @@ export class EmployeeInvitation {
   password?: string;
 
   @Index({ unique: true })
-  @Column({ length: 255 })
-  token: string;
+  @Column({ length: 255, nullable: true })
+  token?: string;
 
-  @Column({ length: 20, default: 'pending' })
-  status: string;
+  @Column({ length: 20, default: 'pending', nullable: true })
+  status?: string;
 
   @Column({ name: 'shelter_id', type: 'uuid', nullable: true })
   shelterId?: string;

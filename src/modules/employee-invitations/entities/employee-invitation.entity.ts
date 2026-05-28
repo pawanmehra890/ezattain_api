@@ -61,6 +61,12 @@ export class EmployeeInvitation {
   @Column({ name: 'company_id', type: 'uuid', nullable: true })
   companyId?: string;
 
+  @Column({ length: 50, default: 'staff', nullable: true })
+  role?: string;
+
+  @Column({ name: 'facility_id', type: 'uuid', nullable: true })
+  facilityId?: string;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 

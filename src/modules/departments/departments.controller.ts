@@ -3,6 +3,7 @@ import {
     Post,
     Get,
     Patch,
+    Delete,
     Body,
     Param,
     Query,
@@ -227,12 +228,19 @@ export class DepartmentsController {
     async findById(@Param('id') id: string) {
         return this.departmentsService.findById(parseInt(id, 10));
     }
-} @ApiResponse({ status: 404, description: 'Department not found' })
-async companyDelete(
-    @Param('id') id: string,
-    @Request() req: any,
-) {
-    const companyId: string = req.user?.userId;
-    return this.departmentsService.companyDeleteDepartment(id, companyId);
-}
+
+    @Delete('company/:id')
+    @Roles('company')
+    @ApiOperation({ summary: 'Delete a pending department' })
+    @ApiParam({ name: 'id', description: 'Department database ID (UUID)' })
+    @ApiResponse({ status: 200, description: 'Department deleted successfully' })
+    @ApiResponse({ status: 403, description: 'Forbidden — company role required' })
+    @ApiResponse({ status: 404, description: 'Department not found' })
+    async companyDelete(
+        @Param('id') id: string,
+        @Request() req: any,
+    ) {
+        const companyId: string = req.user?.userId;
+        return this.departmentsService.companyDeleteDepartment(id, companyId);
+    }
 }

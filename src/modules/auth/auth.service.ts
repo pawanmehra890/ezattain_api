@@ -824,6 +824,7 @@ export class AuthService {
             lastName: row.lastName,
             email: row.email,
             mobileNumber: row.mobileNumber,
+            countryCode: row.countryCode || '+1',
             companyName: row.companyName,
             companyAddress: row.companyAddress,
             country: row.country,
@@ -847,6 +848,7 @@ export class AuthService {
             firstName: row.firstName,
             lastName: row.lastName,
             mobileNumber: row.mobileNumber,
+            countryCode: row.countryCode || '+1',
             isActive: true,
             hasPlan: false,
         }));
@@ -876,107 +878,5 @@ export class AuthService {
             throw new BadRequestException('This activation link has expired. Please contact support.');
         }
         return row;
-    }
-}
-const row = await this.companyRegistrationRepo.findOne({ where: { id } });
-if (!row) throw new NotFoundException('Registration request not found');
-return { data: this.mapCompanyRegistration(row) };
-    }
-
-    async approveCompanyRegistration(id: string, adminUserId: string) {
-    const row = await this.companyRegistrationRepo.findOne({ where: { id } });
-    if (!row) throw new NotFoundException('Registration request not found');
-    if (row.status === 'activated') {
-        throw new BadRequestException('This company registration is already activated');
-    }
-    if (row.status === 'rejected') {
-        throw new BadRequestException('This registration request was rejected');
-    }
-
-    await this.assertEmailAvailableForCompanyRegistration(row.email, row.id);
-
-    const token = randomBytes(32).toString('hex');
-    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-
-    row.status = 'approved';
-    row.approvedAt = new Date();
-    row.approvedBy = adminUserId;
-    row.activationToken = token;
-    row.activationTokenExpiresAt = expiresAt;
-
-    const saved = await this.companyRegistrationRepo.save(row);
-    const frontendUrl = (this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3000').replace(/\/$/, '');
-    const activationUrl = `${frontendUrl}/signup/activate?token=${token}`;
-    const userName = `${saved.firstName} ${saved.lastName}`.trim();
-
-    await this.emailService.sendCompanyActivationEmail(saved.email, userName, saved.companyName, activationUrl);
-
-    return {
-        message: 'Company approved. Activation email sent.',
-        data: this.mapCompanyRegistration(saved),
-    };
-}
-
-    async getCompanyActivationDetails(token: string) {
-    const row = await this.findValidActivationRequest(token);
-    return {
-        firstName: row.firstName,
-        lastName: row.lastName,
-        email: row.email,
-        mobileNumber: row.mobileNumber,
-        countryCode: row.countryCode || '+1',
-        companyName: row.companyName,
-        companyAddress: row.companyAddress,
-        country: row.country,
-        state: row.state,
-        city: row.city,
-    };
-}
-
-    async activateCompanyAccount(token: string, dto: CompanyActivateDto) {
-    const row = await this.findValidActivationRequest(token);
-    await this.assertEmailAvailableForCompanyRegistration(row.email, row.id);
-
-    const passwordError = validateActivationPasswordPolicy(dto.password);
-    if (passwordError) throw new BadRequestException(passwordError);
-
-    const hashedPassword = await bcrypt.hash(dto.password, 10);
-    const user = await this.userRepo.save(this.userRepo.create({
-        email: row.email,
-        password: hashedPassword,
-        role: 'company',
-        firstName: row.firstName,
-        lastName: row.lastName,
-        mobileNumber: row.mobileNumber,
-        countryCode: row.countryCode || '+1',
-        isActive: true,
-        hasPlan: false,
-    }));
-
-    row.status = 'activated';
-    row.activatedAt = new Date();
-    row.authUserId = user.id;
-    row.activationToken = undefined;
-    row.activationTokenExpiresAt = undefined;
-    await this.companyRegistrationRepo.save(row);
-
-    const { password: _, ...result } = user;
-    return {
-        message: 'Account activated successfully. You can now log in.',
-        user: result,
-    };
-}
-
-    private async findValidActivationRequest(token: string): Promise < CompanyRegistrationRequest > {
-    if(!token?.trim()) throw new BadRequestException('Activation token is required');
-const row = await this.companyRegistrationRepo.findOne({ where: { activationToken: token.trim() } });
-if (!row) throw new NotFoundException('Invalid or expired activation link');
-if (row.status !== 'approved') {
-    throw new BadRequestException('This activation link is no longer valid');
-}
-if (row.activationTokenExpiresAt && row.activationTokenExpiresAt.getTime() < Date.now()) {
-    throw new BadRequestException('This activation link has expired. Please contact support.');
-}
-return row;
     }
 }

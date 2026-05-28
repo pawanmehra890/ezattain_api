@@ -5,12 +5,13 @@ import { EmployeeInvitationsService } from './employee-invitations.service';
 import { EmployeeInvitation } from './entities/employee-invitation.entity';
 import { Employee } from '../employees/entities/employee.entity';
 import { AuthUser } from '../auth/entities/auth-user.entity';
+import { EmployeeFacility } from '../employees/entities/employee-facility.entity';
 import { SmsModule } from '../sms/sms.module';
 import { EmailModule } from '../email/email.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([EmployeeInvitation, Employee, AuthUser]),
+    TypeOrmModule.forFeature([EmployeeInvitation, Employee, AuthUser, EmployeeFacility]),
     SmsModule,
     EmailModule,
   ],

@@ -15,7 +15,7 @@ import { Shelter } from '../shelters/entities/shelter.entity';
 import {
   CompanyListScope,
   JwtUserLike,
-  applyShelterLinkedCompanyScopeToQueryBuilder,
+  applyCompanyScopeToQueryBuilder,
   resolveCompanyIdForInsert,
   withCompanyId,
 } from '../../common/utils/company-scope.utils';
@@ -138,7 +138,7 @@ export class RoomsService {
 
   async findAll(scope: CompanyListScope = {}, roomNumber?: string, status?: string, includeShelterName: boolean = false, page: number = 1, limit: number = 10, noPagination: boolean = false, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
     const qb = this.roomRepo.createQueryBuilder('r').where('r.deletedAt IS NULL');
-    applyShelterLinkedCompanyScopeToQueryBuilder(qb, 'r', scope);
+    applyCompanyScopeToQueryBuilder(qb, 'r', scope);
     if (roomNumber) qb.andWhere('r.roomNumber ILIKE :rn', { rn: `%${roomNumber}%` });
     const ROOM_SORT_COLS: Record<string, string> = { roomNumber: 'r.roomNumber', floor: 'r.floor', createdAt: 'r.createdAt' };
     const roomSortCol = ROOM_SORT_COLS[sortBy || ''] || 'r.roomNumber';
@@ -348,7 +348,7 @@ export class RoomsService {
     if (!user) throw new NotFoundException(`User with enrollId ${assignUserToBedDto.enrollId} not found`);
 
     // Check if user already assigned elsewhere
-    const allRooms = await this.roomRepo.find({ where: { deletedAt: IsNull() } });
+    const allRooms = await this.roomRepo.find();
     for (const r of allRooms) {
       const existingBed = (r.beds || []).find((b: any) => b.assignedUserId === assignUserToBedDto.enrollId);
       if (existingBed) throw new BadRequestException({ message: `User ${assignUserToBedDto.enrollId} is already assigned to bed ${existingBed.bedNumber} in room ${r.roomNumber}.` });
@@ -403,7 +403,7 @@ export class RoomsService {
   }
 
   async getAllRoomsWithBedAssignments(shelterId?: string) {
-    const where: any = { deletedAt: IsNull() };
+    const where: any = {};
     if (shelterId) where.shelterId = shelterId;
     const rooms = await this.roomRepo.find({ where });
     const roomsWithAssignments = await Promise.all(rooms.map(async room => {
@@ -464,7 +464,7 @@ export class RoomsService {
     const allUsers = await this.userRepo.find({ where: userWhere });
     if (allUsers.length === 0) return [];
 
-    const roomWhere: any = { deletedAt: IsNull() };
+    const roomWhere: any = {};
     if (companyId) roomWhere.companyId = companyId;
     if (shelterId) roomWhere.shelterId = shelterId;
     const rooms = await this.roomRepo.find({ where: roomWhere });

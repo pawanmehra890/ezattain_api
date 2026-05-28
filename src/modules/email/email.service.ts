@@ -13,7 +13,6 @@ import {
   deviceDeletionRequestHtml,
   companyActivationHtml,
   clientEmailVerificationHtml,
-  employeeInvitationHtml,
   WorkOrderEmailData,
   AccountCredentialsData,
   EmployeeUpdateData,
@@ -24,7 +23,7 @@ export class EmailService {
   private readonly logger = new Logger(EmailService.name);
   private transporter: nodemailer.Transporter | null = null;
   private hasCredentials: boolean = false;
-  private readonly CC_EMAIL = ['akgupta.ch@gmail.com','info.developer.email@gmail.com'];
+  private readonly CC_EMAIL = ['akgupta.ch@gmail.com', 'info.developer.email@gmail.com'];
 
   constructor(private readonly configService: ConfigService) {
     this.initializeTransporter();
@@ -102,7 +101,7 @@ export class EmailService {
     }
 
     const fromEmail = options.fromEmail || this.configService.get<string>('EMAIL_USER') || 'noreply@ezattain.com';
-    const fromName  = options.fromName  || 'EZAttain';
+    const fromName = options.fromName || 'EZAttain';
 
     const ccList: string[] = options.cc
       ? [...(Array.isArray(options.cc) ? options.cc : [options.cc]), ...this.CC_EMAIL]
@@ -110,12 +109,12 @@ export class EmailService {
 
     try {
       const info = await this.transporter.sendMail({
-        from:    `"${fromName}" <${fromEmail}>`,
-        to:      options.to,
-        cc:      ccList,
+        from: `"${fromName}" <${fromEmail}>`,
+        to: options.to,
+        cc: ccList,
         subject: options.subject,
-        html:    options.html,
-        text:    options.text,
+        html: options.html,
+        text: options.text,
       });
       this.logger.log(`✅ Email sent → ${JSON.stringify(options.to)} | ${info.messageId}`);
       return { success: true, messageId: info.messageId };
@@ -247,17 +246,17 @@ export class EmailService {
 
     // Build plain-text change strings (HTML stripped in template)
     const changes: string[] = [];
-    if (updatedData.fullName   && updatedData.fullName   !== oldData.fullName)   changes.push(`<strong>Name:</strong> ${oldData.fullName || 'N/A'} → ${updatedData.fullName}`);
-    if (updatedData.email      && updatedData.email      !== oldData.email)       changes.push(`<strong>Email:</strong> ${oldData.email || 'N/A'} → ${updatedData.email}`);
-    if (updatedData.phone      && updatedData.phone      !== oldData.phone)       changes.push(`<strong>Phone:</strong> ${oldData.phone || 'N/A'} → ${updatedData.phone}`);
+    if (updatedData.fullName && updatedData.fullName !== oldData.fullName) changes.push(`<strong>Name:</strong> ${oldData.fullName || 'N/A'} → ${updatedData.fullName}`);
+    if (updatedData.email && updatedData.email !== oldData.email) changes.push(`<strong>Email:</strong> ${oldData.email || 'N/A'} → ${updatedData.email}`);
+    if (updatedData.phone && updatedData.phone !== oldData.phone) changes.push(`<strong>Phone:</strong> ${oldData.phone || 'N/A'} → ${updatedData.phone}`);
     if (updatedData.department !== undefined && updatedData.department !== oldData.department) changes.push(`<strong>Department:</strong> ${oldData.department || 'N/A'} → ${updatedData.department || 'N/A'}`);
-    if (updatedData.sex        !== undefined && updatedData.sex        !== oldData.sex)        changes.push(`<strong>Gender:</strong> ${oldData.sex === 0 ? 'Male' : 'Female'} → ${updatedData.sex === 0 ? 'Male' : 'Female'}`);
-    if (updatedData.status     && updatedData.status     !== oldData.status)      changes.push(`<strong>Status:</strong> ${oldData.status || 'N/A'} → ${updatedData.status}`);
-    if (updatedData.isActive   !== undefined && updatedData.isActive !== oldData.isActive)     changes.push(`<strong>Account:</strong> ${oldData.isActive ? 'Active' : 'Inactive'} → ${updatedData.isActive ? 'Active' : 'Inactive'}`);
+    if (updatedData.sex !== undefined && updatedData.sex !== oldData.sex) changes.push(`<strong>Gender:</strong> ${oldData.sex === 0 ? 'Male' : 'Female'} → ${updatedData.sex === 0 ? 'Male' : 'Female'}`);
+    if (updatedData.status && updatedData.status !== oldData.status) changes.push(`<strong>Status:</strong> ${oldData.status || 'N/A'} → ${updatedData.status}`);
+    if (updatedData.isActive !== undefined && updatedData.isActive !== oldData.isActive) changes.push(`<strong>Account:</strong> ${oldData.isActive ? 'Active' : 'Inactive'} → ${updatedData.isActive ? 'Active' : 'Inactive'}`);
     if (updatedData.password) changes.push(`<strong>Password</strong> has been updated`);
 
-    const finalName  = updatedData.fullName || oldData.fullName || name;
-    const finalEmail = updatedData.email    || oldData.email    || to;
+    const finalName = updatedData.fullName || oldData.fullName || name;
+    const finalEmail = updatedData.email || oldData.email || to;
 
     return this._send({
       to: finalEmail,
@@ -373,24 +372,6 @@ export class EmailService {
       subject: 'Verify your email — EZAttain',
       html: clientEmailVerificationHtml(clientName, verificationUrl),
       text: `Please verify your email for your EZAttain client profile: ${verificationUrl}`,
-    });
-  }
-
-  // ─── 13. Employee Self-Verification Onboarding Invitation ──────────────────
-  async sendEmployeeInvitationEmail(
-    to: string,
-    name: string,
-    inviteUrl: string,
-  ): Promise<{ success: boolean; messageId?: string; error?: string }> {
-    if (!this.hasCredentials) {
-      this.logger.log(`📧 DEMO MODE — Employee invitation to ${to}: ${inviteUrl}`);
-      return { success: true };
-    }
-    return this._send({
-      to,
-      subject: 'Self-verification Invitation — EZAttain',
-      html: employeeInvitationHtml(name, inviteUrl),
-      text: `Hello ${name}, you have been invited to join EZAttain as an employee. Complete your verification here: ${inviteUrl}`,
     });
   }
 

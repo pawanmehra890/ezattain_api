@@ -33,32 +33,6 @@ export class ClientsService {
     private readonly planLimitsService: PlanLimitsService,
   ) { }
 
-  private normalizeCountryCode(countryCode?: string): string {
-    const raw = (countryCode || '+1').trim();
-    if (!raw) return '+1';
-    return raw.startsWith('+') ? raw : `+${raw.replace(/\D/g, '')}`;
-  }
-
-  private normalizeLocalPhone(phone?: string, countryCode?: string): string {
-    let digits = (phone || '').replace(/\D/g, '');
-    const codeDigits = this.normalizeCountryCode(countryCode).replace(/\D/g, '');
-    if (codeDigits && digits.startsWith(codeDigits) && digits.length > 10) {
-      digits = digits.slice(codeDigits.length);
-    }
-    return digits;
-  }
-
-  private normalizePhoneFields(phone?: string, countryCode?: string): { phone: string; countryCode: string } {
-    const normalizedCountryCode = this.normalizeCountryCode(countryCode);
-    const normalizedPhone = this.normalizeLocalPhone(phone, normalizedCountryCode);
-    return { phone: normalizedPhone, countryCode: normalizedCountryCode };
-  }
-
-  private formatFullPhone(phone?: string, countryCode?: string): string {
-    const { phone: localPhone, countryCode: code } = this.normalizePhoneFields(phone, countryCode);
-    return `${code}${localPhone}`;
-  }
-
   private async checkRateLimit(module: string, shelterId?: string): Promise<void> {
     const qb = this.apiSyncLogRepo.createQueryBuilder('log')
       .where('log.module = :module', { module })
@@ -88,19 +62,11 @@ export class ClientsService {
     const shelter = await this.shelterRepo.findOne({ where: { id: employee.shelterId } });
     if (!shelter) throw new NotFoundException(`Shelter with ID ${employee.shelterId} not found`);
 
-    if (createClientDto.phone || createClientDto.countryCode) {
-      const normalizedPhone = this.normalizePhoneFields(createClientDto.phone, createClientDto.countryCode);
-      createClientDto.phone = normalizedPhone.phone;
-      createClientDto.countryCode = normalizedPhone.countryCode;
-    }
-
     const dupEmail = await this.clientRepo.findOne({ where: { email: createClientDto.email, shelterId: employee.shelterId } });
     if (dupEmail) throw new ConflictException(`Client with email ${createClientDto.email} already exists in this shelter`);
 
-    const dupPhone = await this.clientRepo.findOne({
-      where: { phone: createClientDto.phone, countryCode: createClientDto.countryCode, shelterId: employee.shelterId },
-    });
-    if (dupPhone) throw new ConflictException(`Client with phone ${this.formatFullPhone(createClientDto.phone, createClientDto.countryCode)} already exists in this shelter`);
+    const dupPhone = await this.clientRepo.findOne({ where: { phone: createClientDto.phone, shelterId: employee.shelterId } });
+    if (dupPhone) throw new ConflictException(`Client with phone ${createClientDto.phone} already exists in this shelter`);
 
     const resolvedCompanyId = companyId || shelter.companyId;
     if (resolvedCompanyId) {
@@ -156,33 +122,13 @@ export class ClientsService {
       targetShelterId = updateData.shelterId;
     }
 
-    if (updateData.phone !== undefined || updateData.countryCode !== undefined) {
-      const normalizedPhone = this.normalizePhoneFields(
-        updateData.phone ?? client.phone,
-        updateData.countryCode ?? client.countryCode,
-      );
-      updateData.phone = normalizedPhone.phone;
-      updateData.countryCode = normalizedPhone.countryCode;
-    }
-
     if (updateData.email && updateData.email !== client.email) {
       const dup = await this.clientRepo.findOne({ where: { email: updateData.email, shelterId: targetShelterId } });
       if (dup && dup.id !== id) throw new ConflictException(`Client with email ${updateData.email} already exists`);
     }
-    if (
-      (updateData.phone && updateData.phone !== client.phone) ||
-      (updateData.countryCode && updateData.countryCode !== client.countryCode)
-    ) {
-      const dup = await this.clientRepo.findOne({
-        where: {
-          phone: updateData.phone ?? client.phone,
-          countryCode: updateData.countryCode ?? client.countryCode,
-          shelterId: targetShelterId,
-        },
-      });
-      if (dup && dup.id !== id) {
-        throw new ConflictException(`Client with phone ${this.formatFullPhone(updateData.phone ?? client.phone, updateData.countryCode ?? client.countryCode)} already exists`);
-      }
+    if (updateData.phone && updateData.phone !== client.phone) {
+      const dup = await this.clientRepo.findOne({ where: { phone: updateData.phone, shelterId: targetShelterId } });
+      if (dup && dup.id !== id) throw new ConflictException(`Client with phone ${updateData.phone} already exists`);
     }
 
     Object.assign(client, updateData);
@@ -262,33 +208,13 @@ export class ClientsService {
       targetShelterId = updateData.shelterId;
     }
 
-    if (updateData.phone !== undefined || updateData.countryCode !== undefined) {
-      const normalizedPhone = this.normalizePhoneFields(
-        updateData.phone ?? client.phone,
-        updateData.countryCode ?? client.countryCode,
-      );
-      updateData.phone = normalizedPhone.phone;
-      updateData.countryCode = normalizedPhone.countryCode;
-    }
-
     if (updateData.email && updateData.email !== client.email) {
       const dup = await this.clientRepo.findOne({ where: { email: updateData.email, shelterId: targetShelterId } });
       if (dup && dup.id !== id) throw new ConflictException(`Client with email ${updateData.email} already exists`);
     }
-    if (
-      (updateData.phone && updateData.phone !== client.phone) ||
-      (updateData.countryCode && updateData.countryCode !== client.countryCode)
-    ) {
-      const dup = await this.clientRepo.findOne({
-        where: {
-          phone: updateData.phone ?? client.phone,
-          countryCode: updateData.countryCode ?? client.countryCode,
-          shelterId: targetShelterId,
-        },
-      });
-      if (dup && dup.id !== id) {
-        throw new ConflictException(`Client with phone ${this.formatFullPhone(updateData.phone ?? client.phone, updateData.countryCode ?? client.countryCode)} already exists`);
-      }
+    if (updateData.phone && updateData.phone !== client.phone) {
+      const dup = await this.clientRepo.findOne({ where: { phone: updateData.phone, shelterId: targetShelterId } });
+      if (dup && dup.id !== id) throw new ConflictException(`Client with phone ${updateData.phone} already exists`);
     }
 
     Object.assign(client, updateData);
@@ -377,5 +303,73 @@ export class ClientsService {
     if (externalApiSuccess) result.externalApiResponse = externalApiResponse;
     else result.externalApiError = externalApiError;
     return result;
+  }
+}
+const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
+if (shelter?.token) apiToken = shelter.token;
+    }
+
+const requestBody = { apiToken, enrollId: removeClientDto.enrollId };
+let externalApiSuccess = false, externalApiResponse: any = null, externalApiError: string | null = null;
+const startTime = Date.now();
+
+try {
+  const response = await firstValueFrom(this.httpService.post(`${baseUrl}/removeUser`, requestBody));
+  const endTime = Date.now();
+  if (response.data.result !== 200) {
+    externalApiError = `External API error: ${response.data.msg} (errCode: ${response.data.errCode})`;
+  } else {
+    externalApiSuccess = true;
+    externalApiResponse = response.data;
+  }
+  await this.apiSyncLogRepo.save(this.apiSyncLogRepo.create({
+    shelterId, url: `${baseUrl}/removeUser`,
+    startTime: new Date(startTime), endTime: new Date(endTime),
+    durationMs: endTime - startTime,
+    status: externalApiSuccess ? 'SUCCESS' : 'FAILURE',
+    statusCode: response.data.result,
+    errorMessage: externalApiError || undefined,
+    module: 'CLIENTS',
+  }));
+} catch (error: any) {
+  externalApiError = error.message;
+  this.logger.warn(`External API call failed: ${externalApiError}`);
+}
+
+// Delete attendance by enrollId
+if (removeClientDto.enrollId?.length > 0) {
+  const enrollIds = removeClientDto.enrollId.map(id => typeof id === 'string' ? parseInt(id, 10) : id).filter(id => !isNaN(id) && id > 0);
+  if (enrollIds.length > 0) {
+    const deleted = await this.attendanceRepo.createQueryBuilder().delete().where('enrollId IN (:...enrollIds)', { enrollIds }).execute();
+    this.logger.log(`Deleted ${deleted.affected} attendance records`);
+  }
+}
+
+const removedClients: string[] = [], notFoundClients: string[] = [];
+if ((removeClientDto.clientIds?.length ?? 0) > 0) {
+  for (const clientId of removeClientDto.clientIds!) {
+    try {
+      const client = await this.clientRepo.findOne({ where: { id: clientId } });
+      if (client) {
+        await this.unassignClientBeds(client);
+        if (client.shelterId) await this.attendanceRepo.delete({ staffName: client.fullName, shelterId: client.shelterId });
+        await this.clientRepo.remove(client);
+        removedClients.push(clientId);
+      } else {
+        notFoundClients.push(clientId);
+      }
+    } catch (error: any) {
+      notFoundClients.push(clientId);
+    }
+  }
+}
+
+const result: any = {
+  message: externalApiSuccess ? 'Clients removed from external API and local database' : 'Clients removed from local database (external API failed)',
+  localDatabase: { removed: removedClients, notFound: notFoundClients, totalRemoved: removedClients.length },
+};
+if (externalApiSuccess) result.externalApiResponse = externalApiResponse;
+else result.externalApiError = externalApiError;
+return result;
   }
 }

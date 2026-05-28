@@ -13,7 +13,6 @@ import { RemoveUserDto } from './dto/remove-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UsersUploadExcelDto } from './dto/upload-excel.dto';
 import { Shelter } from '../shelters/entities/shelter.entity';
-import { Department } from '../departments/entities/department.entity';
 import { Room } from '../rooms/entities/room.entity';
 import { CheckInCheckOut } from '../check-in-check-out/entities/check-in-check-out.entity';
 import { Client } from '../clients/entities/client.entity';
@@ -28,7 +27,6 @@ import {
   resolveCompanyIdForInsert,
   withCompanyId,
 } from '../../common/utils/company-scope.utils';
-import { UsersClientVerificationService } from './users-client-verification.service';
 
 @Injectable()
 export class UsersService {
@@ -43,96 +41,9 @@ export class UsersService {
     @InjectRepository(Client) private clientRepo: Repository<Client>,
     @InjectRepository(Attendance) private attendanceRepo: Repository<Attendance>,
     @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
-    @InjectRepository(Department) private departmentRepo: Repository<Department>,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
-    private readonly clientVerification: UsersClientVerificationService,
   ) { }
-
-  async sendClientPhoneOtp(phone: string, countryCode?: string) {
-    return this.clientVerification.sendClientPhoneOtp(phone, countryCode);
-  }
-
-  async verifyClientEmail(token: string) {
-    return this.clientVerification.verifyClientEmail(token);
-  }
-
-  private normalizeEmail(email?: string): string {
-    return (email || '').trim().toLowerCase();
-  }
-
-  /** Yunatt uses errCode 400001 for several conflicts — only treat enroll/user-exists as recoverable. */
-  private isYunattEnrollIdAlreadyExists(msg?: string): boolean {
-    const m = (msg || '').toLowerCase();
-    if (m.includes('department')) return false;
-    return (
-      (m.includes('enroll') && m.includes('exist')) ||
-      (m.includes('user') && m.includes('exist')) ||
-      m.includes('already exist')
-    );
-  }
-
-  private mapGenderToSex(gender?: string): string | undefined {
-    if (!gender) return undefined;
-    const g = gender.toLowerCase();
-    if (g === 'male') return '0';
-    if (g === 'female') return '1';
-    return gender;
-  }
-
-  private buildLocalUserData(
-    addUserDto: AddUserDto,
-    shelterId: string,
-    customerId: string,
-    employeeId: string | undefined,
-    resolvedCompanyId: string | undefined,
-    normalizedCaresId: string | undefined,
-  ): Partial<StaffUser> {
-    return {
-      staffUserId: addUserDto.enrollId,
-      enrollId: addUserDto.enrollId.toString(),
-      staffNumber: addUserDto.staffNumber,
-      name: addUserDto.name,
-      departmentId: addUserDto.departmentId,
-      punchPwd: addUserDto.punchPwd,
-      phone: addUserDto.phone,
-      countryCode: addUserDto.countryCode,
-      email: addUserDto.email,
-      icCard: normalizedCaresId,
-      sex: this.mapGenderToSex(addUserDto.gender),
-      customerId: parseInt(customerId, 10),
-      shelterId,
-      createdByEmployeeId: employeeId,
-      isEmailVerified: false,
-      ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}),
-    };
-  }
-
-  private normalizeCountryCode(countryCode?: string): string {
-    const raw = (countryCode || '+1').trim();
-    if (!raw) return '+1';
-    return raw.startsWith('+') ? raw : `+${raw.replace(/\D/g, '')}`;
-  }
-
-  private normalizeLocalPhone(phone?: string, countryCode?: string): string {
-    let digits = (phone || '').replace(/\D/g, '');
-    const codeDigits = this.normalizeCountryCode(countryCode).replace(/\D/g, '');
-    if (codeDigits && digits.startsWith(codeDigits) && digits.length > 10) {
-      digits = digits.slice(codeDigits.length);
-    }
-    return digits;
-  }
-
-  private normalizePhoneFields(phone?: string, countryCode?: string): { phone: string; countryCode: string } {
-    const normalizedCountryCode = this.normalizeCountryCode(countryCode);
-    const normalizedPhone = this.normalizeLocalPhone(phone, normalizedCountryCode);
-    return { phone: normalizedPhone, countryCode: normalizedCountryCode };
-  }
-
-  private formatFullPhone(phone?: string, countryCode?: string): string {
-    const { phone: localPhone, countryCode: code } = this.normalizePhoneFields(phone, countryCode);
-    return `${code}${localPhone}`;
-  }
 
   private async checkRateLimit(module: string, shelterId?: string): Promise<void> {
     const qb = this.apiSyncLogRepo.createQueryBuilder('log').where('log.module = :module', { module }).orderBy('log.createdAt', 'DESC').limit(1);
@@ -148,8 +59,6 @@ export class UsersService {
   }
 
   async create(createUserDto: CreateUserDto, user?: JwtUserLike): Promise<StaffUser> {
-    if (createUserDto.phone) createUserDto.phone = createUserDto.phone.replace(/-/g, '');
-    if (createUserDto.mobile) createUserDto.mobile = createUserDto.mobile.replace(/-/g, '');
     const payload = await enrichWithCompanyIdFromShelter(this.shelterRepo, createUserDto, user);
     const existing = createUserDto.id != null
       ? await this.userRepo.findOne({ where: { staffUserId: Number(createUserDto.id) } })
@@ -161,11 +70,6 @@ export class UsersService {
   async bulkCreate(bulkCreateDto: BulkCreateUserDto, user?: JwtUserLike) {
     const results = { created: 0, updated: 0, errors: [] as string[] };
     if (!bulkCreateDto.rows.length) return { message: 'No records to process', results };
-
-    bulkCreateDto.rows.forEach(r => {
-      if (r.phone) r.phone = r.phone.replace(/-/g, '');
-      if (r.mobile) r.mobile = r.mobile.replace(/-/g, '');
-    });
 
     const shelterIds = [...new Set(bulkCreateDto.rows.map(r => r.shelterId).filter(Boolean))] as string[];
     const shelterCompanyMap = await buildShelterCompanyIdMap(this.shelterRepo, shelterIds);
@@ -351,35 +255,10 @@ export class UsersService {
     };
   }
 
-  private assertShelterDeviceConfigured(shelter: Shelter) {
-    if (!shelter.token?.trim() || !shelter.customerId?.trim()) {
-      throw new BadRequestException(
-        'This facility is missing attendance device credentials (API token and customer ID). Configure them in facility settings, sync departments, then add clients.',
-      );
-    }
-  }
-
-  private async assertDepartmentOnFacility(shelter: Shelter, departmentId: number) {
-    const dept = await this.departmentRepo.findOne({
-      where: {
-        shelterId: shelter.id,
-        departmentId,
-        customerId: parseInt(shelter.customerId!, 10),
-      },
-    });
-    if (!dept) {
-      throw new BadRequestException(
-        `Department ${departmentId} is not registered on this facility. Sync departments for this facility after device credentials are configured.`,
-      );
-    }
-  }
-
   async addUser(addUserDto: AddUserDto, shelterId: string, employeeId?: string, user?: JwtUserLike, companyId?: string) {
     await this.checkRateLimit('CLIENTS', shelterId);
     const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
     if (!shelter) throw new BadRequestException(`Shelter ${shelterId} not found`);
-    this.assertShelterDeviceConfigured(shelter);
-    await this.assertDepartmentOnFacility(shelter, addUserDto.departmentId);
     // Use explicitly passed companyId (current user's userId) first, then fall back to shelter's companyId
     const resolvedCompanyId = companyId || (await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId)) || shelter.companyId || undefined;
     const { baseUrl, apiToken, customerId } = this.getShelterCredentials(shelter);
@@ -387,32 +266,9 @@ export class UsersService {
       ? await this.userRepo.findOne({ where: { staffUserId: Number(addUserDto.enrollId) } })
       : null;
 
-    if (!addUserDto.phone?.trim()) {
-      throw new BadRequestException('Phone number is required');
-    }
-    if (!addUserDto.phoneOtp?.trim()) {
-      throw new BadRequestException('Phone OTP is required. Verify the phone number before saving.');
-    }
-
-    const verifiedPhone = this.clientVerification.assertPhoneVerifiedForSave(
-      addUserDto.phone,
-      addUserDto.countryCode,
-      addUserDto.phoneOtp,
-    );
-    addUserDto.phone = verifiedPhone.phone;
-    addUserDto.countryCode = verifiedPhone.countryCode;
-    this.clientVerification.consumePhoneVerification(addUserDto.phone, addUserDto.countryCode);
-
-    if (addUserDto.phone || addUserDto.countryCode) {
-      const normalizedPhone = this.normalizePhoneFields(addUserDto.phone, addUserDto.countryCode);
-      addUserDto.phone = normalizedPhone.phone;
-      addUserDto.countryCode = normalizedPhone.countryCode;
-      const dup = await this.userRepo.findOne({
-        where: { phone: addUserDto.phone, countryCode: addUserDto.countryCode, shelterId },
-      });
-      if (dup && dup.id !== existing?.id) {
-        throw new ConflictException(`User with phone ${this.formatFullPhone(addUserDto.phone, addUserDto.countryCode)} already exists in this shelter`);
-      }
+    if (addUserDto.phone) {
+      const dup = await this.userRepo.findOne({ where: { phone: addUserDto.phone, shelterId } });
+      if (dup && dup.id !== existing?.id) throw new ConflictException(`User with phone ${addUserDto.phone} already exists in this shelter`);
     }
     if (addUserDto.caresId) {
       const dup = await this.userRepo.findOne({ where: { icCard: addUserDto.caresId } });
@@ -427,40 +283,26 @@ export class UsersService {
     // If user already exists locally, skip Yunatt addUser call (enrollId already registered on device)
     // and just update the local record with any new fields
     if (existing) {
-      const userData: any = { ...this.buildLocalUserData(addUserDto, shelterId, customerId, employeeId, resolvedCompanyId, normalizedCaresId), isEmailVerified: addUserDto.email ? false : existing.isEmailVerified };
+      const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId, ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}) };
       Object.assign(existing, userData);
       const updated = await this.userRepo.save(existing);
-      if (addUserDto.email?.trim()) {
-        await this.clientVerification.sendClientEmailVerification(updated);
-      }
       return { message: 'User already registered on device — local record updated', localUser: updated };
     }
 
     // New user — register on Yunatt device first
     const response = await firstValueFrom(this.httpService.post(`${baseUrl}/addUser`, requestBody));
     if (response.data.result !== 200) {
-      const yunattMsg = response.data.msg || 'Device rejected this client';
-      if (response.data.errCode === 400001 && this.isYunattEnrollIdAlreadyExists(yunattMsg)) {
-        this.logger.warn(`[addUser] enrollId ${addUserDto.enrollId} already on Yunatt — saving locally`);
-        const userData = this.buildLocalUserData(addUserDto, shelterId, customerId, employeeId, resolvedCompanyId, normalizedCaresId);
-        const created = await this.userRepo.save(this.userRepo.create(userData));
-        if (addUserDto.email?.trim()) {
-          await this.clientVerification.sendClientEmailVerification(created);
-        }
-        return {
-          message: 'User already registered on device — saved locally',
-          externalApiResponse: response.data,
-          localUser: created,
-        };
+      if (response.data.errCode === 400001) {
+        // enrollId exists on Yunatt but not locally — save locally and return success
+        this.logger.warn(`[addUser] enrollId ${addUserDto.enrollId} exists on Yunatt (errCode 400001) — saving locally only`);
+      } else {
+        throw new Error(`External API error: ${response.data.msg} (errCode: ${response.data.errCode})`);
       }
-      throw new BadRequestException(yunattMsg);
+      return { message: 'User not added', externalApiResponse: response.data, localUser: {} };
     }
 
-    const userData = this.buildLocalUserData(addUserDto, shelterId, customerId, employeeId, resolvedCompanyId, normalizedCaresId);
+    const userData: any = { staffUserId: addUserDto.enrollId, enrollId: addUserDto.enrollId.toString(), staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd, phone: addUserDto.phone, email: addUserDto.email, icCard: normalizedCaresId, sex: addUserDto.gender === 'Male' ? '0' : addUserDto.gender === 'Female' ? '1' : addUserDto.gender, customerId: parseInt(customerId, 10), shelterId, createdByEmployeeId: employeeId, ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}) };
     const created = await this.userRepo.save(this.userRepo.create(userData));
-    if (addUserDto.email?.trim()) {
-      await this.clientVerification.sendClientEmailVerification(created);
-    }
     return { message: 'User added successfully', externalApiResponse: response.data, localUser: created };
   }
 
@@ -574,52 +416,6 @@ export class UsersService {
     const existingUser = await this.userRepo.createQueryBuilder('u').where('u."enrollId" = :e', { e: String(updateUserDto.enrollId) }).getOne();
     if (!existingUser) throw new BadRequestException(`User with enrollId ${updateUserDto.enrollId} not found`);
 
-    if ((updateUserDto as any).mobile) (updateUserDto as any).mobile = (updateUserDto as any).mobile.replace(/-/g, '');
-
-    let phoneChanged = false;
-    let emailChanged = false;
-
-    if (updateUserDto.phone !== undefined || updateUserDto.countryCode !== undefined) {
-      const normalizedPhone = this.normalizePhoneFields(
-        updateUserDto.phone ?? existingUser.phone,
-        updateUserDto.countryCode ?? existingUser.countryCode,
-      );
-      updateUserDto.phone = normalizedPhone.phone;
-      updateUserDto.countryCode = normalizedPhone.countryCode;
-
-      phoneChanged =
-        updateUserDto.phone !== existingUser.phone ||
-        updateUserDto.countryCode !== existingUser.countryCode;
-
-      if (phoneChanged) {
-        if (!updateUserDto.phoneOtp?.trim()) {
-          throw new BadRequestException('Phone OTP is required when changing the phone number.');
-        }
-        const verifiedPhone = this.clientVerification.assertPhoneVerifiedForSave(
-          updateUserDto.phone,
-          updateUserDto.countryCode,
-          updateUserDto.phoneOtp,
-        );
-        updateUserDto.phone = verifiedPhone.phone;
-        updateUserDto.countryCode = verifiedPhone.countryCode;
-        this.clientVerification.consumePhoneVerification(updateUserDto.phone, updateUserDto.countryCode);
-      }
-
-      const targetShelterId = (updateUserDto as any).shelterId || existingUser.shelterId;
-      if (phoneChanged) {
-        const dup = await this.userRepo.findOne({
-          where: { phone: updateUserDto.phone, countryCode: updateUserDto.countryCode, shelterId: targetShelterId },
-        });
-        if (dup && dup.id !== existingUser.id) {
-          throw new ConflictException(`User with phone ${this.formatFullPhone(updateUserDto.phone, updateUserDto.countryCode)} already exists`);
-        }
-      }
-    }
-
-    if (updateUserDto.email !== undefined) {
-      emailChanged = this.normalizeEmail(updateUserDto.email) !== this.normalizeEmail(existingUser.email);
-    }
-
     const shelterId = (updateUserDto as any).shelterId || existingUser.shelterId;
     const shelter = shelterId ? await this.shelterRepo.findOne({ where: { id: shelterId } }) : null;
     const { baseUrl, apiToken, customerId } = this.getShelterCredentials(shelter);
@@ -638,7 +434,7 @@ export class UsersService {
     } catch (e: any) { externalApiError = e.message; }
 
     const updateData: any = {};
-    ['staffNumber', 'name', 'departmentId', 'punchPwd', 'email', 'phone', 'countryCode', 'idNumber', 'mobile', 'sex', 'address'].forEach(f => { if ((updateUserDto as any)[f] !== undefined) updateData[f] = (updateUserDto as any)[f]; });
+    ['staffNumber', 'name', 'departmentId', 'punchPwd', 'email', 'phone', 'idNumber', 'mobile', 'sex', 'address'].forEach(f => { if ((updateUserDto as any)[f] !== undefined) updateData[f] = (updateUserDto as any)[f]; });
     if (updateUserDto.gender !== undefined) updateData.sex = updateUserDto.gender === 'Male' ? '0' : updateUserDto.gender === 'Female' ? '1' : updateUserDto.gender;
     if ((updateUserDto as any).caresId !== undefined) {
       const dup = await this.userRepo.findOne({ where: { icCard: (updateUserDto as any).caresId } });
@@ -651,18 +447,8 @@ export class UsersService {
       updateData.shelterId = (updateUserDto as any).shelterId;
     }
 
-    if (emailChanged) {
-      updateData.isEmailVerified = false;
-      updateData.emailVerificationToken = null;
-      updateData.emailVerificationExpiresAt = null;
-    }
-
     Object.assign(existingUser, updateData);
     const updatedUser = await this.userRepo.save(existingUser);
-
-    if (emailChanged && updatedUser.email?.trim()) {
-      await this.clientVerification.sendClientEmailVerification(updatedUser);
-    }
     const result: any = { message: externalApiSuccess ? 'User updated in external API and local database' : 'User updated in local database (external API failed)', localDatabase: { updated: true, user: { id: updatedUser.id, enrollId: updatedUser.enrollId, name: updatedUser.name, staffNumber: updatedUser.staffNumber } } };
     if (externalApiSuccess) result.externalApiResponse = externalApiResponse; else result.externalApiError = externalApiError;
     return result;
@@ -868,4 +654,207 @@ export class UsersService {
       bedHistory,
     };
   }
+}
+  }
+
+  async bulkUpload(uploadExcelDto: UsersUploadExcelDto, shelterId: string, employeeId ?: string) {
+  try {
+    let base64Data = uploadExcelDto.file;
+    if (base64Data.includes(',')) base64Data = base64Data.split(',')[1];
+    else base64Data = base64Data.replace(/^data:.*;base64,/, '');
+    const workbook = XLSX.read(Buffer.from(base64Data, 'base64'), { type: 'buffer' });
+    const data = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
+    if (!data?.length) throw new BadRequestException('Excel file is empty');
+    const results = { created: 0, skipped: 0, errors: [] as string[] };
+    for (let i = 0; i < data.length; i++) {
+      const row = data[i] as any, rn = i + 2;
+      try {
+        const enrollId = this.getFieldValue(row, ['Enroll ID', 'enrollId', 'EnrollId']);
+        const staffNumber = this.getFieldValue(row, ['Staff Number', 'staffNumber', 'StaffNumber']);
+        const name = this.getFieldValue(row, ['Name', 'name', 'Full Name', 'fullName']);
+        const departmentId = this.getFieldValue(row, ['Department ID', 'departmentId', 'DepartmentId']);
+        const punchPwd = this.getFieldValue(row, ['Punch Password', 'punchPwd', 'PunchPwd']);
+        if (!enrollId || !staffNumber || !name || !departmentId || !punchPwd) { results.errors.push(`Row ${rn}: Missing required fields`); results.skipped++; continue; }
+        const enrollIdNum = parseInt(enrollId, 10), deptNum = parseInt(departmentId, 10);
+        if (isNaN(enrollIdNum)) { results.errors.push(`Row ${rn}: enrollId must be a number`); results.skipped++; continue; }
+        if (isNaN(deptNum)) { results.errors.push(`Row ${rn}: departmentId must be a number`); results.skipped++; continue; }
+        await this.addUser({ enrollId: enrollIdNum, staffNumber, name, departmentId: deptNum, punchPwd }, shelterId, employeeId);
+        results.created++;
+      } catch (e) { results.errors.push(`Row ${rn}: ${e.message}`); results.skipped++; }
+    }
+    return { message: 'Bulk upload completed', results: { total: data.length, ...results } };
+  } catch (e) { throw new BadRequestException(`Failed to process Excel file: ${e.message}`); }
+}
+
+  private getFieldValue(row: any, keys: string[]): string | undefined {
+  for (const k of keys) { if (row[k] !== undefined && row[k] !== null && row[k] !== '') return String(row[k]).trim(); }
+  return undefined;
+}
+
+  private async enrichWithShelterName(users: any[]): Promise < any[] > {
+  if(!users?.length) return [];
+  const shelterIds = [...new Set(users.map(u => u.shelterId).filter(Boolean))];
+  const shelterMap = new Map<string, string>();
+  if(shelterIds.length) {
+  const shelters = await this.shelterRepo.createQueryBuilder('s').select(['s.id', 's.name']).where('s.id IN (:...ids)', { ids: shelterIds }).getMany();
+  shelters.forEach(s => shelterMap.set(s.id, s.name));
+}
+return users.map(u => ({ ...u, shelterName: u.shelterId ? (shelterMap.get(u.shelterId) || null) : null, gender: u.sex === '0' ? 'Male' : u.sex === '1' ? 'Female' : u.sex || null, caresId: u.icCard || null }));
+  }
+
+  private async enrichWithBedInfo(users: any[], roomNumberFilter ?: string): Promise < any[] > {
+  if(!users?.length) return [];
+  const enrollIds = users.map(u => { const e = u.enrollId || u.id; return typeof e === 'string' ? parseInt(e, 10) : e; }).filter(e => e != null && !isNaN(e));
+  if(!enrollIds.length) return users.map(u => ({ ...u, bed: null }));
+
+  const qb = this.roomRepo.createQueryBuilder('r');
+  if(roomNumberFilter) qb.andWhere('r.roomNumber = :roomNumber', { roomNumber: roomNumberFilter });
+  const rooms = await qb.getMany();
+  const bedMap = new Map<number, any>();
+  rooms.forEach(r => (r.beds || []).forEach((b: any) => {
+    if (!b.assignedUserId) return;
+    const e = typeof b.assignedUserId === 'string' ? parseInt(b.assignedUserId, 10) : b.assignedUserId;
+    if (!isNaN(e) && enrollIds.includes(e)) bedMap.set(e, { roomId: r.id, roomNumber: r.roomNumber, bedNumber: b.bedNumber, floor: r.floor });
+  }));
+
+  const enriched = users.map(u => { const e = typeof (u.enrollId || u.id) === 'string' ? parseInt(u.enrollId || u.id, 10) : (u.enrollId || u.id); return { ...u, bed: bedMap.get(e) || null }; });
+  return roomNumberFilter ? enriched.filter(u => u.bed?.roomNumber === roomNumberFilter) : enriched;
+}
+
+  async getBedHistoryByClientId(clientId: string, shelterId ?: string) {
+  const clientWhere: any = { id: clientId };
+  if (shelterId) clientWhere.shelterId = shelterId;
+  const client = await this.clientRepo.findOne({ where: clientWhere });
+  if (!client) throw new BadRequestException(`Client ${clientId} not found`);
+
+  const userWhere: any = {};
+  if (shelterId) userWhere.shelterId = shelterId;
+  const user = await this.userRepo.findOne({ where: [{ email: client.email, ...userWhere }, { phone: client.phone, ...userWhere }] });
+  if (!user) return { client: { id: client.id, fullName: client.fullName, email: client.email, phone: client.phone }, user: null, bedHistory: [], message: 'No user found for this client' };
+
+  const enrollIdNum = parseInt(String(user.enrollId), 10);
+  if (isNaN(enrollIdNum)) throw new BadRequestException(`User found but enrollId is not a valid number: ${user.enrollId}`);
+  return this._buildBedHistory(user, client, enrollIdNum, shelterId);
+}
+
+  async getBedHistoryByEnrollId(enrollId: string | number, shelterId ?: string) {
+  const enrollIdNum = typeof enrollId === 'string' ? parseInt(enrollId, 10) : enrollId;
+  if (isNaN(enrollIdNum)) throw new BadRequestException(`Invalid enrollId: ${enrollId}`);
+  const qb = this.userRepo.createQueryBuilder('u').where('u."enrollId" = :e', { e: String(enrollId) });
+  if (shelterId) qb.andWhere('u.shelterId = :shelterId', { shelterId });
+  const user = await qb.getOne();
+  if (!user) throw new BadRequestException(`User with enrollId ${enrollId} not found`);
+  const client = await this.clientRepo.createQueryBuilder('c').where('(c.email = :email OR c.phone = :phone)', { email: user.email, phone: user.phone }).andWhere(shelterId ? 'c.shelterId = :shelterId' : '1=1', shelterId ? { shelterId } : {}).getOne();
+  return this._buildBedHistory(user, client, enrollIdNum, shelterId);
+}
+
+  private async _buildBedHistory(user: any, client: any, enrollIdNum: number, shelterId ?: string) {
+  const histQb = (repo: Repository<any>) => {
+    const qb = repo.createQueryBuilder('r');
+    qb.where('r."enrollId" = :e OR r."enrollId" = :es', { e: enrollIdNum, es: String(enrollIdNum) });
+    if (shelterId) qb.andWhere('r.shelterId = :shelterId', { shelterId });
+    return qb;
+  };
+
+  const [checkInHistory, attendanceHistory] = await Promise.all([
+    histQb(this.checkInCheckOutRepo).orderBy('r.attendanceTime', 'DESC').getMany(),
+    this.attendanceRepo.createQueryBuilder('a')
+      .where('(a."enrollId" = :e OR a."enrollId" = :es) AND a.source = :src AND a."roomNumber" IS NOT NULL', { e: enrollIdNum, es: String(enrollIdNum), src: 'manual' })
+      .andWhere(shelterId ? 'a.shelterId = :shelterId' : '1=1', shelterId ? { shelterId } : {})
+      .orderBy('a.arriveTimeStr', 'DESC')
+      .getMany(),
+  ]);
+
+  // Current bed
+  const roomQb = this.roomRepo.createQueryBuilder('r');
+  if (shelterId) roomQb.andWhere('r.shelterId = :shelterId', { shelterId });
+  const rooms = await roomQb.getMany();
+  let currentBed: any = null;
+  for (const room of rooms) {
+    const bed = (room.beds || []).find((b: any) => {
+      const e = typeof b.assignedUserId === 'string' ? parseInt(b.assignedUserId, 10) : b.assignedUserId;
+      return e === enrollIdNum;
+    });
+    if (bed) {
+      currentBed = { roomId: room.id, roomNumber: room.roomNumber, bedNumber: bed.bedNumber, floor: room.floor, status: bed.assignedUserId ? 'occupied' : (bed.status || 'vacant') };
+      break;
+    }
+  }
+
+  // Safe date parser — always returns a valid Date or null
+  const safeDate = (val: any): Date | null => {
+    if (!val) return null;
+    const d = val instanceof Date ? val : new Date(val);
+    return isNaN(d.getTime()) ? null : d;
+  };
+
+  const historyMap = new Map<string, any>();
+
+  checkInHistory.forEach(r => {
+    const ts = safeDate(r.attendanceTime);
+    const k = `${r.roomNumber}-${r.bedNumber}-${ts?.toISOString() ?? 'unknown'}`;
+    if (!historyMap.has(k)) {
+      historyMap.set(k, {
+        roomNumber: r.roomNumber,
+        bedNumber: r.bedNumber,
+        action: r.action,
+        attendanceTime: ts ?? new Date(),
+        userName: r.userName,
+        enrollId: r.enrollId,
+        source: 'check-in-check-out',
+      });
+    }
+  });
+
+  attendanceHistory.forEach(r => {
+    // arriveTime is a bigint (ms epoch); arriveTimeStr is a formatted string fallback
+    let ts: Date | null = null;
+    if (r.arriveTime) {
+      const epoch = typeof r.arriveTime === 'string' ? parseInt(r.arriveTime, 10) : r.arriveTime;
+      if (!isNaN(epoch)) ts = new Date(epoch);
+    }
+    if (!ts) ts = safeDate(r.arriveTimeStr);
+
+    const k = `${r.roomNumber}-${r.bedNumber}-${ts?.toISOString() ?? r.arriveTimeStr ?? 'unknown'}`;
+    if (!historyMap.has(k)) {
+      historyMap.set(k, {
+        roomNumber: r.roomNumber,
+        bedNumber: r.bedNumber,
+        action: r.inout === 0 ? 'check-in' : 'check-out',
+        attendanceTime: ts ?? new Date(),
+        arriveTimeStr: r.arriveTimeStr,
+        userName: r.staffName,
+        enrollId: r.enrollId,
+        source: 'attendance',
+      });
+    }
+  });
+
+  if (currentBed && !historyMap.has(`${currentBed.roomNumber}-${currentBed.bedNumber}-current`)) {
+    historyMap.set(`${currentBed.roomNumber}-${currentBed.bedNumber}-current`, {
+      ...currentBed,
+      action: 'assigned',
+      attendanceTime: new Date(),
+      userName: user.name,
+      enrollId: enrollIdNum,
+      source: 'current-assignment',
+      isCurrent: true,
+    });
+  }
+
+  const bedHistory = Array.from(historyMap.values()).sort((a, b) => {
+    const ta = a.attendanceTime instanceof Date ? a.attendanceTime.getTime() : new Date(a.attendanceTime || 0).getTime();
+    const tb = b.attendanceTime instanceof Date ? b.attendanceTime.getTime() : new Date(b.attendanceTime || 0).getTime();
+    const safeA = isNaN(ta) ? 0 : ta;
+    const safeB = isNaN(tb) ? 0 : tb;
+    return safeB - safeA;
+  });
+
+  return {
+    user: { id: user.id, enrollId: user.enrollId, name: user.name, email: user.email, phone: user.phone },
+    client: client ? { id: client.id, fullName: client.fullName, email: client.email, phone: client.phone } : null,
+    currentBed,
+    bedHistory,
+  };
+}
 }

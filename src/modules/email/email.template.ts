@@ -222,10 +222,10 @@ function closeInfoBlock(rows: string): string {
 /** Notice block: warning | info | success | danger */
 function noticeBlock(type: 'warning' | 'info' | 'success' | 'danger', icon: string, text: string): string {
   const styles: Record<string, { bg: string; border: string; color: string }> = {
-    warning: { bg: '#FFFBEB', border: '#FDE68A',  color: '#92400E' },
-    info:    { bg: '#EFF6FF', border: '#BFDBFE',  color: '#1E40AF' },
-    success: { bg: '#ECFDF5', border: '#6EE7B7',  color: '#065F46' },
-    danger:  { bg: '#FEF2F2', border: '#FECACA',  color: '#991B1B' },
+    warning: { bg: '#FFFBEB', border: '#FDE68A', color: '#92400E' },
+    info: { bg: '#EFF6FF', border: '#BFDBFE', color: '#1E40AF' },
+    success: { bg: '#ECFDF5', border: '#6EE7B7', color: '#065F46' },
+    danger: { bg: '#FEF2F2', border: '#FECACA', color: '#991B1B' },
   };
   const s = styles[type];
   return `
@@ -326,13 +326,13 @@ export function accountCredentialsHtml(data: AccountCredentialsData): string {
     : `<span class="badge badge-primary" style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#FDE8EE;color:#C01039;">&#8635; Account Updated</span>`;
 
   let rows = closeInfoBlock([
-    infoRow('Full Name',     data.name),
+    infoRow('Full Name', data.name),
     infoRow('Email / Login', data.email),
-    infoRow('Password',      data.password, true),
-    infoRow('Role',          `<span class="badge badge-primary" style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#FDE8EE;color:#C01039;">${roleLabel}</span>`),
-    data.phone      ? infoRow('Phone',      data.phone)      : '',
-    data.department ? infoRow('Department', data.department)  : '',
-    data.status     ? infoRow('Status',     `<span class="badge badge-success" style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#D1FAE5;color:#065F46;">${data.status}</span>`) : '',
+    infoRow('Password', data.password, true),
+    infoRow('Role', `<span class="badge badge-primary" style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#FDE8EE;color:#C01039;">${roleLabel}</span>`),
+    data.phone ? infoRow('Phone', data.phone) : '',
+    data.department ? infoRow('Department', data.department) : '',
+    data.status ? infoRow('Status', `<span class="badge badge-success" style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#D1FAE5;color:#065F46;">${data.status}</span>`) : '',
   ].join(''));
 
   return emailLayout(`
@@ -355,7 +355,7 @@ export function passwordUpdateHtml(name: string, email: string, password: string
 
   const rows = closeInfoBlock([
     infoRow('Email / Login', email),
-    infoRow('New Password',  password, true),
+    infoRow('New Password', password, true),
   ].join(''));
 
   return emailLayout(`
@@ -392,14 +392,14 @@ export function employeeUpdateHtml(
 ): string {
   const changeRowsHtml = changes.length
     ? changes.map(c => {
-        const formatted = c
-          .replace(/<strong>/g, '<strong style="color:#111827;">')
-          .replace(/→/g, '<span style="color:#E8184A;font-weight:600;margin:0 4px;">→</span>');
-        return `
+      const formatted = c
+        .replace(/<strong>/g, '<strong style="color:#111827;">')
+        .replace(/→/g, '<span style="color:#E8184A;font-weight:600;margin:0 4px;">→</span>');
+      return `
           <tr class="info-row-tr">
             <td colspan="2" style="padding:8px 20px;font-size:14px;color:#374151;border-bottom:1px solid #EDE9F5;word-break:break-word;">${formatted}</td>
           </tr>`;
-      }).join('')
+    }).join('')
     : `<tr><td colspan="2" style="padding:10px 20px;font-size:14px;color:#6b7280;">No field changes detected.</td></tr>`;
 
   const pwBlock = updatedData.password ? `
@@ -407,13 +407,13 @@ export function employeeUpdateHtml(
     ${infoBlock(closeInfoBlock(infoRow('New Password', updatedData.password, true)), '#0FA874')}` : '';
 
   const currentRowsList = [
-    updatedData.fullName   !== undefined ? infoRow('Full Name',  updatedData.fullName)  : '',
-    updatedData.email      !== undefined ? infoRow('Email',      updatedData.email)      : '',
-    updatedData.phone      !== undefined ? infoRow('Phone',      updatedData.phone || 'N/A') : '',
+    updatedData.fullName !== undefined ? infoRow('Full Name', updatedData.fullName) : '',
+    updatedData.email !== undefined ? infoRow('Email', updatedData.email) : '',
+    updatedData.phone !== undefined ? infoRow('Phone', updatedData.phone || 'N/A') : '',
     updatedData.department !== undefined ? infoRow('Department', updatedData.department || 'N/A') : '',
-    updatedData.sex        !== undefined ? infoRow('Gender',     updatedData.sex === 0 ? 'Male' : updatedData.sex === 1 ? 'Female' : 'N/A') : '',
-    updatedData.status     !== undefined ? infoRow('Status',     `<span style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#D1FAE5;color:#065F46;">${updatedData.status}</span>`) : '',
-    updatedData.isActive   !== undefined ? infoRow('Account',    `<span style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:${updatedData.isActive ? '#D1FAE5' : '#FEE2E2'};color:${updatedData.isActive ? '#065F46' : '#991B1B'};">${updatedData.isActive ? 'Active' : 'Inactive'}</span>`) : '',
+    updatedData.sex !== undefined ? infoRow('Gender', updatedData.sex === 0 ? 'Male' : updatedData.sex === 1 ? 'Female' : 'N/A') : '',
+    updatedData.status !== undefined ? infoRow('Status', `<span style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#D1FAE5;color:#065F46;">${updatedData.status}</span>`) : '',
+    updatedData.isActive !== undefined ? infoRow('Account', `<span style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:${updatedData.isActive ? '#D1FAE5' : '#FEE2E2'};color:${updatedData.isActive ? '#065F46' : '#991B1B'};">${updatedData.isActive ? 'Active' : 'Inactive'}</span>`) : '',
   ].join('');
 
   const badge = `<span class="badge badge-primary" style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#FDE8EE;color:#C01039;">&#8635; Profile Updated</span>`;
@@ -480,27 +480,27 @@ export interface WorkOrderEmailData {
 
 export function workOrderEmailHtml(data: WorkOrderEmailData): string {
   const location = [
-    data.floor  ? `Floor ${data.floor}`  : '',
-    data.roomNo ? `Room ${data.roomNo}`  : '',
-    data.bedNo  ? `Bed ${data.bedNo}`    : '',
+    data.floor ? `Floor ${data.floor}` : '',
+    data.roomNo ? `Room ${data.roomNo}` : '',
+    data.bedNo ? `Bed ${data.bedNo}` : '',
   ].filter(Boolean).join(', ') || 'N/A';
 
   const statusBadgeStyle = data.status?.toLowerCase().includes('complet')
     ? 'background:#D1FAE5;color:#065F46;'
     : data.status?.toLowerCase().includes('pend')
-    ? 'background:#FEF3C7;color:#92400E;'
-    : 'background:#FDE8EE;color:#C01039;';
+      ? 'background:#FEF3C7;color:#92400E;'
+      : 'background:#FDE8EE;color:#C01039;';
 
   const priorityBadgeStyle = data.priority?.toLowerCase() === 'high'
     ? 'background:#FEE2E2;color:#991B1B;'
     : data.priority?.toLowerCase() === 'medium'
-    ? 'background:#FEF3C7;color:#92400E;'
-    : 'background:#D1FAE5;color:#065F46;';
+      ? 'background:#FEF3C7;color:#92400E;'
+      : 'background:#D1FAE5;color:#065F46;';
 
-  const statusBadge  = data.status   ? `<span style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;${statusBadgeStyle}">${data.status}</span>` : '';
+  const statusBadge = data.status ? `<span style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;${statusBadgeStyle}">${data.status}</span>` : '';
   const priorityBadge = data.priority ? `<span style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;${priorityBadgeStyle}">${data.priority} Priority</span>` : '';
 
-  const heading    = data.mode === 'updated' ? 'Work Order Updated'  : 'Work Order Details';
+  const heading = data.mode === 'updated' ? 'Work Order Updated' : 'Work Order Details';
   const subheading = data.mode === 'updated' ? 'A work order you are assigned to has been updated' : 'Details of the requested work order';
   const badgeLabel = data.mode === 'updated' ? '&#128295; Work Order Updated' : '&#128203; Work Order Details';
   const badge = `<span class="badge badge-primary" style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#FDE8EE;color:#C01039;">${badgeLabel}</span>`;
@@ -512,11 +512,11 @@ export function workOrderEmailHtml(data: WorkOrderEmailData): string {
     </tr>` : '';
 
   const rows = closeInfoBlock([
-    infoRow('Title',    `<strong>${data.title}</strong>`),
+    infoRow('Title', `<strong>${data.title}</strong>`),
     data.category ? infoRow('Category', data.category) : '',
-    data.facility  ? infoRow('Facility',  data.facility)  : '',
+    data.facility ? infoRow('Facility', data.facility) : '',
     infoRow('Location', location),
-    data.status   ? infoRow('Status',   statusBadge)   : '',
+    data.status ? infoRow('Status', statusBadge) : '',
     data.priority ? infoRow('Priority', priorityBadge) : '',
     descRow,
   ].join(''));
@@ -538,11 +538,11 @@ export function deviceDeletionRequestHtml(facilityName: string, facilityCode: st
   const requestedAt = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
 
   const rows = closeInfoBlock([
-    infoRow('Facility',       `<strong>${facilityName}</strong>`),
-    infoRow('Facility Code',  facilityCode),
-    infoRow('Device Name',   deviceName),
+    infoRow('Facility', `<strong>${facilityName}</strong>`),
+    infoRow('Facility Code', facilityCode),
+    infoRow('Device Name', deviceName),
     infoRow('Device Series', deviceSeries, true),
-    infoRow('Requested At',  `${requestedAt} IST`),
+    infoRow('Requested At', `${requestedAt} IST`),
   ].join(''));
 
   return emailLayout(`
@@ -601,24 +601,3 @@ export function clientEmailVerificationHtml(clientName: string, verificationUrl:
     </div>
   `, 'Verify your EZAttain client email');
 }
-
-// ─── 13. Employee Self-Verification Onboarding Invitation ───────────────────
-export function employeeInvitationHtml(name: string, inviteUrl: string): string {
-  return emailLayout(`
-    <div class="email-body" style="padding:36px 40px;">
-      <h2 class="section-title" style="font-size:20px;font-weight:700;color:#120B1E;margin-bottom:6px;">Join the EZAttain Team!</h2>
-      <p class="section-sub" style="font-size:14px;color:#6b7280;margin-bottom:24px;">Employee self-verification and onboarding invite</p>
-      <p class="greeting" style="font-size:15px;color:#374151;margin-bottom:16px;">Hello <strong>${name}</strong>,</p>
-      <p class="greeting" style="font-size:15px;color:#374151;margin-bottom:16px;">You have been invited to join EZAttain as an employee. Click the button below to complete your self-verification form (including details like address, photo, signature, and mobile verification) to activate your account.</p>
-      <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
-        <tr>
-          <td align="center" style="padding:24px 0;">
-            <a href="${inviteUrl}" class="btn-primary" style="display:inline-block;background:linear-gradient(135deg,#E8184A,#9B1DCA);color:#ffffff !important;font-size:14px;font-weight:600;padding:12px 28px;border-radius:8px;text-align:center;text-decoration:none;">Complete Verification & Join</a>
-          </td>
-        </tr>
-      </table>
-      ${noticeBlock('info', '&#8505;', 'This link will let you register and self-verify securely. If the button above does not work, copy and paste this URL into your browser:<br/><br/><span style="word-break:break-all;color:#E8184A;">' + inviteUrl + '</span>')}
-    </div>
-  `, `Self-verification invitation to join EZAttain`);
-}
-

@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Query, HttpCode, HttpStatus, Req } from '@nestjs/common';
+import { Controller, Get, Post, Delete, Param, Body, Query, HttpCode, HttpStatus, Req } from '@nestjs/common';
 import { EmployeeInvitationsService } from './employee-invitations.service';
 import { CreateEmployeeInvitationDto } from './dto/create-employee-invitation.dto';
 import { SubmitVerificationDto } from './dto/submit-verification.dto';
@@ -7,7 +7,7 @@ import { Public } from '../../common/decorators/public.decorator';
 
 @Controller('employee-invitations')
 export class EmployeeInvitationsController {
-  constructor(private readonly service: EmployeeInvitationsService) {}
+  constructor(private readonly service: EmployeeInvitationsService) { }
 
   @Public()
   @Get('verify-token')
@@ -41,5 +41,10 @@ export class EmployeeInvitationsController {
     const shelterId = req.user?.shelterId;
     const role = req.user?.role;
     return this.service.findAll({ companyId, shelterId, role });
+  }
+
+  @Delete(':id')
+  async remove(@Param('id') id: string, @Req() req: any) {
+    return this.service.remove(id, req.user);
   }
 }

@@ -218,23 +218,26 @@ export class EmployeeInvitationsService {
   async inviteEmployee(dto: CreateEmployeeInvitationDto, reqUser: any) {
     const { invitedEmail, firstName, lastName, shelterId } = dto;
 
-    const finalShelterId = shelterId || reqUser?.shelterId;
+    // Allow invitation without a shelterId; use request user shelterId if available, otherwise null
+    const finalShelterId = shelterId || reqUser?.shelterId || null;
     const finalCompanyId = reqUser?.companyId;
 
-    if (!finalShelterId) {
-      throw new BadRequestException('Shelter ID is required to send an employee invitation.');
+    // Check for existing employee, optionally scoped by shelterId
+    const employeeWhere: any = { email: invitedEmail, isDeleted: false };
+    if (finalShelterId) {
+      employeeWhere.shelterId = finalShelterId;
     }
-
-    const existingEmployee = await this.employeeRepo.findOne({
-      where: { email: invitedEmail, shelterId: finalShelterId, isDeleted: false },
-    });
+    const existingEmployee = await this.employeeRepo.findOne({ where: employeeWhere });
     if (existingEmployee) {
-      throw new ConflictException(`An employee with email ${invitedEmail} already exists in this shelter.`);
+      throw new ConflictException(`An employee with email ${invitedEmail} already exists${finalShelterId ? ' in this shelter' : ''}.`);
     }
 
-    const existingInvitation = await this.invitationRepo.findOne({
-      where: { invitedEmail, shelterId: finalShelterId, status: 'pending' },
-    });
+    // Check for existing pending invitation, optionally scoped by shelterId
+    const invitationWhere: any = { invitedEmail, status: 'pending' };
+    if (finalShelterId) {
+      invitationWhere.shelterId = finalShelterId;
+    }
+    const existingInvitation = await this.invitationRepo.findOne({ where: invitationWhere });
     if (existingInvitation) {
       throw new ConflictException(`A pending invitation has already been sent to ${invitedEmail}.`);
     }
@@ -295,6 +298,27 @@ export class EmployeeInvitationsService {
         status: saved.status,
         invitationLink,
       },
+    };
+  }
+
+  async remove(id: string, reqUser: any) {
+    const invitation = await this.invitationRepo.findOne({ where: { id } });
+    if (!invitation) {
+      throw new NotFoundException(`Invitation with ID ${id} not found.`);
+    }
+
+    // Role and scope validation
+    if (reqUser?.role !== 'admin') {
+      if (reqUser?.shelterId && invitation.shelterId !== reqUser.shelterId) {
+        throw new BadRequestException('You are not authorized to delete this invitation.');
+      } else if (reqUser?.companyId && invitation.companyId !== reqUser.companyId) {
+        throw new BadRequestException('You are not authorized to delete this invitation.');
+      }
+    }
+
+    await this.invitationRepo.remove(invitation);
+    return {
+      message: 'Employee invitation cancelled successfully.',
     };
   }
 }

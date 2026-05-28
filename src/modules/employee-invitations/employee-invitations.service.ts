@@ -46,8 +46,9 @@ export class EmployeeInvitationsService {
     if (!invitation) {
       throw new NotFoundException('Invalid or expired employee invitation link');
     }
-    if (invitation.status !== 'pending') {
-      throw new BadRequestException(`This invitation has already been ${invitation.status}`);
+    // Allow verification if invitation is still pending (OTP sent) or already in otp_sent state
+    if (invitation.status !== 'pending' && invitation.status !== 'otp_sent') {
+      throw new BadRequestException(`Cannot verify OTP – invitation status is ${invitation.status}`);
     }
     return {
       id: invitation.id,
@@ -72,8 +73,8 @@ export class EmployeeInvitationsService {
     if (!invitation) {
       throw new NotFoundException('Invalid or expired employee invitation link');
     }
-    // Allow if invitation is pending or OTP already sent
-    if (invitation.status !== 'pending' && invitation.status !== 'otp_sent') {
+    // Allow only when invitation is still pending (no OTP sent yet or still pending)
+    if (invitation.status !== 'pending') {
       throw new BadRequestException(`This invitation has already been ${invitation.status}`);
     }
 
@@ -106,8 +107,7 @@ export class EmployeeInvitationsService {
     invitation.zipcode = dto.zipcode;
     invitation.password = hashedPassword;
     
-    // Mark OTP sent status
-    invitation.status = 'otp_sent';
+    // Do NOT change invitation status here; it stays 'pending' until OTP verification
     await this.invitationRepo.save(invitation);
 
     // Generate and send OTP

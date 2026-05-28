@@ -149,42 +149,47 @@ export class EmployeeInvitationsService {
       throw new BadRequestException(`This invitation has already been ${invitation.status}`);
     }
 
-    if (!invitation.shelterId) {
-      throw new BadRequestException('Shelter ID is missing for this invitation.');
-    }
+
     // Success! Update invitation status to 'submitted'
     invitation.mobileVerified = true;
     invitation.status = 'submitted';
     await this.invitationRepo.save(invitation);
 
     // Create Employee in DB
-    const employee = await this.employeeRepo.save(
-      this.employeeRepo.create({
+      // Build employee data, only include shelterId if present (DB column is NOT NULL)
+      const employeeData: any = {
         fullName: `${invitation.firstName} ${invitation.lastName}`.trim(),
         email: invitation.invitedEmail,
         phone: invitation.mobile,
         countryCode: invitation.countryCode || '+1',
         mobileNumber: invitation.mobile,
         mobileCountryCode: invitation.countryCode || '+1',
-        shelterId: invitation.shelterId,
         companyId: invitation.companyId || undefined,
         status: 'active',
         password: invitation.password,
         role: 'staff',
         isActive: true,
-      }),
-    );
+      };
+        if (invitation.shelterId) {
+          employeeData.shelterId = invitation.shelterId;
+        }
+        // shelterId optional; if missing, not set
+      const employee = await this.employeeRepo.save(this.employeeRepo.create(employeeData));
 
     // Create AuthUser in DB so they can authenticate
-    const authUser = await this.authUserRepo.save(
-      this.authUserRepo.create({
+      // Build auth user data, shelterId required for auth records
+      const authUserData: any = {
         email: invitation.invitedEmail,
         password: invitation.password, // already hashed
         role: 'staff',
         isActive: true,
-        shelterId: invitation.shelterId,
-      }),
-    );
+      };
+      if (invitation.shelterId) {
+        authUserData.shelterId = invitation.shelterId;
+      } else {
+        throw new BadRequestException('Shelter ID is required to create auth user.');
+      }
+      const authUser = await this.authUserRepo.save(this.authUserRepo.create(authUserData));
 
     this.otpStore.delete(dto.token);
     this.logger.log(

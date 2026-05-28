@@ -35,7 +35,7 @@ export class Employee {
   @Column({ nullable: true, type: 'int' })
   sex?: number;
 
-  @Column()
+    @Column({ nullable: true })
   shelterId: string;
 
   /** Company that owns this employee's shelter (denormalised for fast company-scoped queries) */

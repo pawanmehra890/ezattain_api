@@ -117,12 +117,17 @@ export class EmployeeInvitationsService {
       expiresAt: Date.now() + this.OTP_EXPIRY_MS,
     });
 
+    // Send OTP via SMS
     const fullPhone = `${invitation.countryCode}${invitation.mobile}`.trim();
     const smsResult = await this.smsService.sendLoginOtp(fullPhone, otp);
     if (!smsResult.success) {
       this.otpStore.delete(dto.token);
       throw new BadRequestException(smsResult.error || 'Failed to send OTP SMS');
     }
+
+    // After OTP is sent, mark invitation as otp_sent
+    invitation.status = 'otp_sent';
+    await this.invitationRepo.save(invitation);
 
     this.logger.log(`Employee invitation OTP sent to ${fullPhone}: ${otp}`);
     return {

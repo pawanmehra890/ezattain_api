@@ -130,8 +130,11 @@ export class AttendanceCronService {
       let url = '';
       try {
         url = `${baseUrl}/getCardRecord?apiToken=${finalApiToken}&cusId=${finalCustomerId}&startdate=${currentDate}&enddate=${endDate}&pageNum=${pageNum}&limit=${pageLimit}&queryPic=0`;
-        console.log('url>>>>>>>>>>', url)
+        console.log('-----------------', url)
         const response = await firstValueFrom(this.httpService.get<YunattApiResponse>(url));
+        console.log('---------------', response);
+
+        
         const pageEndTime = Date.now();
         await this.yunattLogger.log({
           module: this.MODULE, shelterId, userId,

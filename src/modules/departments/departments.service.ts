@@ -22,7 +22,6 @@ export class DepartmentsService {
     ) { }
 
     async create(createDepartmentDto: CreateDepartmentDto, shelterId?: string, user?: JwtUserLike) {
-        if (createDepartmentDto.phone) createDepartmentDto.phone = createDepartmentDto.phone.replace(/-/g, '');
         const companyId = await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId);
         if (createDepartmentDto.id) {
             const existing = await this.departmentRepo.findOne({ where: { departmentId: Number(createDepartmentDto.id) } });
@@ -49,11 +48,6 @@ export class DepartmentsService {
     async bulkCreate(bulkCreateDto: BulkCreateDepartmentDto, shelterId?: string, user?: JwtUserLike) {
         const results = { created: 0, updated: 0, deleted: 0, errors: [] as string[] };
         if (!bulkCreateDto.rows.length) return { message: 'No records to process', results };
-
-        bulkCreateDto.rows.forEach(r => {
-            if (r.phone) r.phone = r.phone.replace(/-/g, '');
-        });
-
         const companyId = await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId);
 
         // Delete existing records that share the same (name, shelterId) as incoming synced rows
@@ -136,15 +130,10 @@ export class DepartmentsService {
     }
 
     async findAll(shelterId?: string, companyId?: string) {
-        if (shelterId) {
-            return this.departmentRepo.find({
-                where: { shelterId, departmentId: Not(IsNull()) },
-                order: { name: 'ASC' },
-            });
-        }
-
         if (companyId) {
-            // Company users (no facility selected): own rows + synced rows for their shelters' customer IDs
+            // Company users see:
+            // 1. Departments they created directly (companyId matches)
+            // 2. Departments whose customerId matches any shelter that belongs to this company
             const companyShelters = await this.shelterRepo.find({
                 where: { companyId },
                 select: ['customerId'],
@@ -167,10 +156,12 @@ export class DepartmentsService {
             return qb.orderBy('d.name', 'ASC').getMany();
         }
 
-        return this.departmentRepo.find({
-            where: { departmentId: Not(IsNull()) },
-            order: { name: 'ASC' },
-        });
+        const where: any = {};
+        if (shelterId) {
+            where.shelterId = shelterId;
+        }
+        where.customerId = Not(IsNull());
+        return this.departmentRepo.find({ where, order: { name: 'ASC' } });
     }
 
     /**
@@ -301,7 +292,7 @@ export class DepartmentsService {
             const dept = this.departmentRepo.create({
                 name: row.name,
                 code: row.code ?? undefined,
-                phone: row.phone ? row.phone.replace(/-/g, '') : undefined,
+                phone: row.phone ?? undefined,
                 remark: row.remark ?? undefined,
                 shelterId: dto.facilityId,
                 companyId,
@@ -347,8 +338,6 @@ export class DepartmentsService {
             throw new ForbiddenException('Synced departments cannot be edited');
         }
 
-        if (dto.phone) dto.phone = dto.phone.replace(/-/g, '');
-
         dept.name = dto.name;
         dept.code = dto.code ?? dept.code;
         dept.phone = dto.phone ?? dept.phone;
@@ -362,6 +351,9 @@ export class DepartmentsService {
             data: updated,
         };
     }
+}
+        };
+    }
 
     /**
      * Delete a pending (not-yet-synced) department created by the company user.
@@ -369,28 +361,28 @@ export class DepartmentsService {
      * Synced departments (departmentId is set) cannot be deleted.
      */
     async companyDeleteDepartment(
-        id: string,
-        companyId: string,
-    ): Promise<{ statusCode: number; message: string }> {
-        const dept = await this.departmentRepo.findOne({ where: { id } });
+    id: string,
+    companyId: string,
+): Promise < { statusCode: number; message: string } > {
+    const dept = await this.departmentRepo.findOne({ where: { id } });
 
-        if (!dept) {
-            throw new NotFoundException('Department not found');
-        }
+    if(!dept) {
+        throw new NotFoundException('Department not found');
+    }
 
-        if (dept.companyId !== companyId) {
-            throw new ForbiddenException('You do not have permission to delete this department');
-        }
+        if(dept.companyId !== companyId) {
+    throw new ForbiddenException('You do not have permission to delete this department');
+}
 
-        if (dept.departmentId != null) {
-            throw new ForbiddenException('Synced departments cannot be deleted');
-        }
+if (dept.departmentId != null) {
+    throw new ForbiddenException('Synced departments cannot be deleted');
+}
 
-        await this.departmentRepo.remove(dept);
+await this.departmentRepo.remove(dept);
 
-        return {
-            statusCode: 200,
-            message: 'Department deleted successfully',
-        };
+return {
+    statusCode: 200,
+    message: 'Department deleted successfully',
+};
     }
 }

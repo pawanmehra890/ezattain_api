@@ -70,7 +70,6 @@ export class AuthService {
     }
 
     async signup(dto: SignupDto): Promise<Omit<AuthUser, 'password'>> {
-        if (dto.mobileNumber) dto.mobileNumber = dto.mobileNumber.replace(/-/g, '');
         const existing = await this.userRepo.findOne({ where: { email: dto.email } });
         if (existing) throw new ConflictException(`An account with email "${dto.email}" already exists`);
 
@@ -162,43 +161,16 @@ export class AuthService {
         return phone.replace(/\D/g, '');
     }
 
-    private normalizeCountryCode(countryCode?: string): string {
-        const raw = (countryCode || '+1').trim();
-        if (!raw) return '+1';
-        return raw.startsWith('+') ? raw : `+${raw.replace(/\D/g, '')}`;
-    }
-
-    private normalizeLocalPhone(phone?: string, countryCode?: string): string {
-        let digits = (phone || '').replace(/\D/g, '');
-        const codeDigits = this.normalizeCountryCode(countryCode).replace(/\D/g, '');
-        if (codeDigits && digits.startsWith(codeDigits) && digits.length > 10) {
-            digits = digits.slice(codeDigits.length);
-        }
-        return digits;
-    }
-
-    private normalizePhoneFields(phone?: string, countryCode?: string): { phone: string; countryCode: string } {
-        const normalizedCountryCode = this.normalizeCountryCode(countryCode);
-        const normalizedPhone = this.normalizeLocalPhone(phone, normalizedCountryCode);
-        return { phone: normalizedPhone, countryCode: normalizedCountryCode };
-    }
-
-    private formatFullPhone(phone?: string, countryCode?: string): string {
-        const { phone: localPhone, countryCode: code } = this.normalizePhoneFields(phone, countryCode);
-        return `${code}${localPhone}`;
-    }
-
-    private async findCompanyByMobile(mobileNumber: string, countryCode?: string): Promise<AuthUser | null> {
-        const normalized = this.normalizePhoneFields(mobileNumber, countryCode);
-        const digits = normalized.phone;
-        const code = normalized.countryCode;
+    private async findCompanyByMobile(mobileNumber: string): Promise<AuthUser | null> {
+        const digits = this.normalizePhoneDigits(mobileNumber);
         if (!digits) return null;
 
         const companies = await this.userRepo.find({ where: { role: 'company' } });
         return companies.find((u) => {
             if (!u.mobileNumber) return false;
-            const stored = this.normalizePhoneFields(u.mobileNumber, u.countryCode);
-            return stored.phone === digits && stored.countryCode === code;
+            const stored = this.normalizePhoneDigits(u.mobileNumber);
+            if (!stored) return false;
+            return stored === digits || stored.endsWith(digits) || digits.endsWith(stored);
         }) ?? null;
     }
 
@@ -223,10 +195,7 @@ export class AuthService {
             authUser = await this.userRepo.findOne({ where: { email, role: 'company' } });
         } else {
             if (!dto.mobileNumber?.trim()) throw new BadRequestException('Mobile number is required');
-            const normalized = this.normalizePhoneFields(dto.mobileNumber.trim(), dto.countryCode);
-            dto.mobileNumber = normalized.phone;
-            dto.countryCode = normalized.countryCode;
-            authUser = await this.findCompanyByMobile(dto.mobileNumber, dto.countryCode);
+            authUser = await this.findCompanyByMobile(dto.mobileNumber.trim());
         }
 
         if (!authUser) throw new UnauthorizedException('Invalid credentials');
@@ -265,7 +234,7 @@ export class AuthService {
         const userName = [authUser.firstName, authUser.lastName].filter(Boolean).join(' ') || user.email;
 
         if (dto.loginMethod === 'mobile') {
-            const smsTo = this.formatFullPhone(authUser.mobileNumber, authUser.countryCode);
+            const smsTo = dto.mobileNumber?.trim() || authUser.mobileNumber!;
             const smsResult = await this.smsService.sendLoginOtp(smsTo, otp);
             if (!smsResult.success) {
                 throw new BadRequestException(smsResult.error || 'Failed to send OTP SMS');
@@ -276,8 +245,7 @@ export class AuthService {
                 email: user.email,
                 role: 'company',
                 channel: 'sms',
-                mobileNumber: authUser.mobileNumber,
-                countryCode: authUser.countryCode || '+1',
+                mobileNumber: smsTo,
                 expiresIn: '2 minutes',
             };
         }
@@ -328,63 +296,6 @@ export class AuthService {
         return { data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
     }
 
-    private async findCompanyRegistrationForUser(user: AuthUser): Promise<CompanyRegistrationRequest | null> {
-        let registration = await this.companyRegistrationRepo.findOne({
-            where: { authUserId: user.id, status: 'activated' },
-        });
-        if (registration) return registration;
-
-        registration = await this.companyRegistrationRepo.findOne({
-            where: { email: user.email, status: 'activated' },
-        });
-        if (registration) {
-            if (!registration.authUserId) {
-                registration.authUserId = user.id;
-                await this.companyRegistrationRepo.save(registration);
-            }
-            return registration;
-        }
-
-        registration = await this.companyRegistrationRepo.findOne({
-            where: { email: user.email },
-            order: { createdAt: 'DESC' },
-        });
-        if (registration && registration.status !== 'rejected') {
-            registration.authUserId = user.id;
-            registration.status = 'activated';
-            registration.activatedAt = registration.activatedAt ?? new Date();
-            await this.companyRegistrationRepo.save(registration);
-            return registration;
-        }
-
-        return null;
-    }
-
-    private async ensureCompanyRegistration(
-        user: AuthUser,
-        companyName: string,
-        companyAddress: string,
-    ): Promise<CompanyRegistrationRequest> {
-        const existing = await this.findCompanyRegistrationForUser(user);
-        if (existing) return existing;
-
-        return this.companyRegistrationRepo.save(this.companyRegistrationRepo.create({
-            firstName: user.firstName || 'Company',
-            lastName: user.lastName || 'User',
-            email: user.email,
-            mobileNumber: user.mobileNumber || '',
-            countryCode: user.countryCode || '+1',
-            companyName,
-            companyAddress,
-            country: 'United States',
-            state: 'N/A',
-            city: 'N/A',
-            status: 'activated',
-            authUserId: user.id,
-            activatedAt: new Date(),
-        }));
-    }
-
     async getAdminData(email: string) {
         const user = await this.userRepo.findOne({ where: { email } });
         if (!user) throw new UnauthorizedException('User not found');
@@ -393,7 +304,9 @@ export class AuthService {
         let companyName: string | null = null;
         let companyAddress: string | null = null;
         if (user.role === 'company') {
-            const registration = await this.findCompanyRegistrationForUser(user);
+            const registration = await this.companyRegistrationRepo.findOne({
+                where: { authUserId: user.id, status: 'activated' },
+            });
             companyName = registration?.companyName ?? null;
             companyAddress = registration?.companyAddress ?? null;
         }
@@ -406,7 +319,6 @@ export class AuthService {
             firstName: user.firstName,
             lastName: user.lastName,
             mobileNumber: user.mobileNumber,
-            countryCode: user.countryCode || '+1',
             timezone: user.timezone,
             profilePicture: user.profilePicture,
             companyName,
@@ -421,14 +333,7 @@ export class AuthService {
         if (!user) throw new UnauthorizedException('User not found');
         if (dto.firstName !== undefined) user.firstName = dto.firstName;
         if (dto.lastName !== undefined) user.lastName = dto.lastName;
-        if (dto.mobileNumber !== undefined || dto.countryCode !== undefined) {
-            const normalized = this.normalizePhoneFields(
-                dto.mobileNumber ?? user.mobileNumber,
-                dto.countryCode ?? user.countryCode,
-            );
-            user.mobileNumber = normalized.phone;
-            user.countryCode = normalized.countryCode;
-        }
+        if (dto.mobileNumber !== undefined) user.mobileNumber = dto.mobileNumber;
         if (dto.timezone !== undefined) user.timezone = dto.timezone;
         if (dto.profilePicture !== undefined) user.profilePicture = dto.profilePicture;
         await this.userRepo.save(user);
@@ -436,28 +341,29 @@ export class AuthService {
         let companyName: string | null = null;
         let companyAddress: string | null = null;
         if (user.role === 'company' && (dto.companyName !== undefined || dto.companyAddress !== undefined)) {
-            const name = dto.companyName?.trim() ?? '';
-            const address = dto.companyAddress?.trim() ?? '';
-            if (dto.companyName !== undefined && !name) {
-                throw new BadRequestException('Company name is required');
-            }
-            if (dto.companyAddress !== undefined && !address) {
-                throw new BadRequestException('Company address is required');
-            }
-
-            let registration = await this.findCompanyRegistrationForUser(user);
+            const registration = await this.companyRegistrationRepo.findOne({
+                where: { authUserId: user.id, status: 'activated' },
+            });
             if (!registration) {
-                registration = await this.ensureCompanyRegistration(user, name, address);
-            } else {
-                if (dto.companyName !== undefined) registration.companyName = name;
-                if (dto.companyAddress !== undefined) registration.companyAddress = address;
-                if (!registration.authUserId) registration.authUserId = user.id;
-                await this.companyRegistrationRepo.save(registration);
+                throw new BadRequestException('Company registration record not found');
             }
+            if (dto.companyName !== undefined) {
+                const trimmed = dto.companyName.trim();
+                if (!trimmed) throw new BadRequestException('Company name is required');
+                registration.companyName = trimmed;
+            }
+            if (dto.companyAddress !== undefined) {
+                const trimmed = dto.companyAddress.trim();
+                if (!trimmed) throw new BadRequestException('Company address is required');
+                registration.companyAddress = trimmed;
+            }
+            await this.companyRegistrationRepo.save(registration);
             companyName = registration.companyName;
             companyAddress = registration.companyAddress;
         } else if (user.role === 'company') {
-            const registration = await this.findCompanyRegistrationForUser(user);
+            const registration = await this.companyRegistrationRepo.findOne({
+                where: { authUserId: user.id, status: 'activated' },
+            });
             companyName = registration?.companyName ?? null;
             companyAddress = registration?.companyAddress ?? null;
         }
@@ -467,7 +373,6 @@ export class AuthService {
             firstName: user.firstName,
             lastName: user.lastName,
             mobileNumber: user.mobileNumber,
-            countryCode: user.countryCode || '+1',
             timezone: user.timezone,
             profilePicture: user.profilePicture,
             companyName,
@@ -500,8 +405,8 @@ export class AuthService {
         return { mfaEnabled, message: `MFA has been ${mfaEnabled ? 'enabled' : 'disabled'} successfully` };
     }
 
-    private generateOtp(): string { 
-        return "123456"; 
+    private generateOtp(): string {
+        return "123456";
         //return Math.floor(100000 + Math.random() * 900000).toString(); 
     }
     private cleanupExpiredOtps() { const now = Date.now(); for (const [key, data] of this.otpStore.entries()) { if (data.expiresAt < now) this.otpStore.delete(key); } }
@@ -641,7 +546,6 @@ export class AuthService {
     // ─── Team Members ──────────────────────────────────────────────────────────
 
     async createTeamMember(dto: CreateTeamMemberDto): Promise<Omit<AuthUser, 'password'>> {
-        if (dto.mobileNumber) dto.mobileNumber = dto.mobileNumber.replace(/-/g, '');
         const existing = await this.userRepo.findOne({ where: { email: dto.email } });
         if (existing) throw new ConflictException(`A user with email "${dto.email}" already exists`);
         const hashed = await bcrypt.hash(dto.password, 10);
@@ -669,7 +573,6 @@ export class AuthService {
     }
 
     async updateTeamMember(id: string, dto: UpdateTeamMemberDto): Promise<Omit<AuthUser, 'password'>> {
-        if (dto.mobileNumber) dto.mobileNumber = dto.mobileNumber.replace(/-/g, '');
         const member = await this.userRepo.findOne({ where: { id, role: 'team_member' } });
         if (!member) throw new NotFoundException(`Team member with id "${id}" not found`);
         if (dto.password) {
@@ -705,7 +608,6 @@ export class AuthService {
             lastName: row.lastName,
             email: row.email,
             mobileNumber: row.mobileNumber,
-            countryCode: row.countryCode || '+1',
             companyName: row.companyName,
             companyAddress: row.companyAddress,
             country: row.country,
@@ -738,9 +640,6 @@ export class AuthService {
     }
 
     async sendCompanyRegistrationOtp(dto: CompanyRegisterDto) {
-        const normalized = this.normalizePhoneFields(dto.mobileNumber, dto.countryCode);
-        dto.mobileNumber = normalized.phone;
-        dto.countryCode = normalized.countryCode;
         const email = this.normalizeEmail(dto.email);
         await this.assertEmailAvailableForCompanyRegistration(email);
 
@@ -754,26 +653,21 @@ export class AuthService {
             expiresAt: Date.now() + this.SHORT_OTP_EXPIRY_TIME,
         });
 
-        const smsTo = this.formatFullPhone(dto.mobileNumber, dto.countryCode);
-        const smsResult = await this.smsService.sendLoginOtp(smsTo, otp);
+        const smsResult = await this.smsService.sendLoginOtp(mobileNumber, otp);
         if (!smsResult.success) {
             this.companyRegistrationOtpStore.delete(key);
             throw new BadRequestException(smsResult.error || 'Failed to send OTP SMS');
         }
 
-        this.logger.log(`Company registration OTP sent to ${smsTo}: ${otp}`);
+        this.logger.log(`Company registration OTP sent to ${mobileNumber}: ${otp}`);
         return {
             message: 'OTP has been sent to your mobile number. Enter it to complete registration.',
             mobileNumber,
-            countryCode: dto.countryCode,
             expiresIn: '2 minutes',
         };
     }
 
     async registerCompanyRequest(dto: CompanyRegisterVerifyDto) {
-        const normalized = this.normalizePhoneFields(dto.mobileNumber, dto.countryCode);
-        dto.mobileNumber = normalized.phone;
-        dto.countryCode = normalized.countryCode;
         const email = this.normalizeEmail(dto.email);
         await this.assertEmailAvailableForCompanyRegistration(email);
 
@@ -784,7 +678,6 @@ export class AuthService {
             lastName: dto.lastName.trim(),
             email,
             mobileNumber: dto.mobileNumber.trim(),
-            countryCode: dto.countryCode,
             companyName: dto.companyName.trim(),
             companyAddress: dto.companyAddress.trim(),
             country: dto.country.trim(),
@@ -931,7 +824,6 @@ export class AuthService {
             lastName: row.lastName,
             email: row.email,
             mobileNumber: row.mobileNumber,
-            countryCode: row.countryCode || '+1',
             companyName: row.companyName,
             companyAddress: row.companyAddress,
             country: row.country,
@@ -955,7 +847,6 @@ export class AuthService {
             firstName: row.firstName,
             lastName: row.lastName,
             mobileNumber: row.mobileNumber,
-            countryCode: row.countryCode || '+1',
             isActive: true,
             hasPlan: false,
         }));
@@ -985,5 +876,107 @@ export class AuthService {
             throw new BadRequestException('This activation link has expired. Please contact support.');
         }
         return row;
+    }
+}
+const row = await this.companyRegistrationRepo.findOne({ where: { id } });
+if (!row) throw new NotFoundException('Registration request not found');
+return { data: this.mapCompanyRegistration(row) };
+    }
+
+    async approveCompanyRegistration(id: string, adminUserId: string) {
+    const row = await this.companyRegistrationRepo.findOne({ where: { id } });
+    if (!row) throw new NotFoundException('Registration request not found');
+    if (row.status === 'activated') {
+        throw new BadRequestException('This company registration is already activated');
+    }
+    if (row.status === 'rejected') {
+        throw new BadRequestException('This registration request was rejected');
+    }
+
+    await this.assertEmailAvailableForCompanyRegistration(row.email, row.id);
+
+    const token = randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+    row.status = 'approved';
+    row.approvedAt = new Date();
+    row.approvedBy = adminUserId;
+    row.activationToken = token;
+    row.activationTokenExpiresAt = expiresAt;
+
+    const saved = await this.companyRegistrationRepo.save(row);
+    const frontendUrl = (this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3000').replace(/\/$/, '');
+    const activationUrl = `${frontendUrl}/signup/activate?token=${token}`;
+    const userName = `${saved.firstName} ${saved.lastName}`.trim();
+
+    await this.emailService.sendCompanyActivationEmail(saved.email, userName, saved.companyName, activationUrl);
+
+    return {
+        message: 'Company approved. Activation email sent.',
+        data: this.mapCompanyRegistration(saved),
+    };
+}
+
+    async getCompanyActivationDetails(token: string) {
+    const row = await this.findValidActivationRequest(token);
+    return {
+        firstName: row.firstName,
+        lastName: row.lastName,
+        email: row.email,
+        mobileNumber: row.mobileNumber,
+        countryCode: row.countryCode || '+1',
+        companyName: row.companyName,
+        companyAddress: row.companyAddress,
+        country: row.country,
+        state: row.state,
+        city: row.city,
+    };
+}
+
+    async activateCompanyAccount(token: string, dto: CompanyActivateDto) {
+    const row = await this.findValidActivationRequest(token);
+    await this.assertEmailAvailableForCompanyRegistration(row.email, row.id);
+
+    const passwordError = validateActivationPasswordPolicy(dto.password);
+    if (passwordError) throw new BadRequestException(passwordError);
+
+    const hashedPassword = await bcrypt.hash(dto.password, 10);
+    const user = await this.userRepo.save(this.userRepo.create({
+        email: row.email,
+        password: hashedPassword,
+        role: 'company',
+        firstName: row.firstName,
+        lastName: row.lastName,
+        mobileNumber: row.mobileNumber,
+        countryCode: row.countryCode || '+1',
+        isActive: true,
+        hasPlan: false,
+    }));
+
+    row.status = 'activated';
+    row.activatedAt = new Date();
+    row.authUserId = user.id;
+    row.activationToken = undefined;
+    row.activationTokenExpiresAt = undefined;
+    await this.companyRegistrationRepo.save(row);
+
+    const { password: _, ...result } = user;
+    return {
+        message: 'Account activated successfully. You can now log in.',
+        user: result,
+    };
+}
+
+    private async findValidActivationRequest(token: string): Promise < CompanyRegistrationRequest > {
+    if(!token?.trim()) throw new BadRequestException('Activation token is required');
+const row = await this.companyRegistrationRepo.findOne({ where: { activationToken: token.trim() } });
+if (!row) throw new NotFoundException('Invalid or expired activation link');
+if (row.status !== 'approved') {
+    throw new BadRequestException('This activation link is no longer valid');
+}
+if (row.activationTokenExpiresAt && row.activationTokenExpiresAt.getTime() < Date.now()) {
+    throw new BadRequestException('This activation link has expired. Please contact support.');
+}
+return row;
     }
 }

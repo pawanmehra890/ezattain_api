@@ -26,50 +26,17 @@ export class EmployeesService {
     private readonly emailService: EmailService,
   ) { }
 
-  private normalizeCountryCode(countryCode?: string): string {
-    const raw = (countryCode || '+1').trim();
-    if (!raw) return '+1';
-    return raw.startsWith('+') ? raw : `+${raw.replace(/\D/g, '')}`;
-  }
-
-  private normalizeLocalPhone(phone?: string, countryCode?: string): string {
-    let digits = (phone || '').replace(/\D/g, '');
-    const codeDigits = this.normalizeCountryCode(countryCode).replace(/\D/g, '');
-    if (codeDigits && digits.startsWith(codeDigits) && digits.length > 10) {
-      digits = digits.slice(codeDigits.length);
-    }
-    return digits;
-  }
-
-  private normalizePhoneFields(phone?: string, countryCode?: string): { phone: string; countryCode: string } {
-    const normalizedCountryCode = this.normalizeCountryCode(countryCode);
-    const normalizedPhone = this.normalizeLocalPhone(phone, normalizedCountryCode);
-    return { phone: normalizedPhone, countryCode: normalizedCountryCode };
-  }
-
-  private formatFullPhone(phone?: string, countryCode?: string): string {
-    const { phone: localPhone, countryCode: code } = this.normalizePhoneFields(phone, countryCode);
-    return `${code}${localPhone}`;
-  }
-
   async create(createEmployeeDto: CreateEmployeeDto, shelterId: string, user?: { role?: string; userId?: string }) {
     if (!shelterId) throw new BadRequestException('Shelter ID is required.');
 
     const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
     if (!shelter) throw new NotFoundException(`Shelter with ID ${shelterId} not found`);
 
-    if (createEmployeeDto.phone) createEmployeeDto.phone = createEmployeeDto.phone.replace(/-/g, '');
-    const normalizedPhone = this.normalizePhoneFields(createEmployeeDto.phone, createEmployeeDto.countryCode);
-    createEmployeeDto.phone = normalizedPhone.phone;
-    createEmployeeDto.countryCode = normalizedPhone.countryCode;
-
     const dupEmail = await this.employeeRepo.findOne({ where: { email: createEmployeeDto.email, shelterId } });
     if (dupEmail) throw new ConflictException(`Employee with email ${createEmployeeDto.email} already exists in this shelter`);
 
-    const dupPhone = await this.employeeRepo.findOne({
-      where: { phone: createEmployeeDto.phone, countryCode: createEmployeeDto.countryCode, shelterId },
-    });
-    if (dupPhone) throw new ConflictException(`Employee with phone ${this.formatFullPhone(createEmployeeDto.phone, createEmployeeDto.countryCode)} already exists in this shelter`);
+    const dupPhone = await this.employeeRepo.findOne({ where: { phone: createEmployeeDto.phone, shelterId } });
+    if (dupPhone) throw new ConflictException(`Employee with phone ${createEmployeeDto.phone} already exists in this shelter`);
 
     const existingUser = await this.authUserRepo.findOne({ where: { email: createEmployeeDto.email } });
     if (existingUser) throw new ConflictException(`User with email ${createEmployeeDto.email} already exists`);
@@ -92,7 +59,6 @@ export class EmployeesService {
       fullName: createEmployeeDto.fullName,
       email: createEmployeeDto.email,
       phone: createEmployeeDto.phone,
-      countryCode: createEmployeeDto.countryCode,
       department: createEmployeeDto.department,
       sex: createEmployeeDto.sex,
       shelterId,
@@ -119,7 +85,7 @@ export class EmployeesService {
     this.emailService.sendAccountCredentialsEmail(
       createEmployeeDto.email, createEmployeeDto.fullName,
       createEmployeeDto.email, createEmployeeDto.password, 'created', 'employee',
-      { phone: this.formatFullPhone(createEmployeeDto.phone, createEmployeeDto.countryCode), department: departmentName || createEmployeeDto.department, sex: createEmployeeDto.sex, status: createEmployeeDto.status || 'active' },
+      { phone: createEmployeeDto.phone, department: departmentName || createEmployeeDto.department, sex: createEmployeeDto.sex, status: createEmployeeDto.status || 'active' },
       shelterObj?.fromEmail, shelterObj?.fromName,
     ).catch(error => this.logger.error(`Error sending email: ${error.message}`));
 
@@ -219,10 +185,10 @@ export class EmployeesService {
     return { data, total, page, limit };
   }
 
-  async getActiveEmployeeEmails(shelterId?: string): Promise<{ employees: Array<{ email: string; fullName: string; shelterId: string; phone?: string; countryCode?: string }>; count: number }> {
+  async getActiveEmployeeEmails(shelterId?: string): Promise<{ employees: Array<{ email: string; fullName: string; shelterId: string }>; count: number }> {
     try {
       const qb = this.employeeRepo.createQueryBuilder('e')
-        .select(['e.email', 'e.fullName', 'e.shelterId', 'e.phone', 'e.countryCode'])
+        .select(['e.email', 'e.fullName', 'e.shelterId', 'e.phone'])
         .where('e.isDeleted = false')
         .andWhere('e.isActive = true');
       if (shelterId) qb.andWhere('e.shelterId = :shelterId', { shelterId });
@@ -232,8 +198,7 @@ export class EmployeesService {
         email: e.email,
         fullName: e.fullName || '',
         shelterId: e.shelterId || '',
-        phone: e.phone || undefined,
-        countryCode: e.countryCode || '+1',
+        phone: e.phone || '',
       }));
       return { employees: list, count: list.length };
     } catch (error: any) {
@@ -288,47 +253,19 @@ export class EmployeesService {
     if (employee.isDeleted) throw new BadRequestException('Employee account is deleted');
     if (!employee.isActive) throw new BadRequestException('Employee account is inactive');
 
-    if (updateProfileDto.phone !== undefined || updateProfileDto.countryCode !== undefined) {
-      const normalizedPhone = this.normalizePhoneFields(
-        updateProfileDto.phone ?? employee.phone,
-        updateProfileDto.countryCode ?? employee.countryCode,
-      );
-      updateProfileDto.phone = normalizedPhone.phone;
-      updateProfileDto.countryCode = normalizedPhone.countryCode;
-    }
-    if (updateProfileDto.mobileNumber !== undefined || updateProfileDto.mobileCountryCode !== undefined) {
-      const normalizedMobile = this.normalizePhoneFields(
-        updateProfileDto.mobileNumber ?? employee.mobileNumber,
-        updateProfileDto.mobileCountryCode ?? employee.mobileCountryCode,
-      );
-      updateProfileDto.mobileNumber = normalizedMobile.phone;
-      updateProfileDto.mobileCountryCode = normalizedMobile.countryCode;
-    }
-
     if (updateProfileDto.email && updateProfileDto.email !== employee.email) {
       const dup = await this.employeeRepo.findOne({ where: { email: updateProfileDto.email, shelterId: employee.shelterId } });
       if (dup && dup.id !== employee.id) throw new ConflictException(`Employee with email ${updateProfileDto.email} already exists`);
       const authDup = await this.authUserRepo.findOne({ where: { email: updateProfileDto.email } });
       if (authDup) throw new ConflictException(`User with email ${updateProfileDto.email} already exists`);
     }
-    if (
-      (updateProfileDto.phone && updateProfileDto.phone !== employee.phone) ||
-      (updateProfileDto.countryCode && updateProfileDto.countryCode !== employee.countryCode)
-    ) {
-      const dup = await this.employeeRepo.findOne({
-        where: {
-          phone: updateProfileDto.phone ?? employee.phone,
-          countryCode: updateProfileDto.countryCode ?? employee.countryCode,
-          shelterId: employee.shelterId,
-        },
-      });
-      if (dup && dup.id !== employee.id) {
-        throw new ConflictException(`Employee with phone ${this.formatFullPhone(updateProfileDto.phone ?? employee.phone, updateProfileDto.countryCode ?? employee.countryCode)} already exists`);
-      }
+    if (updateProfileDto.phone && updateProfileDto.phone !== employee.phone) {
+      const dup = await this.employeeRepo.findOne({ where: { phone: updateProfileDto.phone, shelterId: employee.shelterId } });
+      if (dup && dup.id !== employee.id) throw new ConflictException(`Employee with phone ${updateProfileDto.phone} already exists`);
     }
 
     const updateData: any = {};
-    ['fullName','email','phone','countryCode','department','sex','status','profilePicture','firstName','lastName','mobileNumber','mobileCountryCode'].forEach(f => {
+    ['fullName', 'email', 'phone', 'department', 'sex', 'status', 'profilePicture', 'firstName', 'lastName', 'mobileNumber'].forEach(f => {
       if ((updateProfileDto as any)[f] !== undefined) updateData[f] = (updateProfileDto as any)[f];
     });
 
@@ -377,15 +314,10 @@ export class EmployeesService {
         const row = data[i] as any;
         const rowNumber = i + 2;
         try {
-          let phoneVal = row['Phone'] || row['phone'] || '';
-          const countryCodeVal = row['Country Code'] || row['countryCode'] || row['country_code'] || '+1';
-          const normalizedPhone = this.normalizePhoneFields(String(phoneVal), String(countryCodeVal));
-
           const employeeData: CreateEmployeeDto = {
             fullName: row['Full Name'] || row['fullName'] || '',
             email: row['Email'] || row['email'] || '',
-            phone: normalizedPhone.phone,
-            countryCode: normalizedPhone.countryCode,
+            phone: row['Phone'] || row['phone'] || '',
             department: row['Department'] || row['department'] || undefined,
             sex: row['Sex'] !== undefined ? parseInt(row['Sex']) : undefined,
             status: row['Status'] || row['status'] || 'active',
@@ -397,23 +329,13 @@ export class EmployeesService {
 
           const existing = await this.employeeRepo.createQueryBuilder('e')
             .where('e.shelterId = :shelterId', { shelterId })
-            .andWhere('(e.email = :email OR (e.phone = :phone AND e.countryCode = :countryCode))', {
-              email: employeeData.email,
-              phone: employeeData.phone,
-              countryCode: employeeData.countryCode,
-            })
+            .andWhere('(e.email = :email OR e.phone = :phone)', { email: employeeData.email, phone: employeeData.phone })
             .getOne();
           if (existing) { results.errors.push(`Row ${rowNumber}: Employee already exists`); results.skipped++; continue; }
 
           const hashedPassword = await bcrypt.hash(employeeData.password, 10);
           await this.authUserRepo.save(this.authUserRepo.create({ email: employeeData.email, password: hashedPassword, role: 'staff', isActive: true, shelterId }));
-          await this.employeeRepo.save(this.employeeRepo.create({
-            ...employeeData,
-            shelterId,
-            password: hashedPassword,
-            role: 'staff',
-            isActive: true,
-          }));
+          await this.employeeRepo.save(this.employeeRepo.create({ ...employeeData, shelterId, password: hashedPassword, role: 'staff', isActive: true }));
           results.created++;
         } catch (error) {
           results.errors.push(`Row ${rowNumber}: ${error.message}`); results.skipped++;
@@ -433,19 +355,10 @@ export class EmployeesService {
 
     // Capture old state before any mutations (for update email diff)
     const oldData = {
-      email: employee.email, fullName: employee.fullName, phone: employee.phone, countryCode: employee.countryCode,
+      email: employee.email, fullName: employee.fullName, phone: employee.phone,
       department: employee.department, sex: employee.sex, status: employee.status,
       isActive: employee.isActive,
     };
-
-    if (updateEmployeeDto.phone !== undefined || updateEmployeeDto.countryCode !== undefined) {
-      const normalizedPhone = this.normalizePhoneFields(
-        updateEmployeeDto.phone ?? employee.phone,
-        updateEmployeeDto.countryCode ?? employee.countryCode,
-      );
-      updateEmployeeDto.phone = normalizedPhone.phone;
-      updateEmployeeDto.countryCode = normalizedPhone.countryCode;
-    }
 
     if (updateEmployeeDto.email && updateEmployeeDto.email !== employee.email) {
       const dup = await this.employeeRepo.findOne({ where: { email: updateEmployeeDto.email, shelterId: shelterId || employee.shelterId } });
@@ -453,24 +366,13 @@ export class EmployeesService {
       const authDup = await this.authUserRepo.findOne({ where: { email: updateEmployeeDto.email } });
       if (authDup) throw new ConflictException(`User with email ${updateEmployeeDto.email} already exists`);
     }
-    if (updateEmployeeDto.phone && (
-      updateEmployeeDto.phone !== employee.phone ||
-      (updateEmployeeDto.countryCode ?? employee.countryCode) !== employee.countryCode
-    )) {
-      const dup = await this.employeeRepo.findOne({
-        where: {
-          phone: updateEmployeeDto.phone,
-          countryCode: updateEmployeeDto.countryCode ?? employee.countryCode,
-          shelterId: shelterId || employee.shelterId,
-        },
-      });
-      if (dup && dup.id !== id) {
-        throw new ConflictException(`Employee with phone ${this.formatFullPhone(updateEmployeeDto.phone, updateEmployeeDto.countryCode ?? employee.countryCode)} already exists`);
-      }
+    if (updateEmployeeDto.phone && updateEmployeeDto.phone !== employee.phone) {
+      const dup = await this.employeeRepo.findOne({ where: { phone: updateEmployeeDto.phone, shelterId: shelterId || employee.shelterId } });
+      if (dup && dup.id !== id) throw new ConflictException(`Employee with phone ${updateEmployeeDto.phone} already exists`);
     }
 
     const updateData: any = {};
-    ['fullName','email','phone','countryCode','department','sex','status','isActive','customRole'].forEach(f => {
+    ['fullName', 'email', 'phone', 'department', 'sex', 'status', 'isActive', 'customRole'].forEach(f => {
       if ((updateEmployeeDto as any)[f] !== undefined) updateData[f] = (updateEmployeeDto as any)[f];
     });
 
@@ -505,10 +407,7 @@ export class EmployeesService {
     const updatedData = {
       email: updateEmployeeDto.email ?? oldData.email,
       fullName: updateEmployeeDto.fullName ?? oldData.fullName,
-      phone: this.formatFullPhone(
-        updateEmployeeDto.phone ?? oldData.phone,
-        updateEmployeeDto.countryCode ?? oldData.countryCode,
-      ),
+      phone: updateEmployeeDto.phone ?? oldData.phone,
       department: updateEmployeeDto.department ?? oldData.department,
       sex: updateEmployeeDto.sex ?? oldData.sex,
       status: updateEmployeeDto.status ?? oldData.status,
@@ -574,5 +473,97 @@ export class EmployeesService {
       const deptId = e.department !== undefined ? Number(e.department) : undefined;
       return { ...e, departmentId: deptId ?? null, departmentName: (deptId && !isNaN(deptId)) ? deptMap.get(deptId) ?? null : null };
     });
+  }
+}
+    }
+
+Object.assign(employee, updateData);
+const updated = await this.employeeRepo.save(employee);
+
+if (updateEmployeeDto.email && updateEmployeeDto.email !== employee.email) {
+  const authUser = await this.authUserRepo.findOne({ where: { email: employee.email } });
+  if (authUser) { authUser.email = updateEmployeeDto.email; await this.authUserRepo.save(authUser); }
+}
+if (updateEmployeeDto.isActive !== undefined) {
+  const authUser = await this.authUserRepo.findOne({ where: { email: employee.email } });
+  if (authUser) { authUser.isActive = updateEmployeeDto.isActive; await this.authUserRepo.save(authUser); }
+}
+
+const shelter = await this.shelterRepo.findOne({ where: { id: updated.shelterId }, select: ['id', 'name', 'code'] });
+const [enriched] = await this.enrichWithDepartmentName([{ ...updated, shelterId: shelter }]);
+
+// Send update email — fire-and-forget
+const updatedData = {
+  email: updateEmployeeDto.email ?? oldData.email,
+  fullName: updateEmployeeDto.fullName ?? oldData.fullName,
+  phone: this.formatFullPhone(
+    updateEmployeeDto.phone ?? oldData.phone,
+    updateEmployeeDto.countryCode ?? oldData.countryCode,
+  ),
+  department: updateEmployeeDto.department ?? oldData.department,
+  sex: updateEmployeeDto.sex ?? oldData.sex,
+  status: updateEmployeeDto.status ?? oldData.status,
+  isActive: updateEmployeeDto.isActive ?? oldData.isActive,
+  password: updateEmployeeDto.password,
+};
+this.emailService.sendEmployeeUpdateEmail(
+  updatedData.email || oldData.email,
+  updatedData.fullName || oldData.fullName || 'Employee',
+  updatedData,
+  oldData,
+).catch(err => this.logger.error(`Error sending employee update email: ${err.message}`));
+
+return { message: 'Employee updated successfully', employee: { ...enriched, status: enriched.isDeleted ? 'deleted' : enriched.status } };
+  }
+
+  async assignRole(id: string, customRole: string | null, shelterId ?: string) {
+  const qb = this.employeeRepo.createQueryBuilder('e').where('e.id = :id', { id }).andWhere('e.isDeleted = false');
+  if (shelterId) qb.andWhere('e.shelterId = :shelterId', { shelterId });
+  const employee = await qb.getOne();
+  if (!employee) throw new NotFoundException(`Employee with ID ${id} not found`);
+
+  employee.customRole = customRole ?? undefined;
+  const updated = await this.employeeRepo.save(employee);
+  const [enriched] = await this.enrichWithDepartmentName([{ ...updated }]);
+  return {
+    message: customRole ? `Role "${customRole}" assigned successfully` : 'Role removed successfully',
+    employee: enriched,
+  };
+}
+
+  async softDelete(id: string, shelterId ?: string) {
+  const qb = this.employeeRepo.createQueryBuilder('e').where('e.id = :id', { id }).andWhere('e.isDeleted = false');
+  if (shelterId) qb.andWhere('e.shelterId = :shelterId', { shelterId });
+  const employee = await qb.getOne();
+  if (!employee) throw new NotFoundException(`Employee with ID ${id} not found or already deleted`);
+
+  employee.isDeleted = true;
+  employee.isActive = false;
+  employee.status = 'deleted';
+  const updated = await this.employeeRepo.save(employee);
+
+  const authUser = await this.authUserRepo.findOne({ where: { email: employee.email } });
+  if (authUser) { authUser.isActive = false; await this.authUserRepo.save(authUser); }
+
+  const [enriched] = await this.enrichWithDepartmentName([{ ...updated }]);
+  return { message: 'Employee deleted successfully (soft delete)', employee: { ...enriched, status: 'deleted' } };
+}
+
+  private async enrichWithDepartmentName(employees: Array<any>): Promise < Array < any >> {
+  if(!employees || employees.length === 0) return [];
+
+const deptIds = [...new Set(employees.map(e => Number(e.department)).filter(id => !isNaN(id)))];
+if (deptIds.length === 0) return employees.map(e => ({ ...e, departmentId: e.department ?? null, departmentName: null }));
+
+const departments = await this.departmentRepo.createQueryBuilder('d')
+  .select(['d.departmentId', 'd.name'])
+  .where('d.departmentId IN (:...ids)', { ids: deptIds })
+  .getMany();
+
+const deptMap = new Map<number, string>(departments.map(d => [d.departmentId as number, d.name]));
+return employees.map(e => {
+  const deptId = e.department !== undefined ? Number(e.department) : undefined;
+  return { ...e, departmentId: deptId ?? null, departmentName: (deptId && !isNaN(deptId)) ? deptMap.get(deptId) ?? null : null };
+});
   }
 }

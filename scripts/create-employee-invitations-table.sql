@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS employee_invitations (
 -- Indexes for performance and uniqueness constraints
 CREATE INDEX IF NOT EXISTS idx_employee_invitations_invited_email
   ON employee_invitations (invited_email);
-
+ 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_employee_invitations_token
   ON employee_invitations (token);
 

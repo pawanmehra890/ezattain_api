@@ -12,61 +12,58 @@ export class EmployeeInvitation {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ name: 'first_name' })
+  @Column({ name: 'first_name', length: 100 })
   firstName: string;
 
-  @Column({ name: 'last_name' })
+  @Column({ name: 'last_name', length: 100 })
   lastName: string;
 
-  @Index()
-  @Column({ name: 'invited_email' })
+  @Column({ name: 'invited_email', length: 255 })
   invitedEmail: string;
 
-  @Column({ nullable: true })
+  @Column({ length: 30, nullable: true })
   mobile?: string;
 
-  @Column({ nullable: true, name: 'country_code', default: '+1' })
+  @Column({ name: 'country_code', length: 10, nullable: true, default: '+1' })
   countryCode?: string;
 
   @Column({ name: 'mobile_verified', default: false })
   mobileVerified: boolean;
 
-  @Column({ nullable: true })
+  @Column({ length: 100, nullable: true })
   country?: string;
 
-  @Column({ nullable: true })
+  @Column({ length: 100, nullable: true })
   state?: string;
 
-  @Column({ nullable: true })
+  @Column({ length: 100, nullable: true })
   city?: string;
 
-  @Column({ nullable: true, type: 'text' })
+  @Column({ type: 'text', nullable: true })
   address?: string;
 
-  @Column({ nullable: true })
+  @Column({ length: 20, nullable: true })
   zipcode?: string;
 
-  @Column({ nullable: true })
+  @Column({ length: 255, nullable: true })
   password?: string;
 
   @Index({ unique: true })
-  @Column()
+  @Column({ length: 255 })
   token: string;
 
-  @Column({ default: 'pending' })
+  @Column({ length: 20, default: 'pending' })
   status: string;
 
-  @Index()
-  @Column({ name: 'shelter_id', nullable: true })
+  @Column({ name: 'shelter_id', type: 'uuid', nullable: true })
   shelterId?: string;
 
-  @Index()
-  @Column({ nullable: true, name: 'company_id' })
+  @Column({ name: 'company_id', type: 'uuid', nullable: true })
   companyId?: string;
 
-  @CreateDateColumn({ name: 'created_at' })
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 
-  @UpdateDateColumn({ name: 'updated_at' })
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt: Date;
 }

@@ -149,6 +149,9 @@ export class EmployeeInvitationsService {
       throw new BadRequestException(`This invitation has already been ${invitation.status}`);
     }
 
+    if (!invitation.shelterId) {
+      throw new BadRequestException('Shelter ID is missing for this invitation.');
+    }
     // Success! Update invitation status to 'submitted'
     invitation.mobileVerified = true;
     invitation.status = 'submitted';

@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Query, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Post, Body, Query, HttpCode, HttpStatus, Req } from '@nestjs/common';
 import { EmployeeInvitationsService } from './employee-invitations.service';
 import { SubmitVerificationDto } from './dto/submit-verification.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
@@ -26,5 +26,13 @@ export class EmployeeInvitationsController {
   @HttpCode(HttpStatus.OK)
   async verifyOtp(@Body() dto: VerifyOtpDto) {
     return this.service.verifyOtp(dto);
+  }
+
+  @Get()
+  async findAll(@Req() req: any) {
+    const companyId = req.user?.companyId;
+    const shelterId = req.user?.shelterId;
+    const role = req.user?.role;
+    return this.service.findAll({ companyId, shelterId, role });
   }
 }

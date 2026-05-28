@@ -191,4 +191,21 @@ export class EmployeeInvitationsService {
       },
     };
   }
+
+  async findAll(scope: { companyId?: string; shelterId?: string; role?: string }) {
+    const qb = this.invitationRepo.createQueryBuilder('inv');
+
+    // If the requesting user is a shelter or company admin, filter by their scope
+    if (scope.role !== 'admin') {
+      if (scope.shelterId) {
+        qb.andWhere('inv.shelterId = :shelterId', { shelterId: scope.shelterId });
+      } else if (scope.companyId) {
+        qb.andWhere('inv.companyId = :companyId', { companyId: scope.companyId });
+      }
+    }
+
+    qb.orderBy('inv.createdAt', 'DESC');
+    const data = await qb.getMany();
+    return { data };
+  }
 }

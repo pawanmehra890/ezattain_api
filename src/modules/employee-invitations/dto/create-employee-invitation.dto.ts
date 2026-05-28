@@ -18,4 +18,14 @@ export class CreateEmployeeInvitationDto {
   @IsString()
   @IsOptional()
   shelterId?: string;
+
+  // Optional role for the invited employee
+  @IsString()
+  @IsOptional()
+  role?: string;
+
+  // Optional facility identifier (could be same as shelter or separate)
+  @IsString()
+  @IsOptional()
+  facilityId?: string;
 }

@@ -188,7 +188,8 @@ export class EmployeeInvitationsService {
         companyId: invitation.companyId || undefined,
         status: 'active',
         password: invitation.password,
-        role: 'staff',
+        role: invitation.role || 'staff',
+        facilityId: invitation.facilityId,
         isActive: true,
       };
         if (invitation.shelterId) {
@@ -203,7 +204,7 @@ export class EmployeeInvitationsService {
       const authUserData: any = {
         email: invitation.invitedEmail,
         password: invitation.password, // already hashed
-        role: 'staff',
+        role: invitation.role || 'staff',
         isActive: true,
       };
       // Attach shelterId only if it exists; otherwise proceed without it
@@ -245,7 +246,7 @@ export class EmployeeInvitationsService {
   }
 
   async inviteEmployee(dto: CreateEmployeeInvitationDto, reqUser: any) {
-    const { invitedEmail, firstName, lastName, shelterId } = dto;
+    const { invitedEmail, firstName, lastName, shelterId, role, facilityId } = dto;
 
     // Allow invitation without a shelterId; use request user shelterId if available, otherwise null
     const finalShelterId = shelterId || reqUser?.shelterId || null;

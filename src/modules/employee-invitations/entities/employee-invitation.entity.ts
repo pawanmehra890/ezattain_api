@@ -67,6 +67,9 @@ export class EmployeeInvitation {
   @Column({ name: 'facility_id', type: 'uuid', nullable: true })
   facilityId?: string;
 
+  @Column({ name: 'rejection_reason', type: 'text', nullable: true })
+  rejectionReason?: string;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 

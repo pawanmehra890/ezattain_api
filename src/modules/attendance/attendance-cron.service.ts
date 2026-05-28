@@ -3,7 +3,7 @@ import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { AttendanceService } from './attendance.service';
 import { CreateAttendanceDto } from './dto/create-attendance.dto';
 import { Device } from '../devices/entities/device.entity';
@@ -13,6 +13,7 @@ import { RedisLockService } from '../redis/redis-lock.service';
 import { YunattThrottleService } from '../redis/yunatt-throttle.service';
 import { YunattLoggerService, parseRequestPayload, trimResponseBody } from '../../common/services/yunatt-logger.service';
 import { SyncStateService, SYNC_TYPE_ATTENDANCE } from '../api-sync/sync-state.service';
+import { DEFAULT_ATTENDANCE_TZ, wallClockInTimezoneToUtc, formatUtcDateTime } from '../../common/utils/timezone.utils';
 
 interface YunattApiResponse {
   result: number; errCode: number; msg: string;
@@ -79,6 +80,7 @@ export class AttendanceCronService {
     let totalSyncedAllShelters = 0;
     try {
       for (const shelter of shelters) {
+        console.log('shelter>>>>>>>>>>', shelter);
         try {
           const shelterSynced = await this.syncAttendanceDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id, deviceMaps);
           totalSyncedAllShelters += shelterSynced;
@@ -102,6 +104,7 @@ export class AttendanceCronService {
     userId?: string,
   ) {
     const seriesToShelterMap = deviceMaps?.seriesToShelter ?? new Map<string, string>();
+    const shelterTimezoneMap = await this.buildShelterAttendanceTimezoneMap(shelterId, seriesToShelterMap);
 
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
     const finalApiToken = apiToken || this.configService.get<string>('YUNATT_API_TOKEN') || '';
@@ -151,7 +154,7 @@ export class AttendanceCronService {
 
         if (response.data.result !== 200) {
           if (response.data.errCode === 400005) {
-            this.logger.warn(`[CRON] Yunatt rate limit hit (errCode 400005) — applying global backoff 60s`);
+            this.logger.warn(`[CRON] rate limit hit (errCode 400005) — applying global backoff 60s`);
             await this.yunattThrottle.applyRateLimitBackoff(60000);
           } else {
             await new Promise(r => setTimeout(r, 10000));
@@ -171,18 +174,13 @@ export class AttendanceCronService {
             : record.staffId;
           const toNum = (v: any, d = 0) => typeof v === 'string' ? (parseInt(v, 10) || d) : (v ?? d);
 
-          let arriveTimeStrValue = record.arriveTimeStr || record.arriveTime || currentDateTime;
-          let arriveTimeTimestamp: number | undefined;
-          try {
-            const dateStr = arriveTimeStrValue.trim();
-            let dateObj = new Date(dateStr.replace(' ', 'T'));
-            if (isNaN(dateObj.getTime())) {
-              const parts = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2}):(\d{2})$/);
-              if (parts) dateObj = new Date(+parts[1], +parts[2] - 1, +parts[3], +parts[4], +parts[5], +parts[6]);
-              else dateObj = new Date();
-            }
-            arriveTimeTimestamp = dateObj.getTime();
-          } catch { arriveTimeTimestamp = Date.now(); }
+          const sourceArriveTime = record.arriveTimeStr || record.arriveTime || currentDateTime;
+          const recordTz = recShelterId
+            ? (shelterTimezoneMap.get(recShelterId) ?? DEFAULT_ATTENDANCE_TZ)
+            : DEFAULT_ATTENDANCE_TZ;
+          const arriveUtc = wallClockInTimezoneToUtc(sourceArriveTime, recordTz);
+          const arriveTimeStrValue = formatUtcDateTime(arriveUtc);
+          const arriveTimeTimestamp = arriveUtc.getTime();
 
           return {
             id: recordId, staffId: record.staffId, staffNumber: record.staffNumber, enrollId: enrollIdValue,
@@ -238,6 +236,25 @@ export class AttendanceCronService {
     return totalSynced;
   }
 
+  private async buildShelterAttendanceTimezoneMap(
+    shelterId?: string,
+    seriesToShelterMap?: Map<string, string>,
+  ): Promise<Map<string, string>> {
+    const ids = new Set<string>();
+    if (shelterId) ids.add(shelterId);
+    seriesToShelterMap?.forEach((sid) => { if (sid) ids.add(sid); });
+    const map = new Map<string, string>();
+    if (ids.size === 0) return map;
+    const shelters = await this.shelterRepo.find({
+      where: { id: In([...ids]) },
+      select: ['id', 'attendanceTimezone'],
+    });
+    for (const s of shelters) {
+      map.set(s.id, s.attendanceTimezone || DEFAULT_ATTENDANCE_TZ);
+    }
+    return map;
+  }
+
   async triggerSync(shelterId?: string, startdate?: string, enddate?: string, userId?: string) {
     
     // const locked = await this.redisLock.acquireLock(this.MODULE, 600);
@@ -269,6 +286,7 @@ export class AttendanceCronService {
           this.logger.warn(`triggerSync: shelter ${shelterId} not found or missing credentials — skipping.`);
           return;
         }
+        
         const allDevices = await this.deviceRepo.find();
         const seriesToShelter = new Map<string, string>(
           allDevices.filter(d => d.series && d.shelterId).map(d => [d.series, d.shelterId as string])
@@ -276,6 +294,8 @@ export class AttendanceCronService {
         const seriesToMachine = new Map<string, string>(
           allDevices.filter(d => d.series && d.machineType).map(d => [d.series, d.machineType as string])
         );
+
+        console.log('Shelter ID>>>>>>>>>>', shelter.customerId);
         await this.syncAttendanceDataForShelter(shelter.token || null, shelter.customerId || null, shelter.id, { seriesToShelter, seriesToMachine }, resolvedStartdate, resolvedEnddate, userId);
       } else {
         const shelters = await this.shelterRepo.createQueryBuilder('s')

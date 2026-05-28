@@ -74,6 +74,7 @@ export class SheltersService {
 
         const fields = ['name', 'code', 'address', 'city', 'phone', 'state', 'country', 'token', 'customerId', 'isActive', 'dhsid', 'zipCode', 'billingEmail', 'organisationId', 'companyId'] as const;
         for (const f of fields) { if (createShelterDto[f] !== undefined) (shelter as any)[f] = createShelterDto[f]; }
+        if (createShelterDto.attendance_timezone !== undefined) shelter.attendanceTimezone = createShelterDto.attendance_timezone;
         const updated = await this.shelterRepo.save(shelter);
         const { password, ...rest } = updated;
         return { message: 'Shelter updated successfully', shelter: rest };
@@ -106,6 +107,7 @@ export class SheltersService {
       const shelterData: Partial<Shelter> = { name: createShelterDto.name, code: createShelterDto.code, role: 'shelter', isActive: createShelterDto.isActive ?? true };
       const optionalFields = ['address', 'city', 'phone', 'state', 'country', 'token', 'customerId', 'dhsid', 'zipCode', 'billingEmail', 'organisationId', 'companyId'] as const;
       for (const f of optionalFields) { if (createShelterDto[f] != null) (shelterData as any)[f] = createShelterDto[f]; }
+      if (createShelterDto.attendance_timezone != null) shelterData.attendanceTimezone = createShelterDto.attendance_timezone;
 
       const shelter = this.shelterRepo.create(shelterData);
       const saved = await this.shelterRepo.save(shelter);
@@ -269,6 +271,7 @@ export class SheltersService {
 
     const fields = ['name', 'address', 'city', 'phone', 'countryCode', 'state', 'country', 'zipCode', 'email', 'billingEmail', 'token', 'customerId', 'dhsid', 'organisationId', 'profileLogo', 'fromEmail', 'fromName', 'firstName', 'lastName', 'mobileNumber', 'mobileCountryCode', 'timezone'] as const;
     for (const f of fields) { if (updateProfileDto[f] !== undefined) (shelter as any)[f] = updateProfileDto[f]; }
+    if (updateProfileDto.attendance_timezone !== undefined) shelter.attendanceTimezone = updateProfileDto.attendance_timezone;
 
     if (updateProfileDto.password) {
       if (!updateProfileDto.currentPassword) throw new BadRequestException('Current password is required when updating password');

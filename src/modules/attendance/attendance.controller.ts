@@ -88,7 +88,9 @@ export class AttendanceController {
   @ApiResponse({ status: 202, description: 'Sync started in background' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async syncNow(@Request() req: any) {
-    const shelterId: string | undefined = req?.user?.shelterId || req?.body?.shelterId || undefined;
+    const shelterId: string | undefined = req?.body?.shelterId || undefined;
+
+    console.log('shelterId>>>>>>>>>>', shelterId);
     const userId: string | undefined = req?.user?.userId || undefined;
     const startdate: string | undefined = req?.body?.startdate || undefined;
     const enddate: string | undefined = req?.body?.enddate || undefined;

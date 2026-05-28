@@ -83,4 +83,9 @@ export class CreateShelterDto {
     @IsString()
     @IsOptional()
     companyId?: string;
+
+    @ApiPropertyOptional({ example: 'America/New_York', description: 'IANA timezone for Yunatt attendance punch times' })
+    @IsString()
+    @IsOptional()
+    attendance_timezone?: string;
 }

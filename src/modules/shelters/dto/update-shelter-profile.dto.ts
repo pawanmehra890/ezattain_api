@@ -117,4 +117,9 @@ export class UpdateShelterProfileDto {
   @IsString()
   @IsOptional()
   timezone?: string;
+
+  @ApiPropertyOptional({ example: 'America/New_York', description: 'IANA timezone for Yunatt attendance punch times' })
+  @IsString()
+  @IsOptional()
+  attendance_timezone?: string;
 }

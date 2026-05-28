@@ -101,6 +101,9 @@ export class Shelter {
   @Column({ nullable: true, default: 'America/New_York' })
   timezone?: string;
 
+  @Column({ nullable: true, name: 'attendance_timezone', default: 'America/New_York' })
+  attendanceTimezone?: string;
+
   @Column({ nullable: true, name: 'company_id' })
   companyId?: string;
 

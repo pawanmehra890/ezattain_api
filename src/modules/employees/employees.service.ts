@@ -318,6 +318,7 @@ export class EmployeesService {
             fullName: row['Full Name'] || row['fullName'] || '',
             email: row['Email'] || row['email'] || '',
             phone: row['Phone'] || row['phone'] || '',
+            countryCode: row['Country Code'] || row['countryCode'] || '+1',
             department: row['Department'] || row['department'] || undefined,
             sex: row['Sex'] !== undefined ? parseInt(row['Sex']) : undefined,
             status: row['Status'] || row['status'] || 'active',
@@ -475,95 +476,4 @@ export class EmployeesService {
     });
   }
 }
-    }
 
-Object.assign(employee, updateData);
-const updated = await this.employeeRepo.save(employee);
-
-if (updateEmployeeDto.email && updateEmployeeDto.email !== employee.email) {
-  const authUser = await this.authUserRepo.findOne({ where: { email: employee.email } });
-  if (authUser) { authUser.email = updateEmployeeDto.email; await this.authUserRepo.save(authUser); }
-}
-if (updateEmployeeDto.isActive !== undefined) {
-  const authUser = await this.authUserRepo.findOne({ where: { email: employee.email } });
-  if (authUser) { authUser.isActive = updateEmployeeDto.isActive; await this.authUserRepo.save(authUser); }
-}
-
-const shelter = await this.shelterRepo.findOne({ where: { id: updated.shelterId }, select: ['id', 'name', 'code'] });
-const [enriched] = await this.enrichWithDepartmentName([{ ...updated, shelterId: shelter }]);
-
-// Send update email — fire-and-forget
-const updatedData = {
-  email: updateEmployeeDto.email ?? oldData.email,
-  fullName: updateEmployeeDto.fullName ?? oldData.fullName,
-  phone: this.formatFullPhone(
-    updateEmployeeDto.phone ?? oldData.phone,
-    updateEmployeeDto.countryCode ?? oldData.countryCode,
-  ),
-  department: updateEmployeeDto.department ?? oldData.department,
-  sex: updateEmployeeDto.sex ?? oldData.sex,
-  status: updateEmployeeDto.status ?? oldData.status,
-  isActive: updateEmployeeDto.isActive ?? oldData.isActive,
-  password: updateEmployeeDto.password,
-};
-this.emailService.sendEmployeeUpdateEmail(
-  updatedData.email || oldData.email,
-  updatedData.fullName || oldData.fullName || 'Employee',
-  updatedData,
-  oldData,
-).catch(err => this.logger.error(`Error sending employee update email: ${err.message}`));
-
-return { message: 'Employee updated successfully', employee: { ...enriched, status: enriched.isDeleted ? 'deleted' : enriched.status } };
-  }
-
-  async assignRole(id: string, customRole: string | null, shelterId ?: string) {
-  const qb = this.employeeRepo.createQueryBuilder('e').where('e.id = :id', { id }).andWhere('e.isDeleted = false');
-  if (shelterId) qb.andWhere('e.shelterId = :shelterId', { shelterId });
-  const employee = await qb.getOne();
-  if (!employee) throw new NotFoundException(`Employee with ID ${id} not found`);
-
-  employee.customRole = customRole ?? undefined;
-  const updated = await this.employeeRepo.save(employee);
-  const [enriched] = await this.enrichWithDepartmentName([{ ...updated }]);
-  return {
-    message: customRole ? `Role "${customRole}" assigned successfully` : 'Role removed successfully',
-    employee: enriched,
-  };
-}
-
-  async softDelete(id: string, shelterId ?: string) {
-  const qb = this.employeeRepo.createQueryBuilder('e').where('e.id = :id', { id }).andWhere('e.isDeleted = false');
-  if (shelterId) qb.andWhere('e.shelterId = :shelterId', { shelterId });
-  const employee = await qb.getOne();
-  if (!employee) throw new NotFoundException(`Employee with ID ${id} not found or already deleted`);
-
-  employee.isDeleted = true;
-  employee.isActive = false;
-  employee.status = 'deleted';
-  const updated = await this.employeeRepo.save(employee);
-
-  const authUser = await this.authUserRepo.findOne({ where: { email: employee.email } });
-  if (authUser) { authUser.isActive = false; await this.authUserRepo.save(authUser); }
-
-  const [enriched] = await this.enrichWithDepartmentName([{ ...updated }]);
-  return { message: 'Employee deleted successfully (soft delete)', employee: { ...enriched, status: 'deleted' } };
-}
-
-  private async enrichWithDepartmentName(employees: Array<any>): Promise < Array < any >> {
-  if(!employees || employees.length === 0) return [];
-
-const deptIds = [...new Set(employees.map(e => Number(e.department)).filter(id => !isNaN(id)))];
-if (deptIds.length === 0) return employees.map(e => ({ ...e, departmentId: e.department ?? null, departmentName: null }));
-
-const departments = await this.departmentRepo.createQueryBuilder('d')
-  .select(['d.departmentId', 'd.name'])
-  .where('d.departmentId IN (:...ids)', { ids: deptIds })
-  .getMany();
-
-const deptMap = new Map<number, string>(departments.map(d => [d.departmentId as number, d.name]));
-return employees.map(e => {
-  const deptId = e.department !== undefined ? Number(e.department) : undefined;
-  return { ...e, departmentId: deptId ?? null, departmentName: (deptId && !isNaN(deptId)) ? deptMap.get(deptId) ?? null : null };
-});
-  }
-}

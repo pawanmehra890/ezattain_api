@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { UsersService } from './users.service';
+import { UsersClientVerificationService } from './users-client-verification.service';
 import { UsersCronService } from './users-cron.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { BulkCreateUserDto } from './dto/bulk-create-user.dto';
@@ -33,6 +34,7 @@ export class UsersController {
   constructor(
     private readonly usersService: UsersService,
     private readonly usersCronService: UsersCronService,
+    private readonly usersClientVerificationService: UsersClientVerificationService,
   ) { }
 
   @Post()
@@ -119,7 +121,7 @@ export class UsersController {
   @ApiResponse({ status: 400, description: 'Invalid or expired token' })
   async verifyClientEmail(@Query('token') token: string) {
     try {
-      return await this.usersService.verifyClientEmail(token);
+      return await this.usersClientVerificationService.verifyClientEmail(token);
     } catch (error) {
       throw ApiErrorHandler.handleSyncError(error);
     }
@@ -247,7 +249,7 @@ export class UsersController {
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async sendClientPhoneOtp(@Body() dto: ClientPhoneOtpSendDto) {
     try {
-      return await this.usersService.sendClientPhoneOtp(dto.phone, dto.countryCode);
+      return await this.usersClientVerificationService.sendClientPhoneOtp(dto.phone, dto.countryCode);
     } catch (error) {
       throw ApiErrorHandler.handleSyncError(error);
     }

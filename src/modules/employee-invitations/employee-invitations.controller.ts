@@ -1,8 +1,10 @@
-import { Controller, Get, Post, Delete, Param, Body, Query, HttpCode, HttpStatus, Req } from '@nestjs/common';
+import { Controller, Get, Post, Delete, Param, Body, Query, HttpCode, HttpStatus, Req, BadRequestException } from '@nestjs/common';
 import { EmployeeInvitationsService } from './employee-invitations.service';
 import { CreateEmployeeInvitationDto } from './dto/create-employee-invitation.dto';
 import { SubmitVerificationDto } from './dto/submit-verification.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
+import { VerifyEmployeeInvitationDto } from './dto/verify-employee-invitation.dto';
+import { RejectEmployeeInvitationDto } from './dto/reject-employee-invitation.dto';
 import { Public } from '../../common/decorators/public.decorator';
 
 @Controller('employee-invitations')
@@ -13,6 +15,13 @@ export class EmployeeInvitationsController {
   @Get('verify-token')
   async verifyToken(@Query('token') token: string) {
     return this.service.verifyToken(token);
+  }
+
+  @Public()
+  @Get('by-token')
+  async getInvitationByToken(@Query('token') token: string) {
+    if (!token) throw new BadRequestException('Token is required.');
+    return this.service.getInvitationByToken(token);
   }
 
   @Public()
@@ -41,6 +50,34 @@ export class EmployeeInvitationsController {
     const shelterId = req.user?.shelterId;
     const role = req.user?.role;
     return this.service.findAll({ companyId, shelterId, role });
+  }
+
+  @Post('verify')
+  @HttpCode(HttpStatus.OK)
+  async verifyEmployeeInvitationBody(@Body() dto: VerifyEmployeeInvitationDto) {
+    const id = dto.id;
+    if (!id) throw new BadRequestException('Invitation ID is required.');
+    return this.service.verifyEmployeeInvitation(id, dto);
+  }
+
+  @Post(':id/verify')
+  @HttpCode(HttpStatus.OK)
+  async verifyEmployeeInvitationParam(@Param('id') id: string, @Body() dto: VerifyEmployeeInvitationDto) {
+    return this.service.verifyEmployeeInvitation(id, dto);
+  }
+
+  @Post('reject')
+  @HttpCode(HttpStatus.OK)
+  async rejectEmployeeInvitationBody(@Body() dto: RejectEmployeeInvitationDto) {
+    const id = dto.id;
+    if (!id) throw new BadRequestException('Invitation ID is required.');
+    return this.service.rejectEmployeeInvitation(id, dto);
+  }
+
+  @Post(':id/reject')
+  @HttpCode(HttpStatus.OK)
+  async rejectEmployeeInvitationParam(@Param('id') id: string, @Body() dto: RejectEmployeeInvitationDto) {
+    return this.service.rejectEmployeeInvitation(id, dto);
   }
 
   @Delete(':id')

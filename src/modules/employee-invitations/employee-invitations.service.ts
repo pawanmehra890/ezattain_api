@@ -187,17 +187,16 @@ export class EmployeeInvitationsService {
         const employee: Employee = await this.employeeRepo.save(employeeData as Employee);
 
     // Create AuthUser in DB so they can authenticate
-      // Build auth user data, shelterId required for auth records
+      // Build auth user data – shelterId is optional
       const authUserData: any = {
         email: invitation.invitedEmail,
         password: invitation.password, // already hashed
         role: 'staff',
         isActive: true,
       };
+      // Attach shelterId only if it exists; otherwise proceed without it
       if (invitation.shelterId) {
         authUserData.shelterId = invitation.shelterId;
-      } else {
-        throw new BadRequestException('Shelter ID is required to create auth user.');
       }
       const authUser = await this.authUserRepo.save(this.authUserRepo.create(authUserData));
 

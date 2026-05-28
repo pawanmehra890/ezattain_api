@@ -16,6 +16,7 @@ import { LogoService } from './logo.service';
 import { UploadLogoDto } from './dto/upload-logo.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { isAdminRole } from '../../common/utils/role.utils';
+import { Public } from '../../common/decorators/public.decorator';
 
 @ApiTags('Logo')
 @ApiBearerAuth()
@@ -39,11 +40,11 @@ export class LogoController {
     return this.logoService.uploadAdminLogo(uploadLogoDto.file);
   }
 
+  @Public()
   @Get('admin')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get the admin/platform logo' })
   @ApiResponse({ status: 200, description: 'Admin logo object' })
-  @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getAdminLogo() {
     return this.logoService.getAdminLogo();
   }
@@ -133,13 +134,13 @@ export class LogoController {
     return { base64: result.base64, mimeType: result.mimeType };
   }
 
+  @Public()
   @Get('shelter/:shelterId')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get a shelter logo by shelter ID' })
   @ApiParam({ name: 'shelterId', description: 'Shelter UUID' })
   @ApiResponse({ status: 200, description: 'Shelter logo object' })
-  @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async getShelterLogo(@Param('shelterId') shelterId: string, @Request() req: any) {
+  async getShelterLogo(@Param('shelterId') shelterId: string) {
     return this.logoService.getShelterLogo(shelterId);
   }
 }

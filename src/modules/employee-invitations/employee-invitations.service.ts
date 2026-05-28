@@ -174,7 +174,8 @@ export class EmployeeInvitationsService {
           employeeData.shelterId = invitation.shelterId;
         }
         // shelterId optional; if missing, not set
-      const employee = await this.employeeRepo.save(this.employeeRepo.create(employeeData));
+        // Explicitly save employee with correct typing
+        const employee: Employee = await this.employeeRepo.save(employeeData as Employee);
 
     // Create AuthUser in DB so they can authenticate
       // Build auth user data, shelterId required for auth records

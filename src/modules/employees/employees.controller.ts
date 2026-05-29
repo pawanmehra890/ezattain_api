@@ -190,7 +190,7 @@ export class EmployeesController {
     if (!shelterId) {
       throw new Error('Shelter ID not found in token. Only shelter users can upload employees.');
     }
-    return this.employeesService.bulkUpload(uploadExcelDto, shelterId);
+    return this.employeesService.bulkUpload(uploadExcelDto, shelterId, req.user);
   }
 
   @Patch('me')

@@ -139,10 +139,9 @@ export class SheltersService {
       authUser.password = hashedPassword;
       authUser.role = 'shelter';
       authUser.isActive = true;
-      authUser.shelterId = id;
       authUser = await this.authUserRepo.save(authUser);
     } else {
-      authUser = await this.authUserRepo.save(this.authUserRepo.create({ email: updateCredentialsDto.email, password: hashedPassword, role: 'shelter', isActive: true, shelterId: id }));
+      authUser = await this.authUserRepo.save(this.authUserRepo.create({ email: updateCredentialsDto.email, password: hashedPassword, role: 'shelter', isActive: true }));
     }
 
     // Capture state BEFORE mutating the entity
@@ -308,7 +307,9 @@ export class SheltersService {
     shelter.isDeleted = true;
     shelter.isActive = false;
     const updated = await this.shelterRepo.save(shelter);
-    await this.authUserRepo.createQueryBuilder().update().set({ isActive: false }).where('shelterId = :id', { id }).execute();
+    if (shelter.email) {
+      await this.authUserRepo.update({ email: shelter.email, role: 'shelter' }, { isActive: false });
+    }
     const { password, ...result } = updated;
     return { message: 'Shelter deleted successfully (soft delete)', shelter: result };
   }

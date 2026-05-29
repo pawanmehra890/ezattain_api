@@ -21,6 +21,7 @@ import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { Employee } from '../employees/entities/employee.entity';
+import { EmployeeFacility } from '../employees/entities/employee-facility.entity';
 import { EmailService } from '../email/email.service';
 import { SmsService } from '../sms/sms.service';
 import { LoginOtpLog } from './entities/login-otp-log.entity';
@@ -46,6 +47,7 @@ export class AuthService {
         @InjectRepository(CompanyRegistrationRequest) private companyRegistrationRepo: Repository<CompanyRegistrationRequest>,
         @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
         @InjectRepository(Employee) private employeeRepo: Repository<Employee>,
+        @InjectRepository(EmployeeFacility) private employeeFacilityRepo: Repository<EmployeeFacility>,
         @InjectRepository(LoginOtpLog) private loginOtpLogRepo: Repository<LoginOtpLog>,
         private jwtService: JwtService,
         private emailService: EmailService,
@@ -91,46 +93,56 @@ export class AuthService {
         return result;
     }
 
+    private async resolvePrimaryFacilityId(authUserId: string): Promise<string | undefined> {
+        const mapping = await this.employeeFacilityRepo.findOne({
+            where: { employeId: authUserId },
+            order: { createdAt: 'ASC' },
+        });
+        return mapping?.facilityId;
+    }
+
     async validateUser(email: string, password: string): Promise<any> {
         const user = await this.userRepo.findOne({ where: { email } });
         if (!user) throw new UnauthorizedException('Invalid credentials');
         if (!await bcrypt.compare(password, user.password)) throw new UnauthorizedException('Invalid credentials');
+        if (user.invitationStatus && user.invitationStatus !== 'verified') {
+            throw new UnauthorizedException('Your account is pending verification. Please complete the invitation process.');
+        }
         if (!user.isActive) throw new UnauthorizedException('Your account is deleted or inactive');
 
-        let shelterId: string | undefined = user.shelterId;
+        let shelterId: string | undefined;
         let employeeId: string | undefined;
         let shelterCode: string | undefined;
         let shelter: Shelter | null = null;
 
-        if (!shelterId) {
-            if (user.role === 'shelter') {
-                shelter = await this.shelterRepo.findOne({ where: { email: user.email } });
-                if (shelter) { shelterId = shelter.id; shelterCode = shelter.code; await this.userRepo.save({ ...user, shelterId }); }
-            } else if (user.role === 'staff') {
+        if (user.role === 'shelter') {
+            shelter = await this.shelterRepo.findOne({ where: { email: user.email } });
+            if (shelter) { shelterId = shelter.id; shelterCode = shelter.code; }
+        } else if (user.role === 'staff') {
+            employeeId = user.id;
+            shelterId = await this.resolvePrimaryFacilityId(user.id);
+            if (!shelterId) {
                 const employee = await this.employeeRepo.findOne({ where: { email: user.email, isDeleted: false } });
                 if (employee) {
                     if (!employee.isActive) throw new UnauthorizedException('Your account is deleted or inactive');
-                    shelterId = employee.shelterId; employeeId = employee.id;
-                    await this.userRepo.save({ ...user, shelterId });
-                    shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
-                    if (shelter) shelterCode = shelter.code;
-                } else throw new UnauthorizedException('Your account is deleted or inactive');
+                    employeeId = employee.id;
+                    shelterId = employee.shelterId;
+                } else if (!user.parentId) {
+                    throw new UnauthorizedException('Your account is deleted or inactive');
+                }
             }
-        } else {
-            shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
-            if (shelter) shelterCode = shelter.code;
-            if (user.role === 'staff') {
-                const employee = await this.employeeRepo.findOne({ where: { email: user.email, isDeleted: false } });
-                if (employee) { if (!employee.isActive) throw new UnauthorizedException('Your account is deleted or inactive'); employeeId = employee.id; }
-                else throw new UnauthorizedException('Your account is deleted or inactive');
+            if (shelterId) {
+                shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
+                if (shelter) shelterCode = shelter.code;
             }
         }
 
         if (shelterId && shelter && (!shelter.isActive || shelter.isDeleted)) throw new UnauthorizedException('Your account is deleted or inactive');
-        else if ((user.role === 'shelter' || user.role === 'staff') && !shelter) throw new UnauthorizedException('Your account is deleted or inactive');
+        if (user.role === 'shelter' && !shelter) throw new UnauthorizedException('Your account is deleted or inactive');
+        if (user.role === 'staff' && !shelter && !user.parentId) throw new UnauthorizedException('Your account is deleted or inactive');
 
-        let employeeProfilePicture: string | undefined;
-        if (user.role === 'staff' && employeeId) {
+        let employeeProfilePicture: string | undefined = user.profilePicture;
+        if (user.role === 'staff' && employeeId && employeeId !== user.id) {
             try { const emp = await this.employeeRepo.findOne({ where: { id: employeeId } }); if (emp) employeeProfilePicture = emp.profilePicture; } catch { }
         }
 
@@ -165,8 +177,8 @@ export class AuthService {
         const digits = this.normalizePhoneDigits(mobileNumber);
         if (!digits) return null;
 
-        const companies = await this.userRepo.find({ where: { role: 'company' } });
-        return companies.find((u) => {
+        const users = await this.userRepo.find({ where: { role: In(['company', 'staff']) } });
+        return users.find((u) => {
             if (!u.mobileNumber) return false;
             const stored = this.normalizePhoneDigits(u.mobileNumber);
             if (!stored) return false;
@@ -174,15 +186,43 @@ export class AuthService {
         }) ?? null;
     }
 
-    private buildCompanyLoginPayload(user: AuthUser): LoginUserPayload {
+    private async enrichAuthUserLoginPayload(authUser: AuthUser): Promise<LoginUserPayload> {
+        let shelterId: string | undefined;
+        let employeeId: string | undefined;
+        let shelterCode: string | undefined;
+        let shelter: Shelter | null = null;
+
+        if (authUser.role === 'staff') {
+            employeeId = authUser.id;
+            shelterId = await this.resolvePrimaryFacilityId(authUser.id);
+            if (!shelterId) {
+                const employee = await this.employeeRepo.findOne({ where: { email: authUser.email, isDeleted: false } });
+                if (employee) {
+                    employeeId = employee.id;
+                    shelterId = employee.shelterId;
+                }
+            }
+        }
+
+        if (shelterId) {
+            shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
+            if (shelter) shelterCode = shelter.code;
+        }
+
         return {
-            email: user.email,
-            role: user.role,
-            userId: user.id,
-            shelterId: user.shelterId,
-            customRole: user.customRole,
-            hasPlan: !!user.hasPlan,
-            profilePicture: user.profilePicture,
+            email: authUser.email,
+            role: authUser.role,
+            userId: authUser.id,
+            shelterId,
+            employeeId,
+            shelterCode,
+            shelterName: shelter?.name,
+            dhsid: shelter?.dhsid,
+            logo: shelter?.logo,
+            profileLogo: shelter?.profileLogo,
+            profilePicture: authUser.profilePicture,
+            customRole: authUser.customRole,
+            hasPlan: authUser.role === 'company' ? !!authUser.hasPlan : undefined,
         };
     }
 
@@ -192,23 +232,26 @@ export class AuthService {
         if (dto.loginMethod === 'email') {
             const email = dto.email?.trim().toLowerCase();
             if (!email) throw new BadRequestException('Email is required');
-            authUser = await this.userRepo.findOne({ where: { email, role: 'company' } });
+            authUser = await this.userRepo.findOne({ where: { email, role: In(['company', 'staff']) } });
         } else {
             if (!dto.mobileNumber?.trim()) throw new BadRequestException('Mobile number is required');
             authUser = await this.findCompanyByMobile(dto.mobileNumber.trim());
         }
 
         if (!authUser) throw new UnauthorizedException('Invalid credentials');
+        if (authUser.invitationStatus && authUser.invitationStatus !== 'verified') {
+            throw new UnauthorizedException('Your account is pending verification. Please complete the invitation process.');
+        }
         if (!authUser.isActive) throw new UnauthorizedException('Your account is deleted or inactive');
         if (!await bcrypt.compare(dto.password, authUser.password)) {
             throw new UnauthorizedException('Invalid credentials');
         }
 
-        const user = this.buildCompanyLoginPayload(authUser);
+        const user = await this.enrichAuthUserLoginPayload(authUser);
         const mfaEnabled = authUser.mfaEnabled !== false;
 
         if (!mfaEnabled) {
-            const payload = { email: user.email, role: user.role, userId: user.userId, shelterId: user.shelterId, customRole: user.customRole };
+            const payload = { email: user.email, role: user.role, userId: user.userId, shelterId: user.shelterId, employeeId: user.employeeId, customRole: user.customRole };
             return {
                 message: 'Login successful (MFA disabled).',
                 email: user.email,
@@ -217,16 +260,16 @@ export class AuthService {
                 expiresIn: '24h',
                 mfaEnabled: false,
                 access_token: this.jwtService.sign(payload),
-                user: { email: user.email, role: user.role, shelterId: user.shelterId, customRole: user.customRole, hasPlan: user.hasPlan, profilePicture: user.profilePicture },
+                user: { email: user.email, role: user.role, shelterId: user.shelterId, shelterCode: user.shelterCode, shelterName: user.shelterName, employeeId: user.employeeId, customRole: user.customRole, hasPlan: user.hasPlan, profilePicture: user.profilePicture },
             };
         }
 
         const otp = this.generateOtp();
-        const otpKey = `login_${user.email}_company`;
+        const otpKey = `login_${user.email}_${user.role}`;
         this.loginOtpStore.set(otpKey, {
             otp,
             email: user.email,
-            role: 'company',
+            role: user.role,
             expiresAt: Date.now() + this.SHORT_OTP_EXPIRY_TIME,
             userPayload: user,
         });
@@ -239,11 +282,11 @@ export class AuthService {
             if (!smsResult.success) {
                 throw new BadRequestException(smsResult.error || 'Failed to send OTP SMS');
             }
-            this.logger.log(`Company login OTP sent via SMS to ${smsTo}: ${otp}`);
+            this.logger.log(`${user.role} login OTP sent via SMS to ${smsTo}: ${otp}`);
             return {
                 message: 'OTP has been sent to your mobile. Use it to complete login.',
                 email: user.email,
-                role: 'company',
+                role: user.role,
                 channel: 'sms',
                 mobileNumber: smsTo,
                 expiresIn: '2 minutes',
@@ -251,11 +294,11 @@ export class AuthService {
         }
 
         await this.emailService.sendLoginOtpEmail(user.email, otp, userName, 2);
-        this.logger.log(`Company login OTP sent to ${user.email}: ${otp}`);
+        this.logger.log(`${user.role} login OTP sent to ${user.email}: ${otp}`);
         return {
             message: 'OTP has been sent to your email. Use it to complete login.',
             email: user.email,
-            role: 'company',
+            role: user.role,
             channel: 'email',
             expiresIn: '2 minutes',
         };
@@ -406,8 +449,8 @@ export class AuthService {
     }
 
     private generateOtp(): string {
-        return "123456";
-        //return Math.floor(100000 + Math.random() * 900000).toString(); 
+        //return "123456";
+        return Math.floor(100000 + Math.random() * 900000).toString(); 
     }
     private cleanupExpiredOtps() { const now = Date.now(); for (const [key, data] of this.otpStore.entries()) { if (data.expiresAt < now) this.otpStore.delete(key); } }
     private cleanupExpiredLoginOtps() { const now = Date.now(); for (const [key, data] of this.loginOtpStore.entries()) { if (data.expiresAt < now) this.loginOtpStore.delete(key); } }

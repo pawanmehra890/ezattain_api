@@ -11,6 +11,7 @@ import { CompanyRegistrationRequest } from './entities/company-registration-requ
 import { LoginOtpLog } from './entities/login-otp-log.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { Employee } from '../employees/entities/employee.entity';
+import { EmployeeFacility } from '../employees/entities/employee-facility.entity';
 import { EmailModule } from '../email/email.module';
 import { SmsModule } from '../sms/sms.module';
 
@@ -27,7 +28,7 @@ import { SmsModule } from '../sms/sms.module';
       }),
       inject: [ConfigService],
     }),
-    TypeOrmModule.forFeature([AuthUser, CompanyRegistrationRequest, LoginOtpLog, Shelter, Employee]),
+    TypeOrmModule.forFeature([AuthUser, CompanyRegistrationRequest, LoginOtpLog, Shelter, Employee, EmployeeFacility]),
   ],
   controllers: [AuthController],
   providers: [AuthService, JwtStrategy],

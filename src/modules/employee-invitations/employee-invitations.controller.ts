@@ -46,10 +46,11 @@ export class EmployeeInvitationsController {
 
   @Get()
   async findAll(@Req() req: any) {
-    const companyId = req.user?.companyId;
+    const userId = req.user?.userId;
+    const companyId = req.user?.role === 'company' ? userId : req.user?.companyId;
     const shelterId = req.user?.shelterId;
     const role = req.user?.role;
-    return this.service.findAll({ companyId, shelterId, role });
+    return this.service.findAll({ companyId, shelterId, role, userId });
   }
 
   @Post('verify')

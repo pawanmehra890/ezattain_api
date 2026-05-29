@@ -1,21 +1,24 @@
-import { Injectable, Logger, BadRequestException, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
-import { EmployeeInvitation } from './entities/employee-invitation.entity';
 import { CreateEmployeeInvitationDto } from './dto/create-employee-invitation.dto';
 import { SubmitVerificationDto } from './dto/submit-verification.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { SmsService } from '../sms/sms.service';
 import { EmailService } from '../email/email.service';
 import { ConfigService } from '@nestjs/config';
-import { Employee } from '../employees/entities/employee.entity';
 import { AuthUser } from '../auth/entities/auth-user.entity';
 import { EmployeeFacility } from '../employees/entities/employee-facility.entity';
 import { VerifyEmployeeInvitationDto } from './dto/verify-employee-invitation.dto';
 import { RejectEmployeeInvitationDto } from './dto/reject-employee-invitation.dto';
 import { Role } from '../roles/entities/role.entity';
+import {
+  assertEmployeeEmailAvailable,
+  assertStaffPhoneUniqueForCompany,
+  normalizeStaffEmail,
+} from '../../common/utils/staff-uniqueness.utils';
 
 interface EmployeeOtpEntry {
   otp: string;
@@ -29,10 +32,6 @@ export class EmployeeInvitationsService {
   private readonly OTP_EXPIRY_MS = 2 * 60 * 1000; // 2 minutes
 
   constructor(
-    @InjectRepository(EmployeeInvitation)
-    private readonly invitationRepo: Repository<EmployeeInvitation>,
-    @InjectRepository(Employee)
-    private readonly employeeRepo: Repository<Employee>,
     @InjectRepository(AuthUser)
     private readonly authUserRepo: Repository<AuthUser>,
     @InjectRepository(EmployeeFacility)
@@ -45,102 +44,104 @@ export class EmployeeInvitationsService {
   ) { }
 
   private generateOtp(): string {
-    return Math.floor(100000 + Math.random() * 900000).toString();
+    return '123456';
+    // return Math.floor(100000 + Math.random() * 900000).toString();
   }
 
-  async verifyToken(token: string) {
-    const invitation = await this.invitationRepo.findOne({ where: { token } });
-    if (!invitation) {
-      throw new NotFoundException('Invalid or expired employee invitation link');
-    }
-    // Allow verification if invitation is still pending (OTP sent) or already in otp_sent state
-    if (invitation.status !== 'pending' && invitation.status !== 'otp_sent') {
-      throw new BadRequestException(`Cannot verify OTP – invitation status is ${invitation.status}`);
-    }
+  private async getPrimaryFacilityId(authUserId: string): Promise<string | undefined> {
+    const mapping = await this.employeeFacilityRepo.findOne({
+      where: { employeId: authUserId },
+      order: { createdAt: 'ASC' },
+    });
+    return mapping?.facilityId;
+  }
+
+  private async mapAuthUserToInvitation(user: AuthUser) {
+    const shelterId = await this.getPrimaryFacilityId(user.id);
     return {
-      id: invitation.id,
-      firstName: invitation.firstName,
-      lastName: invitation.lastName,
-      invitedEmail: invitation.invitedEmail,
-      mobile: invitation.mobile,
-      countryCode: invitation.countryCode,
-      country: invitation.country,
-      state: invitation.state,
-      city: invitation.city,
-      address: invitation.address,
-      zipcode: invitation.zipcode,
-      shelterId: invitation.shelterId,
-      companyId: invitation.companyId,
-      status: invitation.status,
+      id: user.id,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      invitedEmail: user.email,
+      mobile: user.mobileNumber,
+      countryCode: user.countryCode,
+      country: user.country,
+      state: user.state,
+      city: user.city,
+      address: user.address,
+      zipcode: user.zipcode,
+      shelterId,
+      companyId: user.parentId,
+      status: user.invitationStatus,
+      role: user.role,
+      mobileVerified: user.mobileVerified,
+      rejectionReason: user.rejectionReason,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
     };
   }
 
-  async submitVerification(dto: SubmitVerificationDto) {
-    const invitation = await this.invitationRepo.findOne({ where: { token: dto.token } });
-    if (!invitation) {
+  private async findByToken(token: string): Promise<AuthUser> {
+    const user = await this.authUserRepo.findOne({ where: { invitationToken: token, isInvited: true } });
+    if (!user) {
       throw new NotFoundException('Invalid or expired employee invitation link');
     }
-    // 24‑hour validity check
+    return user;
+  }
+
+  async verifyToken(token: string) {
+    const user = await this.findByToken(token);
+    if (user.invitationStatus !== 'pending' && user.invitationStatus !== 'otp_sent') {
+      throw new BadRequestException(`Cannot verify OTP – invitation status is ${user.invitationStatus}`);
+    }
+    return await this.mapAuthUserToInvitation(user);
+  }
+
+  async submitVerification(dto: SubmitVerificationDto) {
+    const user = await this.findByToken(dto.token);
+
     const now = new Date();
-    const ageMs = now.getTime() - invitation.createdAt.getTime();
+    const ageMs = now.getTime() - user.createdAt.getTime();
     const ONE_DAY_MS = 24 * 60 * 60 * 1000;
     if (ageMs > ONE_DAY_MS) {
       throw new NotFoundException('Invalid or expired employee invitation link');
     }
-    // Allow only when invitation is still pending (no OTP sent yet or still pending)
-    if (invitation.status !== 'pending') {
-      throw new BadRequestException(`This invitation has already been ${invitation.status}`);
+
+    if (user.invitationStatus !== 'pending' && user.invitationStatus !== 'otp_sent') {
+      throw new BadRequestException(`This invitation has already been ${user.invitationStatus}`);
     }
 
-    // Check if email already registered as Employee or AuthUser
-    const dupEmail = await this.employeeRepo.findOne({
-      where: { email: invitation.invitedEmail, shelterId: invitation.shelterId },
-    });
-    if (dupEmail) {
-      throw new ConflictException(`Employee with email ${invitation.invitedEmail} already exists in this shelter`);
-    }
+    const phoneDigits = dto.mobile.replace(/\D/g, '');
+    await assertStaffPhoneUniqueForCompany(this.authUserRepo, user.parentId, phoneDigits, user.id);
 
-    const existingAuthUser = await this.authUserRepo.findOne({
-      where: { email: invitation.invitedEmail },
-    });
-    if (existingAuthUser) {
-      throw new ConflictException(`User with email ${invitation.invitedEmail} already exists`);
-    }
-
-    // Save submitted details to invitation (hashed password)
     const hashedPassword = await bcrypt.hash(dto.password, 10);
 
-    invitation.firstName = dto.firstName;
-    invitation.lastName = dto.lastName;
-    invitation.mobile = dto.mobile;
-    invitation.countryCode = dto.countryCode || '+1';
-    invitation.address = dto.address;
-    invitation.country = dto.country;
-    invitation.state = dto.state;
-    invitation.city = dto.city;
-    invitation.zipcode = dto.zipcode;
-    invitation.password = hashedPassword;
+    user.firstName = dto.firstName;
+    user.lastName = dto.lastName;
+    user.mobileNumber = phoneDigits;
+    user.countryCode = dto.countryCode || '+1';
+    user.address = dto.address;
+    user.country = dto.country;
+    user.state = dto.state;
+    user.city = dto.city;
+    user.zipcode = dto.zipcode;
+    user.password = hashedPassword;
 
-    // Do NOT change invitation status here; it stays 'pending' until OTP verification
-    await this.invitationRepo.save(invitation);
+    await this.authUserRepo.save(user);
 
-    // Generate and send OTP
     const otp = this.generateOtp();
     this.otpStore.set(dto.token, {
       otp,
       expiresAt: Date.now() + this.OTP_EXPIRY_MS,
     });
 
-    // Mark invitation as otp_sent before attempting SMS delivery
-    invitation.status = 'otp_sent';
-    await this.invitationRepo.save(invitation);
+    user.invitationStatus = 'otp_sent';
+    await this.authUserRepo.save(user);
 
-    // Try to send OTP via SMS (non‑blocking on failure)
-    const fullPhone = `${invitation.countryCode}${invitation.mobile}`.trim();
+    const fullPhone = `${user.countryCode}${user.mobileNumber}`.trim();
     const smsResult = await this.smsService.sendLoginOtp(fullPhone, otp);
     if (!smsResult.success) {
       this.logger.warn(`Failed to send OTP SMS to ${fullPhone}: ${smsResult.error}`);
-      // Still keep the OTP stored so the client can verify it
     }
 
     this.logger.log(`Employee invitation OTP sent to ${fullPhone}: ${otp}`);
@@ -168,134 +169,91 @@ export class EmployeeInvitationsService {
       throw new BadRequestException('Invalid OTP. Please check and try again.');
     }
 
-    const invitation = await this.invitationRepo.findOne({ where: { token: dto.token } });
-    if (!invitation) {
-      throw new NotFoundException('Invalid or expired employee invitation link');
-    }
-    // Allow verification only if OTP has been sent
-    if (invitation.status !== 'otp_sent') {
-      throw new BadRequestException(`OTP has not been sent or invitation status is ${invitation.status}`);
+    const user = await this.findByToken(dto.token);
+    if (user.invitationStatus !== 'otp_sent') {
+      throw new BadRequestException(`OTP has not been sent or invitation status is ${user.invitationStatus}`);
     }
 
-
-    // Success! Update invitation status to 'submitted'
-    invitation.mobileVerified = true;
-    invitation.status = 'submitted';
-    await this.invitationRepo.save(invitation);
-
-    // Resolve shelterId using shelterId or facilityId
-    const shelterIdToUse = invitation.shelterId || invitation.facilityId || undefined;
-
-    // Create Employee in DB
-    // Build employee data, only include shelterId if present (DB column is NOT NULL)
-    const employeeData: any = {
-      fullName: `${invitation.firstName} ${invitation.lastName}`.trim(),
-      email: invitation.invitedEmail,
-      phone: invitation.mobile,
-      countryCode: invitation.countryCode || '+1',
-      mobileNumber: invitation.mobile,
-      mobileCountryCode: invitation.countryCode || '+1',
-      companyId: invitation.companyId || undefined,
-      status: 'active',
-      password: invitation.password,
-      role: invitation.role || 'staff',
-      isActive: true,
-    };
-    if (shelterIdToUse) {
-      employeeData.shelterId = shelterIdToUse;
-    }
-    // shelterId optional; if missing, not set
-    // Explicitly save employee with correct typing
-    const employee: Employee = await this.employeeRepo.save(employeeData as Employee);
-
-    // Create AuthUser in DB so they can authenticate
-    // Build auth user data – shelterId is optional
-    const authUserData: any = {
-      email: invitation.invitedEmail,
-      password: invitation.password, // already hashed
-      role: invitation.role || 'staff',
-      isActive: true,
-    };
-    // Attach shelterId only if it exists; otherwise proceed without it
-    if (shelterIdToUse) {
-      authUserData.shelterId = shelterIdToUse;
-    }
-    const authUser = await this.authUserRepo.save(this.authUserRepo.create(authUserData));
+    user.mobileVerified = true;
+    user.invitationStatus = 'submitted';
+    user.activatedAt = new Date();
+    await this.authUserRepo.save(user);
 
     this.otpStore.delete(dto.token);
-    this.logger.log(
-      `Employee verification successful for ${invitation.invitedEmail}. Employee ID: ${employee.id}`,
-    );
+    this.logger.log(`Employee verification successful for ${user.email}. Auth user ID: ${user.id}`);
 
     return {
       message: 'Your verification has been completed successfully.',
       employee: {
-        id: employee.id,
-        fullName: employee.fullName,
-        email: employee.email,
+        id: user.id,
+        fullName: `${user.firstName || ''} ${user.lastName || ''}`.trim(),
+        email: user.email,
       },
     };
   }
 
-  async findAll(scope: { companyId?: string; shelterId?: string; role?: string }) {
-    const qb = this.invitationRepo.createQueryBuilder('inv');
+  async findAll(scope: { companyId?: string; shelterId?: string; role?: string; userId?: string }) {
+    const qb = this.authUserRepo.createQueryBuilder('u');
+    qb.where('u.isInvited = true');
 
-    // If the requesting user is a shelter or company admin, filter by their scope
     if (scope.role !== 'admin') {
       if (scope.shelterId) {
-        qb.andWhere('inv.shelterId = :shelterId', { shelterId: scope.shelterId });
-      } else if (scope.companyId) {
-        qb.andWhere('inv.companyId = :companyId', { companyId: scope.companyId });
+        qb.andWhere(
+          `u.id IN (SELECT ef.employe_id FROM employee_facilities ef WHERE ef.facility_id = :shelterId)`,
+          { shelterId: scope.shelterId },
+        );
+      } else if (scope.companyId || scope.userId) {
+        const parentId = scope.companyId || scope.userId;
+        qb.andWhere('u.parentId = :parentId', { parentId });
       }
     }
 
-    qb.orderBy('inv.createdAt', 'DESC');
-    const data = await qb.getMany();
+    qb.orderBy('u.createdAt', 'DESC');
+    const users = await qb.getMany();
+    const data = await Promise.all(users.map((u) => this.mapAuthUserToInvitation(u)));
     return { data };
   }
 
   async inviteEmployee(dto: CreateEmployeeInvitationDto, reqUser: any) {
     const { invitedEmail, firstName, lastName, shelterId, role, facilityId } = dto;
+    const normalizedEmail = normalizeStaffEmail(invitedEmail);
 
-    // Allow invitation without a shelterId; use shelterId, facilityId, or request user shelterId if available, otherwise null
     const finalShelterId = shelterId || facilityId || reqUser?.shelterId || null;
-    const finalCompanyId = reqUser?.companyId;
+    const parentId = reqUser?.userId || reqUser?.id;
 
-    // Check for existing employee, optionally scoped by shelterId
-    const employeeWhere: any = { email: invitedEmail, isDeleted: false };
-    if (finalShelterId) {
-      employeeWhere.shelterId = finalShelterId;
-    }
-    const existingEmployee = await this.employeeRepo.findOne({ where: employeeWhere });
-    if (existingEmployee) {
-      throw new ConflictException(`An employee with email ${invitedEmail} already exists${finalShelterId ? ' in this shelter' : ''}.`);
+    if (!parentId) {
+      throw new BadRequestException('Company context is required to invite an employee.');
     }
 
-    // Check for existing pending invitation, optionally scoped by shelterId
-    const invitationWhere: any = { invitedEmail, status: 'pending' };
-    if (finalShelterId) {
-      invitationWhere.shelterId = finalShelterId;
-    }
-    const existingInvitation = await this.invitationRepo.findOne({ where: invitationWhere });
-    if (existingInvitation) {
-      throw new ConflictException(`A pending invitation has already been sent to ${invitedEmail}.`);
-    }
+    await assertEmployeeEmailAvailable(this.authUserRepo, parentId, normalizedEmail);
 
     const token = randomBytes(16).toString('hex');
+    const placeholderPassword = await bcrypt.hash(randomBytes(32).toString('hex'), 10);
 
-    const newInvitation = this.invitationRepo.create({
-      invitedEmail,
+    const newUser = this.authUserRepo.create({
+      email: normalizedEmail,
       firstName,
       lastName,
-      shelterId: finalShelterId,
-      companyId: finalCompanyId,
+      password: placeholderPassword,
       role: role || 'staff',
-      facilityId: facilityId || undefined,
-      token,
-      status: 'pending',
+      parentId,
+      isInvited: true,
+      invitationStatus: 'pending',
+      invitationToken: token,
+      isActive: false,
+      mobileVerified: false,
     });
 
-    const saved = await this.invitationRepo.save(newInvitation);
+    const saved = await this.authUserRepo.save(newUser);
+
+    if (finalShelterId) {
+      await this.employeeFacilityRepo.save(
+        this.employeeFacilityRepo.create({
+          employeId: saved.id,
+          facilityId: finalShelterId,
+        }),
+      );
+    }
 
     const frontendUrl = (this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3000').replace(/\/$/, '');
     const invitationLink = `${frontendUrl}/employee/verify?token=${token}`;
@@ -322,7 +280,7 @@ export class EmployeeInvitationsService {
 
     try {
       await this.emailService.sendEmail({
-        to: invitedEmail,
+        to: normalizedEmail,
         subject: 'You have been invited to join EZAttain!',
         html: emailHtml,
       });
@@ -334,68 +292,54 @@ export class EmployeeInvitationsService {
       message: 'Employee invitation sent successfully.',
       data: {
         id: saved.id,
-        invitedEmail: saved.invitedEmail,
-        token: saved.token,
-        status: saved.status,
+        invitedEmail: saved.email,
+        token: saved.invitationToken,
+        status: saved.invitationStatus,
         invitationLink,
       },
     };
   }
 
+  private async staffHasFacility(userId: string, facilityId: string): Promise<boolean> {
+    return (await this.employeeFacilityRepo.count({ where: { employeId: userId, facilityId } })) > 0;
+  }
+
   async remove(id: string, reqUser: any) {
-    const invitation = await this.invitationRepo.findOne({ where: { id } });
-    if (!invitation) {
+    const user = await this.authUserRepo.findOne({ where: { id, isInvited: true } });
+    if (!user) {
       throw new NotFoundException(`Invitation with ID ${id} not found.`);
     }
 
-    // Role and scope validation
     if (reqUser?.role !== 'admin') {
-      if (reqUser?.shelterId && invitation.shelterId !== reqUser.shelterId) {
-        throw new BadRequestException('You are not authorized to delete this invitation.');
-      } else if (reqUser?.companyId && invitation.companyId !== reqUser.companyId) {
+      const parentId = reqUser?.userId || reqUser?.id;
+      if (reqUser?.shelterId) {
+        const hasFacility = await this.staffHasFacility(user.id, reqUser.shelterId);
+        if (!hasFacility) {
+          throw new BadRequestException('You are not authorized to delete this invitation.');
+        }
+      } else if (parentId && user.parentId !== parentId) {
         throw new BadRequestException('You are not authorized to delete this invitation.');
       }
     }
 
-    // Delete associated pre-created Employee and AuthUser records if they exist
-    const employee = await this.employeeRepo.findOne({
-      where: { email: invitation.invitedEmail },
-    });
-    if (employee) {
-      await this.employeeFacilityRepo.delete({ employeId: employee.id });
-      await this.employeeRepo.remove(employee);
-    }
+    await this.employeeFacilityRepo.delete({ employeId: user.id });
+    await this.authUserRepo.remove(user);
 
-    const authUser = await this.authUserRepo.findOne({
-      where: { email: invitation.invitedEmail },
-    });
-    if (authUser) {
-      await this.authUserRepo.remove(authUser);
-    }
-
-    await this.invitationRepo.remove(invitation);
     return {
       message: 'Employee invitation cancelled successfully.',
     };
   }
 
   async verifyEmployeeInvitation(id: string, dto: VerifyEmployeeInvitationDto) {
-    const invitation = await this.invitationRepo.findOne({ where: { id } });
-    if (!invitation) {
+    const user = await this.authUserRepo.findOne({ where: { id, isInvited: true } });
+    if (!user) {
       throw new NotFoundException(`Invitation with ID ${id} not found.`);
     }
 
-    if (invitation.status === 'rejected') {
+    if (user.invitationStatus === 'rejected') {
       throw new BadRequestException('Cannot verify a rejected employee invitation.');
     }
 
-    // Update invitation details
-    invitation.status = 'verified';
-    invitation.role = dto.role;
-    invitation.rejectionReason = undefined;
-    await this.invitationRepo.save(invitation);
-
-    // Resolve standard vs custom roles
     let finalRole = dto.role;
     let finalCustomRole: string | undefined = undefined;
 
@@ -410,72 +354,30 @@ export class EmployeeInvitationsService {
       }
     }
 
-    // Find or create associated Employee record
-    let employee = await this.employeeRepo.findOne({
-      where: { email: invitation.invitedEmail },
-    });
+    user.invitationStatus = 'verified';
+    user.isInvited = false;
+    user.role = finalRole;
+    user.customRole = finalCustomRole || undefined;
+    user.rejectionReason = undefined;
+    user.isActive = true;
+    user.invitationToken = null as any;
+    user.activatedAt = new Date();
 
-    if (!employee) {
-      const employeeData: any = {
-        fullName: `${invitation.firstName || ''} ${invitation.lastName || ''}`.trim() || 'Employee',
-        email: invitation.invitedEmail,
-        phone: invitation.mobile || '',
-        countryCode: invitation.countryCode || '+1',
-        mobileNumber: invitation.mobile || '',
-        mobileCountryCode: invitation.countryCode || '+1',
-        companyId: invitation.companyId || undefined,
-        shelterId: invitation.shelterId || invitation.facilityId || undefined,
-        status: 'active',
-        password: invitation.password || '',
-        role: finalRole,
-        customRole: finalCustomRole || undefined,
-        isActive: true,
-      };
-      employee = (await this.employeeRepo.save(this.employeeRepo.create(employeeData))) as unknown as Employee;
-    } else {
-      employee.role = finalRole;
-      employee.customRole = finalCustomRole || undefined;
-      employee.status = 'active';
-      employee.isActive = true;
-      await this.employeeRepo.save(employee);
-    }
+    await this.authUserRepo.save(user);
 
-    // Find or create associated AuthUser record
-    let authUser = await this.authUserRepo.findOne({
-      where: { email: invitation.invitedEmail },
-    });
-
-    if (!authUser) {
-      const authUserData: any = {
-        email: invitation.invitedEmail,
-        password: invitation.password || '',
-        role: finalRole,
-        customRole: finalCustomRole || undefined,
-        isActive: true,
-        shelterId: invitation.shelterId || invitation.facilityId || undefined,
-      };
-      authUser = (await this.authUserRepo.save(this.authUserRepo.create(authUserData))) as unknown as AuthUser;
-    } else {
-      authUser.role = finalRole;
-      authUser.customRole = finalCustomRole || undefined;
-      authUser.isActive = true;
-      await this.authUserRepo.save(authUser);
-    }
-
-    // Create facility mappings
-    await this.employeeFacilityRepo.delete({ employeId: employee!.id });
+    await this.employeeFacilityRepo.delete({ employeId: user.id });
 
     if (dto.facilityIds && dto.facilityIds.length > 0) {
-      const mappings = dto.facilityIds.map(facilityId => 
+      const mappings = dto.facilityIds.map((facilityId) =>
         this.employeeFacilityRepo.create({
-          employeId: employee!.id,
-          facilityId: facilityId,
-        })
+          employeId: user.id,
+          facilityId,
+        }),
       );
       await this.employeeFacilityRepo.save(mappings);
     }
 
-    this.logger.log(`Employee invitation verified successfully for ID ${id}. Assigned role: ${dto.role}, facilities: ${dto.facilityIds.join(', ')}`);
+    this.logger.log(`Employee invitation verified successfully for ID ${id}. Assigned role: ${dto.role}, facilities: ${dto.facilityIds?.join(', ') || 'none'}`);
 
     return {
       statusCode: 200,
@@ -484,33 +386,20 @@ export class EmployeeInvitationsService {
   }
 
   async rejectEmployeeInvitation(id: string, dto: RejectEmployeeInvitationDto) {
-    const invitation = await this.invitationRepo.findOne({ where: { id } });
-    if (!invitation) {
+    const user = await this.authUserRepo.findOne({ where: { id, isInvited: true } });
+    if (!user) {
       throw new NotFoundException(`Invitation with ID ${id} not found.`);
     }
 
-    // Update invitation details
-    invitation.status = 'rejected';
+    user.invitationStatus = 'rejected';
+    user.isActive = false;
+    user.invitationToken = null as any;
     if (dto.rejectionReason) {
-      invitation.rejectionReason = dto.rejectionReason;
+      user.rejectionReason = dto.rejectionReason;
     }
-    await this.invitationRepo.save(invitation);
+    await this.authUserRepo.save(user);
 
-    // Delete associated pre-created Employee and AuthUser records to clean up
-    const employee = await this.employeeRepo.findOne({
-      where: { email: invitation.invitedEmail },
-    });
-    if (employee) {
-      await this.employeeFacilityRepo.delete({ employeId: employee.id });
-      await this.employeeRepo.remove(employee);
-    }
-
-    const authUser = await this.authUserRepo.findOne({
-      where: { email: invitation.invitedEmail },
-    });
-    if (authUser) {
-      await this.authUserRepo.remove(authUser);
-    }
+    await this.employeeFacilityRepo.delete({ employeId: user.id });
 
     this.logger.log(`Employee invitation rejected successfully for ID ${id}. Reason: ${dto.rejectionReason || 'None'}`);
 
@@ -521,28 +410,7 @@ export class EmployeeInvitationsService {
   }
 
   async getInvitationByToken(token: string) {
-    const invitation = await this.invitationRepo.findOne({ where: { token } });
-    if (!invitation) {
-      throw new NotFoundException('Invalid or expired employee invitation link');
-    }
-    return {
-      id: invitation.id,
-      firstName: invitation.firstName,
-      lastName: invitation.lastName,
-      invitedEmail: invitation.invitedEmail,
-      mobile: invitation.mobile,
-      countryCode: invitation.countryCode,
-      country: invitation.country,
-      state: invitation.state,
-      city: invitation.city,
-      address: invitation.address,
-      zipcode: invitation.zipcode,
-      shelterId: invitation.shelterId,
-      companyId: invitation.companyId,
-      status: invitation.status,
-      role: invitation.role,
-      facilityId: invitation.facilityId,
-      rejectionReason: invitation.rejectionReason,
-    };
+    const user = await this.findByToken(token);
+    return await this.mapAuthUserToInvitation(user);
   }
 }

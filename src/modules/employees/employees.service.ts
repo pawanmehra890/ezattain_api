@@ -36,7 +36,7 @@ export class EmployeesService {
     return [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || user.email;
   }
 
-  private mapAuthUserToEmployee(user: AuthUser, shelter?: { id: string; name: string; code: string } | string | null) {
+  private mapAuthUserToEmployee(user: AuthUser, shelter?: { id: string; name: string; code?: string } | string | null) {
     return {
       id: user.id,
       fullName: this.fullNameFromUser(user),
@@ -111,7 +111,7 @@ export class EmployeesService {
     const uniqueShelterIds = [...new Set(
       rows.map((e) => (typeof e.shelterId === 'string' ? e.shelterId : null)).filter(Boolean) as string[],
     )];
-    const shelterMap = new Map<string, { id: string; name: string; code: string }>();
+    const shelterMap = new Map<string, { id: string; name: string; code?: string }>();
     if (uniqueShelterIds.length > 0) {
       const shelterEntities = await this.shelterRepo.findBy({ id: In(uniqueShelterIds) });
       for (const s of shelterEntities) shelterMap.set(s.id, { id: s.id, name: s.name, code: s.code });

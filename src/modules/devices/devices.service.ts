@@ -278,7 +278,7 @@ export class DevicesService {
     try {
       await this.emailService.sendDeviceDeletionRequestEmail(
         shelter.name,
-        shelter.code,
+        shelter.code || '-',
         device.name,
         device.series,
         device.shelterId,

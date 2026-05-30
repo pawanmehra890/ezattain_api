@@ -42,6 +42,53 @@ export class SheltersService {
     return { phone: normalizedPhone, countryCode: normalizedCountryCode };
   }
 
+  private static readonly COMPANY_CODE_START = 101;
+
+  private hasIntegrationCredentials(shelter: Pick<Shelter, 'token' | 'customerId'>): boolean {
+    return !!(shelter.token?.trim() && shelter.customerId?.toString().trim());
+  }
+
+  /** Next facility code for a company: 101, 102, 103, … */
+  private async generateNextCompanyShelterCode(companyId: string, excludeShelterId?: string): Promise<string> {
+    const qb = this.shelterRepo.createQueryBuilder('s')
+      .select('s.code', 'code')
+      .where('s.companyId = :companyId', { companyId })
+      .andWhere('s.isDeleted = :isDeleted', { isDeleted: false })
+      .andWhere('s.code IS NOT NULL')
+      .andWhere("s.code != ''");
+    if (excludeShelterId) {
+      qb.andWhere('s.id != :excludeShelterId', { excludeShelterId });
+    }
+    const rows = await qb.getRawMany<{ code: string }>();
+
+    let max = SheltersService.COMPANY_CODE_START - 1;
+    for (const row of rows) {
+      const num = parseInt(row.code, 10);
+      if (!Number.isNaN(num) && num >= SheltersService.COMPANY_CODE_START && num > max) {
+        max = num;
+      }
+    }
+
+    const next = max + 1;
+    if (next > 999) {
+      throw new ConflictException('No available facility codes for this company. Contact support.');
+    }
+    return String(next);
+  }
+
+  /** Set code when admin first configures token + customerId; leave null until then. */
+  private async assignCompanyShelterCodeIfNeeded(shelter: Shelter): Promise<void> {
+    if (shelter.code?.trim()) return;
+    if (!this.hasIntegrationCredentials(shelter)) return;
+    if (!shelter.companyId) {
+      this.logger.warn(`[ASSIGN CODE] Skipped shelter ${shelter.id}: token/customerId set but companyId is missing`);
+      return;
+    }
+
+    shelter.code = await this.generateNextCompanyShelterCode(shelter.companyId, shelter.id);
+    this.logger.log(`[ASSIGN CODE] Shelter ${shelter.id} assigned code ${shelter.code} for company ${shelter.companyId}`);
+  }
+
   async create(createShelterDto: CreateShelterDto) {
     try {
       this.logger.log(`[CREATE SHELTER] Starting - Request data: ${JSON.stringify(createShelterDto)}`);
@@ -54,10 +101,6 @@ export class SheltersService {
         if (createShelterDto.name && createShelterDto.name !== shelter.name) {
           const existing = await this.shelterRepo.findOne({ where: { name: createShelterDto.name } });
           if (existing) throw new ConflictException(`Shelter with name ${createShelterDto.name} already exists`);
-        }
-        if (createShelterDto.code && createShelterDto.code !== shelter.code) {
-          const existing = await this.shelterRepo.findOne({ where: { code: createShelterDto.code } });
-          if (existing) throw new ConflictException(`Shelter with code ${createShelterDto.code} already exists`);
         }
         if (createShelterDto.dhsid && createShelterDto.dhsid !== shelter.dhsid) {
           const existing = await this.shelterRepo.findOne({ where: { dhsid: createShelterDto.dhsid } });
@@ -72,7 +115,7 @@ export class SheltersService {
           if (existing && existing.id !== shelter.id) throw new ConflictException(`This customer ID is already assigned to shelter "${existing.name}"`);
         }
 
-        const fields = ['name', 'code', 'address', 'city', 'phone', 'countryCode', 'state', 'country', 'token', 'customerId', 'isActive', 'dhsid', 'zipCode', 'billingEmail', 'organisationId', 'companyId'] as const;
+        const fields = ['name', 'address', 'city', 'phone', 'countryCode', 'state', 'country', 'token', 'customerId', 'isActive', 'dhsid', 'zipCode', 'billingEmail', 'organisationId', 'companyId'] as const;
         for (const f of fields) { if (createShelterDto[f] !== undefined) (shelter as any)[f] = createShelterDto[f]; }
         if (createShelterDto.phone !== undefined || createShelterDto.countryCode !== undefined) {
           const normalized = this.normalizePhoneFields(
@@ -83,18 +126,17 @@ export class SheltersService {
           shelter.countryCode = normalized.countryCode;
         }
         if (createShelterDto.attendance_timezone !== undefined) shelter.attendanceTimezone = createShelterDto.attendance_timezone;
+        await this.assignCompanyShelterCodeIfNeeded(shelter);
         const updated = await this.shelterRepo.save(shelter);
         const { password, ...rest } = updated;
         return { message: 'Shelter updated successfully', shelter: rest };
       }
 
-      if (!createShelterDto.name || !createShelterDto.code) throw new BadRequestException('Name and code are required when creating a new shelter');
+      if (!createShelterDto.name) throw new BadRequestException('Name is required when creating a new shelter');
 
       const existingName = await this.shelterRepo.findOne({ where: { name: createShelterDto.name } });
       if (existingName) throw new ConflictException(`Shelter with name ${createShelterDto.name} already exists`);
 
-      const existingCode = await this.shelterRepo.findOne({ where: { code: createShelterDto.code } });
-      if (existingCode) throw new ConflictException(`Shelter with code ${createShelterDto.code} already exists`);
       if (createShelterDto.dhsid) {
         const existingDhsid = await this.shelterRepo.findOne({ where: { dhsid: createShelterDto.dhsid } });
         if (existingDhsid) throw new ConflictException(`Shelter with DHSID ${createShelterDto.dhsid} already exists`);
@@ -112,7 +154,7 @@ export class SheltersService {
         await this.planLimitsService.assertCanAdd(createShelterDto.companyId, 'facilities');
       }
 
-      const shelterData: Partial<Shelter> = { name: createShelterDto.name, code: createShelterDto.code, role: 'shelter', isActive: createShelterDto.isActive ?? true };
+      const shelterData: Partial<Shelter> = { name: createShelterDto.name, role: 'shelter', isActive: createShelterDto.isActive ?? true };
       const optionalFields = ['address', 'city', 'phone', 'countryCode', 'state', 'country', 'token', 'customerId', 'dhsid', 'zipCode', 'billingEmail', 'organisationId', 'companyId'] as const;
       for (const f of optionalFields) { if (createShelterDto[f] != null) (shelterData as any)[f] = createShelterDto[f]; }
       if (createShelterDto.phone != null || createShelterDto.countryCode != null) {
@@ -124,7 +166,7 @@ export class SheltersService {
 
       const shelter = this.shelterRepo.create(shelterData);
       const saved = await this.shelterRepo.save(shelter);
-      this.logger.log(`[CREATE SHELTER] Created: ${saved.name} (${saved.code}) - ID: ${saved.id}`);
+      this.logger.log(`[CREATE SHELTER] Created: ${saved.name}${saved.code ? ` (${saved.code})` : ''} - ID: ${saved.id}`);
       return { message: 'Shelter created successfully. Use update credentials API to set email and password.', shelter: saved };
     } catch (error: any) {
       this.logger.error(`[CREATE SHELTER] ERROR: ${error.message}`, error.stack);
@@ -284,6 +326,7 @@ export class SheltersService {
     const fields = ['name', 'address', 'city', 'phone', 'countryCode', 'state', 'country', 'zipCode', 'email', 'billingEmail', 'token', 'customerId', 'dhsid', 'organisationId', 'profileLogo', 'fromEmail', 'fromName', 'firstName', 'lastName', 'mobileNumber', 'mobileCountryCode', 'timezone'] as const;
     for (const f of fields) { if (updateProfileDto[f] !== undefined) (shelter as any)[f] = updateProfileDto[f]; }
     if (updateProfileDto.attendance_timezone !== undefined) shelter.attendanceTimezone = updateProfileDto.attendance_timezone;
+    await this.assignCompanyShelterCodeIfNeeded(shelter);
 
     if (updateProfileDto.password) {
       if (!updateProfileDto.currentPassword) throw new BadRequestException('Current password is required when updating password');

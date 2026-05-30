@@ -11,6 +11,10 @@ import {
 import { AuthUser } from '../../auth/entities/auth-user.entity';
 
 @Entity('shelters')
+@Index('idx_shelters_company_code', ['companyId', 'code'], {
+  unique: true,
+  where: '"code" IS NOT NULL',
+})
 export class Shelter {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -18,9 +22,9 @@ export class Shelter {
   @Column()
   name: string;
 
-  @Index({ unique: true })
-  @Column({ unique: true })
-  code: string;
+  /** Assigned when admin sets token + customerId (101, 102, … per company). */
+  @Column({ nullable: true })
+  code?: string;
 
   @Column({ nullable: true })
   address?: string;

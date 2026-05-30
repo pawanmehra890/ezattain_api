@@ -12,11 +12,6 @@ export class CreateShelterDto {
     @IsOptional()
     name?: string;
 
-    @ApiPropertyOptional({ example: 'SH01', description: 'Unique short code for the shelter' })
-    @IsString()
-    @IsOptional()
-    code?: string;
-
     @ApiPropertyOptional({ example: '123 Main St', description: 'Street address' })
     @IsString()
     @IsOptional()

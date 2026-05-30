@@ -42,51 +42,44 @@ export class SheltersService {
     return { phone: normalizedPhone, countryCode: normalizedCountryCode };
   }
 
-  private static readonly COMPANY_CODE_START = 101;
+  private static readonly CODE_START = 101;
 
   private hasIntegrationCredentials(shelter: Pick<Shelter, 'token' | 'customerId'>): boolean {
     return !!(shelter.token?.trim() && shelter.customerId?.toString().trim());
   }
 
-  /** Next facility code for a company: 101, 102, 103, … */
-  private async generateNextCompanyShelterCode(companyId: string, excludeShelterId?: string): Promise<string> {
+  /** Next facility code: global max numeric code in shelters table + 1 (starts at 101). */
+  private async generateNextShelterCode(excludeShelterId?: string): Promise<string> {
     const qb = this.shelterRepo.createQueryBuilder('s')
-      .select('s.code', 'code')
-      .where('s.companyId = :companyId', { companyId })
-      .andWhere('s.isDeleted = :isDeleted', { isDeleted: false })
-      .andWhere('s.code IS NOT NULL')
-      .andWhere("s.code != ''");
+      .select('MAX(CAST(s.code AS INTEGER))', 'maxCode')
+      .where('s.code IS NOT NULL')
+      .andWhere("TRIM(s.code) <> ''")
+      .andWhere("s.code ~ '^[0-9]+$'");
+
     if (excludeShelterId) {
       qb.andWhere('s.id != :excludeShelterId', { excludeShelterId });
     }
-    const rows = await qb.getRawMany<{ code: string }>();
 
-    let max = SheltersService.COMPANY_CODE_START - 1;
-    for (const row of rows) {
-      const num = parseInt(row.code, 10);
-      if (!Number.isNaN(num) && num >= SheltersService.COMPANY_CODE_START && num > max) {
-        max = num;
-      }
-    }
+    const row = await qb.getRawOne<{ maxCode: string | null }>();
+    const maxParsed = row?.maxCode != null ? parseInt(String(row.maxCode), 10) : NaN;
+    const max = Number.isNaN(maxParsed)
+      ? SheltersService.CODE_START - 1
+      : maxParsed;
 
-    const next = max + 1;
-    if (next > 999) {
-      throw new ConflictException('No available facility codes for this company. Contact support.');
+    const next = Math.max(max, SheltersService.CODE_START - 1) + 1;
+    if (next > 9999) {
+      throw new ConflictException('No available facility codes. Contact support.');
     }
     return String(next);
   }
 
   /** Set code when admin first configures token + customerId; leave null until then. */
-  private async assignCompanyShelterCodeIfNeeded(shelter: Shelter): Promise<void> {
+  private async assignShelterCodeIfNeeded(shelter: Shelter): Promise<void> {
     if (shelter.code?.trim()) return;
     if (!this.hasIntegrationCredentials(shelter)) return;
-    if (!shelter.companyId) {
-      this.logger.warn(`[ASSIGN CODE] Skipped shelter ${shelter.id}: token/customerId set but companyId is missing`);
-      return;
-    }
 
-    shelter.code = await this.generateNextCompanyShelterCode(shelter.companyId, shelter.id);
-    this.logger.log(`[ASSIGN CODE] Shelter ${shelter.id} assigned code ${shelter.code} for company ${shelter.companyId}`);
+    shelter.code = await this.generateNextShelterCode(shelter.id);
+    this.logger.log(`[ASSIGN CODE] Shelter ${shelter.id} assigned code ${shelter.code}`);
   }
 
   async create(createShelterDto: CreateShelterDto) {
@@ -126,7 +119,7 @@ export class SheltersService {
           shelter.countryCode = normalized.countryCode;
         }
         if (createShelterDto.attendance_timezone !== undefined) shelter.attendanceTimezone = createShelterDto.attendance_timezone;
-        await this.assignCompanyShelterCodeIfNeeded(shelter);
+        await this.assignShelterCodeIfNeeded(shelter);
         const updated = await this.shelterRepo.save(shelter);
         const { password, ...rest } = updated;
         return { message: 'Shelter updated successfully', shelter: rest };
@@ -165,6 +158,7 @@ export class SheltersService {
       if (createShelterDto.attendance_timezone != null) shelterData.attendanceTimezone = createShelterDto.attendance_timezone;
 
       const shelter = this.shelterRepo.create(shelterData);
+      await this.assignShelterCodeIfNeeded(shelter);
       const saved = await this.shelterRepo.save(shelter);
       this.logger.log(`[CREATE SHELTER] Created: ${saved.name}${saved.code ? ` (${saved.code})` : ''} - ID: ${saved.id}`);
       return { message: 'Shelter created successfully. Use update credentials API to set email and password.', shelter: saved };
@@ -221,7 +215,7 @@ export class SheltersService {
   }
 
   async findAll(search?: string, organisationId?: string, page = 1, limit = 10, noPagination = false, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC', companyId?: string, requireCredentials = false) {
-    const qb = this.shelterRepo.createQueryBuilder('s').leftJoin('auth_users', 'au', 'au.id = s.company_id').select(['s.id', 's.name', 's.code', 's.address', 's.city', 's.phone', 's.state', 's.country', 's.token', 's.customerId', 's.email', 's.role', 's.isActive', 's.isDeleted', 's.logo', 's.profileLogo', 's.fromEmail', 's.fromName', 's.dhsid', 's.zipCode', 's.billingEmail', 's.organisationId', 's.firstName', 's.lastName', 's.mobileNumber', 's.createdAt', 's.updatedAt']).addSelect("CONCAT(au.firstName, ' ', au.lastName)", 'companyName');
+    const qb = this.shelterRepo.createQueryBuilder('s').leftJoin('auth_users', 'au', 'au.id = s.company_id').select(['s.id', 's.name', 's.code', 's.address', 's.city', 's.phone', 's.state', 's.country', 's.token', 's.customerId', 's.email', 's.role', 's.isActive', 's.isDeleted', 's.logo', 's.profileLogo', 's.fromEmail', 's.fromName', 's.dhsid', 's.zipCode', 's.billingEmail', 's.organisationId', 's.companyId', 's.firstName', 's.lastName', 's.mobileNumber', 's.createdAt', 's.updatedAt']).addSelect("CONCAT(au.firstName, ' ', au.lastName)", 'companyName');
     if (search?.trim()) {
       const s = `%${search.trim()}%`;
       qb.where("(s.name ILIKE :s OR s.code ILIKE :s OR s.city ILIKE :s OR s.state ILIKE :s OR s.phone ILIKE :s OR s.dhsid ILIKE :s OR s.zipCode ILIKE :s OR s.email ILIKE :s OR CONCAT(au.firstName, ' ', au.lastName) ILIKE :s)", { s });
@@ -326,7 +320,7 @@ export class SheltersService {
     const fields = ['name', 'address', 'city', 'phone', 'countryCode', 'state', 'country', 'zipCode', 'email', 'billingEmail', 'token', 'customerId', 'dhsid', 'organisationId', 'profileLogo', 'fromEmail', 'fromName', 'firstName', 'lastName', 'mobileNumber', 'mobileCountryCode', 'timezone'] as const;
     for (const f of fields) { if (updateProfileDto[f] !== undefined) (shelter as any)[f] = updateProfileDto[f]; }
     if (updateProfileDto.attendance_timezone !== undefined) shelter.attendanceTimezone = updateProfileDto.attendance_timezone;
-    await this.assignCompanyShelterCodeIfNeeded(shelter);
+    await this.assignShelterCodeIfNeeded(shelter);
 
     if (updateProfileDto.password) {
       if (!updateProfileDto.currentPassword) throw new BadRequestException('Current password is required when updating password');

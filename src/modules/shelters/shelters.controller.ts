@@ -123,6 +123,55 @@ export class SheltersController {
     return { data: [], total: 0, page: 1, limit };
   }
 
+  @Get('by-company')
+  @ApiOperation({ summary: 'List facilities for a company (admin only)' })
+  @ApiQuery({ name: 'companyId', required: true, description: 'Company UUID' })
+  @ApiQuery({ name: 'search', required: false, description: 'Search by name or code' })
+  @ApiQuery({ name: 'page', required: false, example: 1, description: 'Page number (default: 1)' })
+  @ApiQuery({ name: 'limit', required: false, example: 10, description: 'Results per page (default: 10)' })
+  @ApiQuery({ name: 'noPagination', required: false, example: false, description: 'Return all records without pagination' })
+  @ApiQuery({ name: 'requireCredentials', required: false, example: false, description: 'Only return shelters with token and customerId configured' })
+  @ApiResponse({ status: 200, description: 'Facilities for the given company' })
+  @ApiResponse({ status: 400, description: 'Missing companyId' })
+  @ApiResponse({ status: 403, description: 'Forbidden – admin only' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async findByCompany(
+    @Request() req: any,
+    @Query('companyId') companyId?: string,
+    @Query('search') search?: string,
+    @Query('page') pageParam?: string,
+    @Query('limit') limitParam?: string,
+    @Query('noPagination') noPaginationParam?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: string,
+    @Query('requireCredentials') requireCredentialsParam?: string,
+  ) {
+    if (!isAdminRole(req.user?.role, req.user?.customRole)) {
+      throw new ForbiddenException('Only admin users can list facilities by company');
+    }
+    if (!companyId?.trim()) {
+      throw new BadRequestException('companyId query parameter is required');
+    }
+
+    const page = parseInt(pageParam || '1', 10);
+    const limit = parseInt(limitParam || '10', 10);
+    const noPagination = noPaginationParam === 'true';
+    const sortDir = sortOrder === 'ASC' ? 'ASC' : 'DESC';
+    const requireCredentials = requireCredentialsParam === 'true';
+
+    return this.sheltersService.findAll(
+      search,
+      undefined,
+      page,
+      limit,
+      noPagination,
+      sortBy,
+      sortDir,
+      companyId.trim(),
+      requireCredentials,
+    );
+  }
+
   @Get('me')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get own shelter profile (shelter role only)' })

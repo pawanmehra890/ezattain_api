@@ -2,15 +2,15 @@ import { IsNumber, IsString, IsNotEmpty, IsOptional, IsEmail, IsUUID } from 'cla
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class AddUserDto {
-  @ApiProperty({ example: 1001, description: 'Enroll ID – unique numeric ID for attendance device' })
+  @ApiPropertyOptional({ example: 1001, description: 'Enroll ID – auto-assigned (max company enroll ID + 1) when omitted' })
   @IsNumber()
-  @IsNotEmpty()
-  enrollId: number;
+  @IsOptional()
+  enrollId?: number;
 
-  @ApiProperty({ example: 'STF-0042', description: 'Staff number' })
+  @ApiPropertyOptional({ example: '944105', description: 'Staff number – auto-assigned as facility code + enroll ID when omitted' })
   @IsString()
-  @IsNotEmpty()
-  staffNumber: string;
+  @IsOptional()
+  staffNumber?: string;
 
   @ApiProperty({ example: 'John Doe', description: 'Full name of the client' })
   @IsString()

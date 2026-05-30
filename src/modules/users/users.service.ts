@@ -359,6 +359,14 @@ export class UsersService {
     return { message: 'User records processed successfully', results };
   }
 
+  private applyClientActiveFilter(qb: ReturnType<typeof this.userRepo.createQueryBuilder>, isActive?: boolean) {
+    if (isActive === false) {
+      qb.andWhere('u.is_active = false');
+    } else {
+      qb.andWhere('(u.is_active IS NULL OR u.is_active = true)');
+    }
+  }
+
   private async buildSearchEnrollIds(search: string, shelterId?: string): Promise<number[]> {
     const roomQb = this.roomRepo.createQueryBuilder('r');
     if (shelterId) roomQb.andWhere('r.shelterId = :shelterId', { shelterId });
@@ -373,13 +381,13 @@ export class UsersService {
     return enrollIds;
   }
 
-  async findAll(scope: CompanyListScope = {}, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
+  async findAll(scope: CompanyListScope = {}, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC', isActive?: boolean) {
     const USERS_SORT_COLS: Record<string, string> = { name: 'u.name', enrollId: 'u.enrollId', staffNumber: 'u.staffNumber', createdAt: 'u.createdAt', checkInDate: 'u.checkInDate' };
     const sortByRoom = sortBy === 'roomNumber';
     const sortCol = sortByRoom ? 'u.createdAt' : (USERS_SORT_COLS[sortBy || ''] || 'u.createdAt');
     const qb = this.userRepo.createQueryBuilder('u').orderBy(sortCol, sortByRoom ? 'DESC' : sortOrder).skip((page - 1) * limit).take(limit);
     applyCompanyScopeToQueryBuilder(qb, 'u', scope);
-    qb.andWhere('(u.is_active IS NULL OR u.is_active = true)');
+    this.applyClientActiveFilter(qb, isActive);
     const shelterId = scope.shelterId;
     if (mobile) qb.andWhere('(u.phone ILIKE :m OR u.mobile ILIKE :m)', { m: `%${mobile}%` });
     if (search) {
@@ -405,12 +413,12 @@ export class UsersService {
     return { statusCode: 200, message: 'Success', data, pagination: { total, page, limit, totalPages: Math.ceil(total / limit) } };
   }
 
-  async findByShelter(shelterId: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
+  async findByShelter(shelterId: string, clientId?: string, mobile?: string, roomNumber?: string, search?: string, page: number = 1, limit: number = 50, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC', isActive?: boolean) {
     const USERS_SORT_COLS: Record<string, string> = { name: 'u.name', enrollId: 'u.enrollId', staffNumber: 'u.staffNumber', createdAt: 'u.createdAt', checkInDate: 'u.checkInDate' };
     const sortByRoom = sortBy === 'roomNumber';
     const sortCol = sortByRoom ? 'u.createdAt' : (USERS_SORT_COLS[sortBy || ''] || 'u.createdAt');
     const qb = this.userRepo.createQueryBuilder('u').where('u.shelterId = :shelterId', { shelterId }).orderBy(sortCol, sortByRoom ? 'DESC' : sortOrder).skip((page - 1) * limit).take(limit);
-    qb.andWhere('(u.is_active IS NULL OR u.is_active = true)');
+    this.applyClientActiveFilter(qb, isActive);
     if (mobile) qb.andWhere('(u.phone ILIKE :m OR u.mobile ILIKE :m)', { m: `%${mobile}%` });
     if (search) {
       const sn = parseInt(search, 10);

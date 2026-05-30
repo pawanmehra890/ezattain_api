@@ -69,6 +69,7 @@ export class UsersController {
   @ApiQuery({ name: 'search', required: false, description: 'Search by name, enrollId, or staffNumber' })
   @ApiQuery({ name: 'pageNum', required: false, example: 1, description: 'Page number (default: 1)' })
   @ApiQuery({ name: 'limit', required: false, example: 50, description: 'Results per page (default: 50)' })
+  @ApiQuery({ name: 'isActive', required: false, example: 'false', description: 'Filter by active status (default: active only; use false for inactive clients)' })
   @ApiResponse({ status: 200, description: 'Paginated list of clients' })
   @ApiResponse({ status: 400, description: 'Shelter ID missing from token or invalid role' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -83,6 +84,7 @@ export class UsersController {
     @Query('limit') limit?: string,
     @Query('sortBy') sortBy?: string,
     @Query('sortOrder') sortOrder?: string,
+    @Query('isActive') isActiveParam?: string,
   ) {
     const userRole = req.user?.role;
     const tokenShelterId = req.user?.shelterId;
@@ -90,14 +92,15 @@ export class UsersController {
     const page = pageNum ? parseInt(pageNum, 10) : 1;
     const limitNum = limit ? parseInt(limit, 10) : 50;
     const sortDir = sortOrder === 'ASC' ? 'ASC' : 'DESC';
+    const isActive = isActiveParam === 'false' ? false : undefined;
 
     if (isAdminRole(userRole)) {
-      return this.usersService.findAll({ shelterId: shelterIdParam }, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir);
+      return this.usersService.findAll({ shelterId: shelterIdParam }, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir, isActive);
     }
 
     if (userRole === 'company') {
       const scope = resolveListScope(userRole, req.user?.userId, tokenShelterId, shelterIdParam);
-      return this.usersService.findAll(scope, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir);
+      return this.usersService.findAll(scope, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir, isActive);
     }
 
     if (!tokenShelterId) {
@@ -105,9 +108,9 @@ export class UsersController {
     }
 
     if (userRole === 'staff') {
-      return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir);
+      return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir, isActive);
     } else if (userRole === 'shelter') {
-      return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir);
+      return this.usersService.findByShelter(tokenShelterId, clientId, mobile, roomNumber, search, page, limitNum, sortBy, sortDir, isActive);
     }
 
     throw new BadRequestException('Invalid user role');

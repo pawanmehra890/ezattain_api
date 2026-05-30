@@ -32,6 +32,7 @@ import {
 export class UsersService {
   private readonly logger = new Logger(UsersService.name);
   private readonly RATE_LIMIT_MS = 5 * 60 * 1000;
+  private static readonly ENROLL_ID_START = 101;
 
   constructor(
     @InjectRepository(StaffUser) private userRepo: Repository<StaffUser>,
@@ -255,12 +256,45 @@ export class UsersService {
     };
   }
 
+  /** Next enroll ID: max numeric enrollId for company + 1 (starts at 101). */
+  private async getNextEnrollIdForCompany(companyId: string): Promise<number> {
+    const row = await this.userRepo.createQueryBuilder('u')
+      .select('MAX(CAST(u.enrollId AS INTEGER))', 'maxEnrollId')
+      .where('u.companyId = :companyId', { companyId })
+      .andWhere('u.enrollId IS NOT NULL')
+      .andWhere("TRIM(u.enrollId) <> ''")
+      .andWhere("u.enrollId ~ '^[0-9]+$'")
+      .getRawOne<{ maxEnrollId: string | null }>();
+
+    const maxParsed = row?.maxEnrollId != null ? parseInt(String(row.maxEnrollId), 10) : NaN;
+    const max = Number.isNaN(maxParsed)
+      ? UsersService.ENROLL_ID_START - 1
+      : maxParsed;
+
+    return Math.max(max, UsersService.ENROLL_ID_START - 1) + 1;
+  }
+
   async addUser(addUserDto: AddUserDto, shelterId: string, employeeId?: string, user?: JwtUserLike, companyId?: string) {
     await this.checkRateLimit('CLIENTS', shelterId);
     const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
     if (!shelter) throw new BadRequestException(`Shelter ${shelterId} not found`);
     // Use explicitly passed companyId (current user's userId) first, then fall back to shelter's companyId
     const resolvedCompanyId = companyId || (await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId)) || shelter.companyId || undefined;
+
+    if (addUserDto.enrollId == null) {
+      if (!resolvedCompanyId) {
+        throw new BadRequestException('Company is required to auto-assign Enroll ID');
+      }
+      addUserDto.enrollId = await this.getNextEnrollIdForCompany(resolvedCompanyId);
+    }
+    if (!addUserDto.staffNumber?.trim()) {
+      const facilityCode = shelter.code?.trim();
+      if (!facilityCode) {
+        throw new BadRequestException('Facility must have a code assigned before adding clients');
+      }
+      addUserDto.staffNumber = `${facilityCode}${addUserDto.enrollId}`;
+    }
+
     const { baseUrl, apiToken, customerId } = this.getShelterCredentials(shelter);
     const existing = addUserDto.enrollId != null
       ? await this.userRepo.findOne({ where: { staffUserId: Number(addUserDto.enrollId) } })

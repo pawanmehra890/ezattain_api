@@ -17,9 +17,18 @@ export class SmsService {
 
   private toE164(phone: string): string {
     const trimmed = phone.trim();
-    if (trimmed.startsWith('+')) return trimmed;
+    if (trimmed.startsWith('+')) {
+      const digits = trimmed.replace(/\D/g, '');
+      return digits ? `+${digits}` : trimmed;
+    }
     const digits = trimmed.replace(/\D/g, '');
     if (!digits) return trimmed;
+    if (digits.length === 11 && digits.startsWith('1')) {
+      return `+${digits}`;
+    }
+    if (digits.length === 10) {
+      return `+1${digits}`;
+    }
     return `+${digits}`;
   }
 

@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEmail, IsString, IsNotEmpty, IsOptional, IsBoolean, MinLength } from 'class-validator';
+import { IsEmail, IsString, IsOptional, IsBoolean, MinLength } from 'class-validator';
 
 export class CreateTeamMemberDto {
   @ApiProperty({ example: 'john.doe@example.com' })
@@ -26,10 +26,10 @@ export class CreateTeamMemberDto {
   @IsOptional()
   mobileNumber?: string;
 
-  @ApiProperty({ example: 'manager', description: 'Custom role name — must match a role created in Roles & Permissions' })
+  @ApiPropertyOptional({ example: 'manager', description: 'Deprecated — team members are always created with customRole sub_admin' })
   @IsString()
-  @IsNotEmpty()
-  customRole: string;
+  @IsOptional()
+  customRole?: string;
 }
 
 export class UpdateTeamMemberDto {

@@ -16,8 +16,8 @@ export class AuthUser {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Index({ unique: true })
-  @Column({ unique: true })
+  @Index()
+  @Column()
   email: string;
 
   @Column()

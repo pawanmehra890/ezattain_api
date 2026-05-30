@@ -86,6 +86,7 @@ export class UsersService {
       shelterId,
       createdByEmployeeId: employeeId,
       isEmailVerified: false,
+      isActive: true,
       ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}),
     };
   }
@@ -93,6 +94,197 @@ export class UsersService {
   private formatFullPhone(phone?: string, countryCode?: string): string {
     const normalized = this.clientVerification.normalizePhoneFields(phone, countryCode);
     return `${normalized.countryCode}${normalized.phone}`;
+  }
+
+  private async findActiveClientConflict(
+    field: 'email' | 'phone' | 'caresId',
+    value: string,
+    companyId: string | undefined,
+    shelterId: string,
+    countryCode?: string,
+    excludeUserId?: string,
+  ): Promise<StaffUser | null> {
+    const trimmed = value?.trim();
+    if (!trimmed) return null;
+
+    const qb = this.userRepo.createQueryBuilder('u')
+      .where('(u.is_active IS NULL OR u.is_active = true)');
+
+    if (companyId) {
+      qb.andWhere('u.companyId = :companyId', { companyId });
+    } else {
+      qb.andWhere('u.shelterId = :shelterId', { shelterId });
+    }
+
+    if (excludeUserId) {
+      qb.andWhere('u.id != :excludeUserId', { excludeUserId });
+    }
+
+    if (field === 'email') {
+      qb.andWhere('LOWER(TRIM(u.email)) = LOWER(TRIM(:email))', { email: trimmed });
+    } else if (field === 'phone') {
+      const normalized = this.clientVerification.normalizePhoneFields(trimmed, countryCode);
+      qb.andWhere('u.phone = :phone', { phone: normalized.phone });
+      qb.andWhere('u.countryCode = :countryCode', { countryCode: normalized.countryCode });
+    } else {
+      qb.andWhere('u.icCard = :caresId', { caresId: trimmed });
+    }
+
+    return qb.getOne();
+  }
+
+  private async assertUniqueAmongActiveClients(
+    params: {
+      companyId?: string;
+      shelterId: string;
+      email?: string;
+      phone?: string;
+      countryCode?: string;
+      caresId?: string;
+      excludeUserId?: string;
+    },
+  ) {
+    const { companyId, shelterId, email, phone, countryCode, caresId, excludeUserId } = params;
+
+    if (email?.trim()) {
+      const dup = await this.findActiveClientConflict('email', email, companyId, shelterId, countryCode, excludeUserId);
+      if (dup) {
+        throw new ConflictException(`An active client with email ${email.trim()} already exists`);
+      }
+    }
+
+    if (phone?.trim()) {
+      const dup = await this.findActiveClientConflict('phone', phone, companyId, shelterId, countryCode, excludeUserId);
+      if (dup) {
+        throw new ConflictException(
+          `An active client with phone ${this.formatFullPhone(phone, countryCode)} already exists`,
+        );
+      }
+    }
+
+    const normalizedCaresId = caresId?.trim();
+    if (normalizedCaresId) {
+      const dup = await this.findActiveClientConflict('caresId', normalizedCaresId, companyId, shelterId, countryCode, excludeUserId);
+      if (dup) {
+        throw new ConflictException(`An active client with CARES ID ${normalizedCaresId} already exists`);
+      }
+    }
+  }
+
+  private async resolveAddUserContext(
+    addUserDto: AddUserDto,
+    shelterId: string,
+    user?: JwtUserLike,
+    companyId?: string,
+    options?: { skipAutoIds?: boolean },
+  ) {
+    const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
+    if (!shelter) throw new BadRequestException(`Shelter ${shelterId} not found`);
+
+    const resolvedCompanyId = companyId
+      || (await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId))
+      || shelter.companyId
+      || undefined;
+
+    if (!options?.skipAutoIds) {
+      if (addUserDto.enrollId == null) {
+        if (!resolvedCompanyId) {
+          throw new BadRequestException('Company is required to auto-assign Enroll ID');
+        }
+        addUserDto.enrollId = await this.getNextEnrollIdForCompany(resolvedCompanyId);
+      }
+
+      if (!addUserDto.staffNumber?.trim()) {
+        const facilityCode = shelter.code?.trim();
+        if (!facilityCode) {
+          throw new BadRequestException('Facility must have a code assigned before adding clients');
+        }
+        addUserDto.staffNumber = `${facilityCode}${addUserDto.enrollId}`;
+      }
+    } else if (!shelter.code?.trim()) {
+      throw new BadRequestException('Facility must have a code assigned before adding clients');
+    }
+
+    if (!resolvedCompanyId) {
+      throw new BadRequestException('Company is required for client validation');
+    }
+
+    if (!addUserDto.phone?.trim()) {
+      throw new BadRequestException('Phone number is required');
+    }
+
+    const normalizedPhone = this.clientVerification.normalizePhoneFields(addUserDto.phone, addUserDto.countryCode);
+    addUserDto.phone = normalizedPhone.phone;
+    addUserDto.countryCode = normalizedPhone.countryCode;
+
+    const normalizedCaresId = addUserDto.caresId?.trim() || undefined;
+
+    await this.assertUniqueAmongActiveClients({
+      companyId: resolvedCompanyId,
+      shelterId,
+      email: addUserDto.email,
+      phone: addUserDto.phone,
+      countryCode: addUserDto.countryCode,
+      caresId: normalizedCaresId,
+    });
+
+    return { shelter, resolvedCompanyId, normalizedCaresId };
+  }
+
+  async validateClientForAdd(
+    addUserDto: AddUserDto,
+    shelterId: string,
+    user?: JwtUserLike,
+    companyId?: string,
+  ) {
+    if (!addUserDto.name?.trim()) throw new BadRequestException('Client name is required');
+    if (!addUserDto.departmentId) throw new BadRequestException('Department is required');
+    if (!addUserDto.punchPwd?.trim()) throw new BadRequestException('Punch password is required');
+    if (!addUserDto.email?.trim()) throw new BadRequestException('Email is required');
+
+    await this.resolveAddUserContext(addUserDto, shelterId, user, companyId, { skipAutoIds: true });
+    return { message: 'Validation passed' };
+  }
+
+  async inactivateUser(enrollId: number | string) {
+    const enrollIdStr = String(enrollId);
+    const user = await this.userRepo
+      .createQueryBuilder('u')
+      .where('u."enrollId" = :enrollId', { enrollId: enrollIdStr })
+      .getOne();
+
+    if (!user) throw new NotFoundException(`User with enrollId ${enrollIdStr} not found`);
+    if (user.isActive === false) {
+      throw new BadRequestException('Client is already inactive and cannot be modified');
+    }
+
+    const shelter = user.shelterId
+      ? await this.shelterRepo.findOne({ where: { id: user.shelterId } })
+      : null;
+    const { baseUrl, apiToken, customerId } = this.getShelterCredentials(shelter);
+    const cusIdValue = parseInt(customerId, 10);
+    const deviceEnrollId = Number(user.enrollId) || user.staffUserId;
+
+    if (!isNaN(cusIdValue) && apiToken && deviceEnrollId) {
+      try {
+        const response = await firstValueFrom(
+          this.httpService.post(`${baseUrl}/removeUser`, {
+            apiToken,
+            cusId: cusIdValue,
+            enrollId: [deviceEnrollId],
+          }),
+        );
+        if (response.data.result !== 200) {
+          this.logger.warn(`[inactivateUser] Yunatt removeUser failed for enrollId ${enrollIdStr}: ${response.data.msg}`);
+        }
+      } catch (e: any) {
+        this.logger.warn(`[inactivateUser] Yunatt removeUser error for enrollId ${enrollIdStr}: ${e.message}`);
+      }
+    }
+
+    user.isActive = false;
+    const updated = await this.userRepo.save(user);
+    return { message: 'Client inactivated successfully', localUser: updated };
   }
 
   private async checkRateLimit(module: string, shelterId?: string): Promise<void> {
@@ -187,6 +379,7 @@ export class UsersService {
     const sortCol = sortByRoom ? 'u.createdAt' : (USERS_SORT_COLS[sortBy || ''] || 'u.createdAt');
     const qb = this.userRepo.createQueryBuilder('u').orderBy(sortCol, sortByRoom ? 'DESC' : sortOrder).skip((page - 1) * limit).take(limit);
     applyCompanyScopeToQueryBuilder(qb, 'u', scope);
+    qb.andWhere('(u.is_active IS NULL OR u.is_active = true)');
     const shelterId = scope.shelterId;
     if (mobile) qb.andWhere('(u.phone ILIKE :m OR u.mobile ILIKE :m)', { m: `%${mobile}%` });
     if (search) {
@@ -217,6 +410,7 @@ export class UsersService {
     const sortByRoom = sortBy === 'roomNumber';
     const sortCol = sortByRoom ? 'u.createdAt' : (USERS_SORT_COLS[sortBy || ''] || 'u.createdAt');
     const qb = this.userRepo.createQueryBuilder('u').where('u.shelterId = :shelterId', { shelterId }).orderBy(sortCol, sortByRoom ? 'DESC' : sortOrder).skip((page - 1) * limit).take(limit);
+    qb.andWhere('(u.is_active IS NULL OR u.is_active = true)');
     if (mobile) qb.andWhere('(u.phone ILIKE :m OR u.mobile ILIKE :m)', { m: `%${mobile}%` });
     if (search) {
       const sn = parseInt(search, 10);
@@ -325,61 +519,31 @@ export class UsersService {
 
   async addUser(addUserDto: AddUserDto, shelterId: string, employeeId?: string, user?: JwtUserLike, companyId?: string) {
     await this.checkRateLimit('CLIENTS', shelterId);
-    const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
-    if (!shelter) throw new BadRequestException(`Shelter ${shelterId} not found`);
-    // Use explicitly passed companyId (current user's userId) first, then fall back to shelter's companyId
-    const resolvedCompanyId = companyId || (await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId)) || shelter.companyId || undefined;
 
-    if (addUserDto.enrollId == null) {
-      if (!resolvedCompanyId) {
-        throw new BadRequestException('Company is required to auto-assign Enroll ID');
-      }
-      addUserDto.enrollId = await this.getNextEnrollIdForCompany(resolvedCompanyId);
-    }
-    if (!addUserDto.staffNumber?.trim()) {
-      const facilityCode = shelter.code?.trim();
-      if (!facilityCode) {
-        throw new BadRequestException('Facility must have a code assigned before adding clients');
-      }
-      addUserDto.staffNumber = `${facilityCode}${addUserDto.enrollId}`;
-    }
+    const { shelter, resolvedCompanyId, normalizedCaresId } = await this.resolveAddUserContext(
+      addUserDto,
+      shelterId,
+      user,
+      companyId,
+    );
 
     const { baseUrl, apiToken, customerId } = this.getShelterCredentials(shelter);
     const existing = addUserDto.enrollId != null
       ? await this.userRepo.findOne({ where: { staffUserId: Number(addUserDto.enrollId) } })
       : null;
 
-    if (!addUserDto.phone?.trim()) {
-      throw new BadRequestException('Phone number is required');
-    }
     if (!addUserDto.phoneOtp?.trim()) {
       throw new BadRequestException('Phone OTP is required. Verify the phone number before saving.');
     }
 
     const verifiedPhone = this.clientVerification.assertPhoneVerifiedForSave(
-      addUserDto.phone,
+      addUserDto.phone!,
       addUserDto.countryCode,
       addUserDto.phoneOtp,
     );
     addUserDto.phone = verifiedPhone.phone;
     addUserDto.countryCode = verifiedPhone.countryCode;
     this.clientVerification.consumePhoneVerification(addUserDto.phone, addUserDto.countryCode);
-
-    if (addUserDto.phone) {
-      const dup = await this.userRepo.findOne({
-        where: { phone: addUserDto.phone, countryCode: addUserDto.countryCode, shelterId },
-      });
-      if (dup && dup.id !== existing?.id) {
-        throw new ConflictException(`User with phone ${this.formatFullPhone(addUserDto.phone, addUserDto.countryCode)} already exists in this shelter`);
-      }
-    }
-    if (addUserDto.caresId) {
-      const dup = await this.userRepo.findOne({ where: { icCard: addUserDto.caresId } });
-      if (dup && dup.id !== existing?.id) throw new ConflictException(`User with caresId ${addUserDto.caresId} already exists`);
-    }
-
-    // Normalize empty caresId to undefined so it's not saved as an empty string
-    const normalizedCaresId = addUserDto.caresId?.trim() || undefined;
 
     const requestBody = { apiToken, cusId: parseInt(customerId, 10), enrollId: addUserDto.enrollId, staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd };
 
@@ -535,6 +699,9 @@ export class UsersService {
 
     const existingUser = await this.userRepo.createQueryBuilder('u').where('u."enrollId" = :e', { e: String(updateUserDto.enrollId) }).getOne();
     if (!existingUser) throw new BadRequestException(`User with enrollId ${updateUserDto.enrollId} not found`);
+    if (existingUser.isActive === false) {
+      throw new BadRequestException('Inactive clients cannot be updated');
+    }
 
     let phoneChanged = false;
     let emailChanged = false;
@@ -567,17 +734,36 @@ export class UsersService {
 
       const targetShelterId = (updateUserDto as any).shelterId || existingUser.shelterId;
       if (phoneChanged) {
-        const dup = await this.userRepo.findOne({
-          where: { phone: updateUserDto.phone, countryCode: updateUserDto.countryCode, shelterId: targetShelterId },
+        await this.assertUniqueAmongActiveClients({
+          companyId: existingUser.companyId,
+          shelterId: targetShelterId || '',
+          phone: updateUserDto.phone,
+          countryCode: updateUserDto.countryCode,
+          excludeUserId: existingUser.id,
         });
-        if (dup && dup.id !== existingUser.id) {
-          throw new ConflictException(`User with phone ${this.formatFullPhone(updateUserDto.phone, updateUserDto.countryCode)} already exists`);
-        }
       }
     }
 
     if (updateUserDto.email !== undefined) {
       emailChanged = this.normalizeEmail(updateUserDto.email) !== this.normalizeEmail(existingUser.email);
+      if (emailChanged && updateUserDto.email?.trim()) {
+        await this.assertUniqueAmongActiveClients({
+          companyId: existingUser.companyId,
+          shelterId: existingUser.shelterId || '',
+          email: updateUserDto.email,
+          excludeUserId: existingUser.id,
+        });
+      }
+    }
+
+    const caresIdUpdate = (updateUserDto as any).caresId;
+    if (caresIdUpdate !== undefined && caresIdUpdate?.trim()) {
+      await this.assertUniqueAmongActiveClients({
+        companyId: existingUser.companyId,
+        shelterId: existingUser.shelterId || '',
+        caresId: caresIdUpdate,
+        excludeUserId: existingUser.id,
+      });
     }
 
     const shelterId = (updateUserDto as any).shelterId || existingUser.shelterId;
@@ -601,8 +787,6 @@ export class UsersService {
     ['staffNumber', 'name', 'departmentId', 'punchPwd', 'email', 'phone', 'countryCode', 'idNumber', 'mobile', 'sex', 'address'].forEach(f => { if ((updateUserDto as any)[f] !== undefined) updateData[f] = (updateUserDto as any)[f]; });
     if (updateUserDto.gender !== undefined) updateData.sex = updateUserDto.gender === 'Male' ? '0' : updateUserDto.gender === 'Female' ? '1' : updateUserDto.gender;
     if ((updateUserDto as any).caresId !== undefined) {
-      const dup = await this.userRepo.findOne({ where: { icCard: (updateUserDto as any).caresId } });
-      if (dup && dup.id !== existingUser.id) throw new ConflictException(`User with caresId ${(updateUserDto as any).caresId} already exists`);
       updateData.icCard = (updateUserDto as any).caresId;
     }
     if ((updateUserDto as any).shelterId !== undefined) {

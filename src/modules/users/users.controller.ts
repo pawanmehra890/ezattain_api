@@ -26,6 +26,7 @@ import { isAdminRole } from '../../common/utils/role.utils';
 import { resolveListScope } from '../../common/utils/company-scope.utils';
 import { Public } from '../../common/decorators/public.decorator';
 import { ClientPhoneOtpSendDto } from './dto/client-phone-otp.dto';
+import { InactivateUserDto } from './dto/inactivate-user.dto';
 
 @ApiTags('Clients (Users)')
 @ApiBearerAuth()
@@ -255,6 +256,32 @@ export class UsersController {
     }
   }
 
+  @Post('validate-add')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Validate new client data before phone OTP (uniqueness among active clients)' })
+  @ApiBody({ type: AddUserDto })
+  @ApiResponse({ status: 200, description: 'Validation passed' })
+  @ApiResponse({ status: 400, description: 'Validation error' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async validateClientForAdd(@Body() addUserDto: AddUserDto, @Request() req: any) {
+    try {
+      const userRole = req.user?.role;
+      if (userRole !== 'shelter' && userRole !== 'staff' && userRole !== 'company' && !isAdminRole(userRole, req.user?.customRole)) {
+        throw new BadRequestException('You do not have permission to add clients');
+      }
+
+      const shelterId = addUserDto.shelterId || req.user?.shelterId;
+      if (!shelterId) {
+        throw new BadRequestException('Shelter ID not found in token or payload');
+      }
+
+      const companyId = userRole === 'company' ? req.user?.userId : undefined;
+      return await this.usersService.validateClientForAdd(addUserDto, shelterId, req.user, companyId);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
+  }
+
   @Post('add')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Add / register a new client to the shelter (shelter/staff only)' })
@@ -269,8 +296,8 @@ export class UsersController {
       const userRole = req.user?.role;
       const companyId = req.user?.userId;
 
-      if (userRole !== 'shelter' && userRole !== 'staff' && userRole !== 'company')  {
-        throw new BadRequestException('Only Company, shelter and staff users can add users');
+      if (userRole !== 'shelter' && userRole !== 'staff' && userRole !== 'company' && !isAdminRole(userRole, req.user?.customRole)) {
+        throw new BadRequestException('Only Company, shelter, staff, and admin users can add users');
       }
 
       if (!shelterId) {
@@ -278,6 +305,25 @@ export class UsersController {
       }
 
       return await this.usersService.addUser(addUserDto, shelterId, employeeId, req.user, companyId);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
+  }
+
+  @Post('inactivate')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Inactivate a client (permanent — cannot be reactivated)' })
+  @ApiBody({ type: InactivateUserDto })
+  @ApiResponse({ status: 200, description: 'Client inactivated successfully' })
+  @ApiResponse({ status: 400, description: 'Validation error' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async inactivateUser(@Body() dto: InactivateUserDto, @Request() req: any) {
+    try {
+      const userRole = req.user?.role;
+      if (userRole !== 'shelter' && userRole !== 'staff' && userRole !== 'company' && !isAdminRole(userRole, req.user?.customRole)) {
+        throw new BadRequestException('You do not have permission to inactivate clients');
+      }
+      return await this.usersService.inactivateUser(dto.enrollId);
     } catch (error) {
       throw ApiErrorHandler.handleSyncError(error);
     }

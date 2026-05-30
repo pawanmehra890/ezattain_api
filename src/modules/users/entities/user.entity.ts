@@ -4,13 +4,9 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-  Index,
 } from 'typeorm';
 
 @Entity('staff_users')
-@Index(['email', 'shelterId'], { unique: true })
-@Index(['phone', 'countryCode', 'shelterId'], { unique: true })
-@Index(['icCard'], { unique: true })
 export class StaffUser {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -140,6 +136,9 @@ export class StaffUser {
 
   @Column({ nullable: true, name: 'company_id' })
   companyId?: string;
+
+  @Column({ name: 'is_active', type: 'boolean', default: true })
+  isActive: boolean;
 
   @Column({ nullable: true })
   createdByEmployeeId?: string;

@@ -1,7 +1,33 @@
-import { BadRequestException, HttpException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException } from '@nestjs/common';
 
 export class ApiErrorHandler {
+  private static mapDuplicateKeyError(error: any): ConflictException | null {
+    const detail = String(error?.detail || error?.message || '');
+    const constraint = String(error?.constraint || '');
+
+    if (!detail.includes('duplicate key') && !error?.code?.includes('23505') && error?.name !== 'QueryFailedError') {
+      if (!String(error?.message || '').includes('duplicate key')) return null;
+    }
+
+    const combined = `${detail} ${constraint} ${error?.message || ''}`.toLowerCase();
+
+    if (combined.includes('email') || constraint.includes('email')) {
+      return new ConflictException('An active client with this email already exists in this facility');
+    }
+    if (combined.includes('phone') || combined.includes('country_code')) {
+      return new ConflictException('An active client with this phone number already exists in this facility');
+    }
+    if (combined.includes('iccard') || combined.includes('cares')) {
+      return new ConflictException('An active client with this CARES ID already exists');
+    }
+
+    return new ConflictException('A client with these details already exists');
+  }
+
   static handleSyncError(error: any): HttpException {
+    const duplicate = ApiErrorHandler.mapDuplicateKeyError(error);
+    if (duplicate) return duplicate;
+
     const errorMessage = error.message || 'Unknown error occurred during sync';
 
     // Check if it's a rate limit error (errCode 400005 or "too many requests")

@@ -31,6 +31,10 @@ export class DevicesService {
     private readonly planLimitsService: PlanLimitsService,
   ) { }
 
+  private applyDeleteRequestFilter(qb: ReturnType<typeof this.deviceRepo.createQueryBuilder>) {
+    qb.andWhere('d.delete_request = 1');
+  }
+
   private async checkRateLimit(module: string, shelterId?: string): Promise<void> {
     const qb = this.apiSyncLogRepo.createQueryBuilder('log')
       .where('log.module = :module', { module })
@@ -60,7 +64,6 @@ export class DevicesService {
 
   async addDevice(addDeviceDto: AddDeviceDto, shelterId: string, companyId?: string) {
     if (!shelterId) throw new BadRequestException('Shelter ID is required');
-    //await this.checkRateLimit('DEVICES', shelterId);
 
     const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
     if (!shelter) throw new BadRequestException(`Shelter ${shelterId} not found`);
@@ -72,44 +75,38 @@ export class DevicesService {
     const requestBody = { apiToken, cusId: parseInt(customerId, 10), series: addDeviceDto.series, type: addDeviceDto.type, name: addDeviceDto.name, departmentIds: addDeviceDto.departmentIds, modelname: addDeviceDto.modelname || '' };
     const startTime = Date.now();
 
-    // Check DB existence upfront — needed for all conflict cases
     const existingInDb = await this.deviceRepo.findOne({ where: { series: addDeviceDto.series.trim(), shelterId } });
 
     try {
       const response = await firstValueFrom(this.httpService.post(`${baseUrl}/addDevice`, requestBody));
       const endTime = Date.now();
 
-      // ── errCode 400001: series already exists in Yunatt ──────────────────
       if (response.data.errCode === 400001) {
         await this.logSync({ shelterId, url: `${baseUrl}/addDevice`, startTime: new Date(startTime), endTime: new Date(endTime), durationMs: endTime - startTime, status: 'FAILURE', statusCode: response.data.result, errorMessage: response.data.msg, module: 'DEVICES', requestPayload: requestBody, responseBody: trimResponseBody(response.data) });
 
         if (existingInDb) {
-          // Case 1: exists in both Yunatt and DB
           throw new BadRequestException({ message: 'This device already exists in the system.', conflictCase: 1 });
         } else {
-          // Case 2: exists in Yunatt but not in our DB
           throw new BadRequestException({ message: 'This device exists in the device network but is not registered here. Please contact your administrator.', conflictCase: 2 });
         }
       }
-      // ── Other Yunatt errors ───────────────────────────────────────────────
+
       if (response.data.result !== 200) {
         await this.logSync({ shelterId, url: `${baseUrl}/addDevice`, startTime: new Date(startTime), endTime: new Date(endTime), durationMs: endTime - startTime, status: 'FAILURE', statusCode: response.data.result, errorMessage: response.data.msg, module: 'DEVICES', requestPayload: requestBody, responseBody: trimResponseBody(response.data) });
 
         if (existingInDb) {
-          // Case 3: in our DB but Yunatt rejected it (not recognised in Yunatt)
           throw new BadRequestException({ message: 'This device is registered in our system but was not found in the device network. Please contact your administrator.', conflictCase: 3 });
         }
         throw new Error(`External API error: ${response.data.msg} (errCode: ${response.data.errCode})`);
       }
 
-      // ── Case 4: success in Yunatt — save/update locally ──────────────────
       await this.logSync({ shelterId, url: `${baseUrl}/addDevice`, startTime: new Date(startTime), endTime: new Date(endTime), durationMs: endTime - startTime, status: 'SUCCESS', statusCode: 200, module: 'DEVICES', requestPayload: requestBody, responseBody: trimResponseBody(response.data) });
 
       const resolvedCompanyId = companyId || shelter.companyId || undefined;
       if (resolvedCompanyId && !existingInDb) {
         await this.planLimitsService.assertCanAdd(resolvedCompanyId, 'devices');
       }
-      const deviceData = { series: addDeviceDto.series, type: addDeviceDto.type, name: addDeviceDto.name, departmentIds: addDeviceDto.departmentIds, modelname: addDeviceDto.modelname, location: addDeviceDto.location, machineType: addDeviceDto.machineType, machineFor: addDeviceDto.machineFor, customerId: parseInt(customerId, 10), shelterId, ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}) };
+      const deviceData = { series: addDeviceDto.series, type: addDeviceDto.type, name: addDeviceDto.name, departmentIds: addDeviceDto.departmentIds, modelname: addDeviceDto.modelname, location: addDeviceDto.location, machineType: addDeviceDto.machineType, machineFor: addDeviceDto.machineFor, customerId: parseInt(customerId, 10), shelterId, deleteRequest: 0, ...(resolvedCompanyId ? { companyId: resolvedCompanyId } : {}) };
 
       let localDevice: any;
       if (existingInDb) { Object.assign(existingInDb, deviceData); localDevice = await this.deviceRepo.save(existingInDb); }
@@ -118,7 +115,6 @@ export class DevicesService {
       const [enriched] = await this.enrichWithShelterName([localDevice]);
       return { message: existingInDb ? 'Device updated in local database' : 'Device saved to local database', externalApiResponse: response.data, localDevice: enriched };
     } catch (error) {
-      // Don't double-log BadRequestException conflict cases (already logged above)
       if (!(error instanceof BadRequestException)) {
         await this.logSync({ shelterId, url: `${baseUrl}/addDevice`, startTime: new Date(startTime), endTime: new Date(), durationMs: Date.now() - startTime, status: 'FAILURE', errorMessage: error.message, module: 'DEVICES', requestPayload: requestBody });
       }
@@ -168,7 +164,6 @@ export class DevicesService {
   }
 
   async checkDeviceStatus(series: string, shelterId?: string) {
-    //await this.checkRateLimit('DEVICES', shelterId);
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
     let apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
     let customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
@@ -238,7 +233,7 @@ export class DevicesService {
       if (shelter) shelterName = shelter.name;
     }
 
-    const deleteLog = this.deviceDeleteLogRepo.create({
+    await this.deviceDeleteLogRepo.save(this.deviceDeleteLogRepo.create({
       series: device.series,
       type: device.type,
       name: device.name,
@@ -251,8 +246,7 @@ export class DevicesService {
       shelterId: device.shelterId,
       companyId: device.companyId,
       deletedBy,
-    });
-    await this.deviceDeleteLogRepo.save(deleteLog);
+    }));
 
     await this.deviceRepo.remove(device);
     this.logger.log(`Device ${series} deleted by admin ${deletedBy}`);
@@ -269,11 +263,20 @@ export class DevicesService {
     };
   }
 
-  async requestDeleteDevice(series: string) {
+  async requestDeleteDevice(series: string, requestedBy: string) {
+    if (!requestedBy) throw new BadRequestException('Requesting user ID is required');
+
     const device = await this.deviceRepo.findOne({ where: { series } });
     if (!device) throw new NotFoundException(`Device with series ${series} not found in your shelter`);
+    if (device.deleteRequest === 1) {
+      throw new BadRequestException('A delete request is already pending for this device');
+    }
+
     const shelter = await this.shelterRepo.findOne({ where: { id: device.shelterId } });
     if (!shelter) throw new BadRequestException(`Shelter ${device.shelterId} not found`);
+
+    device.deleteRequest = 1;
+    await this.deviceRepo.save(device);
 
     try {
       await this.emailService.sendDeviceDeletionRequestEmail(
@@ -288,5 +291,39 @@ export class DevicesService {
     }
 
     return { message: 'Device deletion request submitted successfully.', requestDetails: { deviceSeries: device.series, deviceName: device.name, shelterName: shelter.name, customerId: shelter.customerId, requestedAt: new Date().toISOString() } };
+  }
+
+  async findDeleteRequests(page: number = 1, limit: number = 15, shelterId?: string, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
+    const DEV_SORT_COLS: Record<string, string> = { name: 'd.name', series: 'd.series', machineType: 'd.machineType', location: 'd.location', createdAt: 'd.createdAt' };
+    const qb = this.deviceRepo.createQueryBuilder('d');
+    this.applyDeleteRequestFilter(qb);
+    if (shelterId) qb.andWhere('d.shelterId = :shelterId', { shelterId });
+    qb.orderBy(DEV_SORT_COLS[sortBy || ''] || 'd.updatedAt', sortOrder).skip((page - 1) * limit).take(limit);
+
+    const [devices, total] = await qb.getManyAndCount();
+    const enriched = await this.enrichWithShelterName(devices);
+
+    return {
+      statusCode: 200,
+      message: 'Delete requests fetched successfully',
+      data: enriched,
+      pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
+    };
+  }
+
+  async approveDeleteRequest(deviceId: string, adminUserId: string) {
+    const device = await this.deviceRepo.findOne({ where: { id: deviceId, deleteRequest: 1 } });
+    if (!device) throw new NotFoundException('Delete request not found or already resolved');
+    return this.hardDeleteDevice(device.series, adminUserId);
+  }
+
+  async rejectDeleteRequest(deviceId: string, _adminUserId: string) {
+    const device = await this.deviceRepo.findOne({ where: { id: deviceId, deleteRequest: 1 } });
+    if (!device) throw new NotFoundException('Delete request not found or already resolved');
+
+    device.deleteRequest = 0;
+    await this.deviceRepo.save(device);
+
+    return { message: 'Delete request rejected', series: device.series };
   }
 }

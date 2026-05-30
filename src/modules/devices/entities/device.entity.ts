@@ -61,6 +61,9 @@ export class Device {
   @Column({ nullable: true, name: 'company_id' })
   companyId?: string;
 
+  @Column({ name: 'delete_request', type: 'smallint', default: 0 })
+  deleteRequest: number;
+
   @ManyToOne(() => AuthUser, { nullable: true, onDelete: 'SET NULL', eager: false })
   @JoinColumn({ name: 'company_id' })
   company?: AuthUser;

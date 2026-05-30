@@ -104,6 +104,58 @@ export class DevicesController {
         return this.devicesService.findAllScoped(scope, pageNum, limitNum, sortBy, sortDir);
     }
 
+    @Get('delete-requests')
+    @ApiOperation({ summary: 'List pending device delete requests (admin only)' })
+    @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID' })
+    @ApiQuery({ name: 'page', required: false, example: 1 })
+    @ApiQuery({ name: 'limit', required: false, example: 15 })
+    @ApiResponse({ status: 200, description: 'Paginated list of pending delete requests' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    @ApiResponse({ status: 403, description: 'Admin only' })
+    async findDeleteRequests(
+        @Request() req: any,
+        @Query('shelterId') shelterId?: string,
+        @Query('page') page?: string,
+        @Query('limit') limit?: string,
+    ) {
+        if (!isAdminRole(req.user?.role)) throw new UnauthorizedException('Only admin users can view delete requests');
+        const pageNum = parseInt(page || '1', 10) || 1;
+        const limitNum = parseInt(limit || '15', 10) || 15;
+        return this.devicesService.findDeleteRequests(pageNum, limitNum, shelterId?.trim() || undefined);
+    }
+
+    @Post('delete-requests/:id/approve')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Approve a device delete request and remove the device (admin only)' })
+    @ApiParam({ name: 'id', description: 'Device ID with pending delete request' })
+    @ApiResponse({ status: 200, description: 'Request approved and device deleted' })
+    async approveDeleteRequest(@Param('id') id: string, @Request() req: any) {
+        try {
+            if (!isAdminRole(req.user?.role)) throw new UnauthorizedException('Only admin users can approve delete requests');
+            const adminUserId = req.user?.userId || req.user?.id;
+            if (!adminUserId) throw new BadRequestException('User ID not found in token');
+            return await this.devicesService.approveDeleteRequest(id, adminUserId);
+        } catch (error) {
+            throw ApiErrorHandler.handleSyncError(error);
+        }
+    }
+
+    @Post('delete-requests/:id/reject')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({ summary: 'Reject a device delete request (admin only)' })
+    @ApiParam({ name: 'id', description: 'Device ID with pending delete request' })
+    @ApiResponse({ status: 200, description: 'Request rejected' })
+    async rejectDeleteRequest(@Param('id') id: string, @Request() req: any) {
+        try {
+            if (!isAdminRole(req.user?.role)) throw new UnauthorizedException('Only admin users can reject delete requests');
+            const adminUserId = req.user?.userId || req.user?.id;
+            if (!adminUserId) throw new BadRequestException('User ID not found in token');
+            return await this.devicesService.rejectDeleteRequest(id, adminUserId);
+        } catch (error) {
+            throw ApiErrorHandler.handleSyncError(error);
+        }
+    }
+
     @Put('update/:series')
     @HttpCode(HttpStatus.OK)
     @ApiOperation({ summary: 'Update a device by series number (admin only)' })
@@ -131,10 +183,10 @@ export class DevicesController {
     @ApiResponse({ status: 401, description: 'Unauthorized' })
     async requestDeleteDevice(@Param('series') series: string, @Request() req: any) {
         try {
-            //const shelterId = req.user?.shelterId;
-            //if (!shelterId) throw new BadRequestException('Shelter ID not found in token. Only shelter users can request device deletion.');
             if (!series) throw new BadRequestException('Series parameter is required');
-            return await this.devicesService.requestDeleteDevice(series);
+            const requestedBy = req.user?.userId || req.user?.id;
+            if (!requestedBy) throw new BadRequestException('User ID not found in token');
+            return await this.devicesService.requestDeleteDevice(series, requestedBy);
         } catch (error) {
             throw ApiErrorHandler.handleSyncError(error);
         }

@@ -22,7 +22,7 @@ export class Shelter {
   @Column()
   name: string;
 
-  /** Assigned when admin sets token + customerId (101, 102, … per company). */
+  /** Assigned when admin sets token + customerId (sequential across all facilities). */
   @Column({ nullable: true })
   code?: string;
 

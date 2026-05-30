@@ -72,8 +72,16 @@ export class SheltersService {
           if (existing && existing.id !== shelter.id) throw new ConflictException(`This customer ID is already assigned to shelter "${existing.name}"`);
         }
 
-        const fields = ['name', 'code', 'address', 'city', 'phone', 'state', 'country', 'token', 'customerId', 'isActive', 'dhsid', 'zipCode', 'billingEmail', 'organisationId', 'companyId'] as const;
+        const fields = ['name', 'code', 'address', 'city', 'phone', 'countryCode', 'state', 'country', 'token', 'customerId', 'isActive', 'dhsid', 'zipCode', 'billingEmail', 'organisationId', 'companyId'] as const;
         for (const f of fields) { if (createShelterDto[f] !== undefined) (shelter as any)[f] = createShelterDto[f]; }
+        if (createShelterDto.phone !== undefined || createShelterDto.countryCode !== undefined) {
+          const normalized = this.normalizePhoneFields(
+            createShelterDto.phone ?? shelter.phone,
+            createShelterDto.countryCode ?? shelter.countryCode,
+          );
+          shelter.phone = normalized.phone;
+          shelter.countryCode = normalized.countryCode;
+        }
         if (createShelterDto.attendance_timezone !== undefined) shelter.attendanceTimezone = createShelterDto.attendance_timezone;
         const updated = await this.shelterRepo.save(shelter);
         const { password, ...rest } = updated;
@@ -105,8 +113,13 @@ export class SheltersService {
       }
 
       const shelterData: Partial<Shelter> = { name: createShelterDto.name, code: createShelterDto.code, role: 'shelter', isActive: createShelterDto.isActive ?? true };
-      const optionalFields = ['address', 'city', 'phone', 'state', 'country', 'token', 'customerId', 'dhsid', 'zipCode', 'billingEmail', 'organisationId', 'companyId'] as const;
+      const optionalFields = ['address', 'city', 'phone', 'countryCode', 'state', 'country', 'token', 'customerId', 'dhsid', 'zipCode', 'billingEmail', 'organisationId', 'companyId'] as const;
       for (const f of optionalFields) { if (createShelterDto[f] != null) (shelterData as any)[f] = createShelterDto[f]; }
+      if (createShelterDto.phone != null || createShelterDto.countryCode != null) {
+        const normalized = this.normalizePhoneFields(createShelterDto.phone, createShelterDto.countryCode);
+        shelterData.phone = normalized.phone;
+        shelterData.countryCode = normalized.countryCode;
+      }
       if (createShelterDto.attendance_timezone != null) shelterData.attendanceTimezone = createShelterDto.attendance_timezone;
 
       const shelter = this.shelterRepo.create(shelterData);

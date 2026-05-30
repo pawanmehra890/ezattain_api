@@ -75,10 +75,11 @@ export class RolesController {
   @ApiResponse({ status: 404, description: 'Role not found' })
   async getMyPermissions(@Request() req: any) {
     const userRole = req.user?.role;
-    if (userRole !== 'team_member' && userRole !== 'staff') {
-      throw new BadRequestException('Only team_member or staff accounts can use this endpoint');
-    }
     const customRole: string | undefined = req.user?.customRole;
+    const isSubAdmin = userRole === 'admin' && customRole === 'sub_admin';
+    if (userRole !== 'team_member' && userRole !== 'staff' && !isSubAdmin) {
+      throw new BadRequestException('Only team_member, sub-admin, or staff accounts can use this endpoint');
+    }
     if (!customRole) {
       throw new BadRequestException('No customRole assigned to this user');
     }

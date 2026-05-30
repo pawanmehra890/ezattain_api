@@ -15,7 +15,7 @@ import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { VerifyOtpResetPasswordDto } from './dto/verify-otp-reset-password.dto';
 import { Public } from '../../common/decorators/public.decorator';
-import { isAdminRole } from '../../common/utils/role.utils';
+import { isAdminRole, isSuperAdmin } from '../../common/utils/role.utils';
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -274,8 +274,9 @@ export class AuthController {
     @ApiBody({ type: CreateTeamMemberDto })
     @ApiResponse({ status: 201, description: 'Team member created' })
     async createTeamMember(@Body() dto: CreateTeamMemberDto, @Request() req: any) {
-        if (req.user?.role !== 'admin') throw new BadRequestException('Only admin can manage team members');
-        return this.authService.createTeamMember(dto);
+        if (!isSuperAdmin(req.user)) throw new BadRequestException('Only admin can manage team members');
+        const adminUserId = req.user?.userId || req.user?.id;
+        return this.authService.createTeamMember(dto, adminUserId);
     }
 
     @Get('team-members')
@@ -283,8 +284,9 @@ export class AuthController {
     @ApiOperation({ summary: 'List all team members (admin only)' })
     @ApiResponse({ status: 200, description: 'Array of team members' })
     async getTeamMembers(@Request() req: any) {
-        if (req.user?.role !== 'admin') throw new BadRequestException('Only admin can view team members');
-        return this.authService.getTeamMembers();
+        if (!isSuperAdmin(req.user)) throw new BadRequestException('Only admin can view team members');
+        const adminUserId = req.user?.userId || req.user?.id;
+        return this.authService.getTeamMembers(adminUserId);
     }
 
     @Patch('team-members/:id')
@@ -294,8 +296,9 @@ export class AuthController {
     @ApiBody({ type: UpdateTeamMemberDto })
     @ApiResponse({ status: 200, description: 'Team member updated' })
     async updateTeamMember(@Param('id') id: string, @Body() dto: UpdateTeamMemberDto, @Request() req: any) {
-        if (req.user?.role !== 'admin') throw new BadRequestException('Only admin can manage team members');
-        return this.authService.updateTeamMember(id, dto);
+        if (!isSuperAdmin(req.user)) throw new BadRequestException('Only admin can manage team members');
+        const adminUserId = req.user?.userId || req.user?.id;
+        return this.authService.updateTeamMember(id, dto, adminUserId);
     }
 
     @Delete('team-members/:id')
@@ -304,7 +307,8 @@ export class AuthController {
     @ApiParam({ name: 'id', description: 'Team member UUID' })
     @ApiResponse({ status: 200, description: 'Team member deleted' })
     async deleteTeamMember(@Param('id') id: string, @Request() req: any) {
-        if (req.user?.role !== 'admin') throw new BadRequestException('Only admin can manage team members');
-        return this.authService.deleteTeamMember(id);
+        if (!isSuperAdmin(req.user)) throw new BadRequestException('Only admin can manage team members');
+        const adminUserId = req.user?.userId || req.user?.id;
+        return this.authService.deleteTeamMember(id, adminUserId);
     }
 }

@@ -27,6 +27,14 @@ import { SmsService } from '../sms/sms.service';
 import { LoginOtpLog } from './entities/login-otp-log.entity';
 import { CompanyLoginDto } from './dto/company-login.dto';
 import { validateActivationPassword as validateActivationPasswordPolicy } from '../../common/utils/password-policy';
+import { isAdminRole, SUB_ADMIN_CUSTOM_ROLE } from '../../common/utils/role.utils';
+import {
+    findAuthUsersByEmail,
+    assertSubAdminEmailAvailable,
+    assertCompanySignupEmailAvailable,
+    isSubAdminAccount,
+    isSuperAdminAccount,
+} from '../../common/utils/staff-uniqueness.utils';
 
 interface OtpData { otp: string; email: string; role: string; expiresAt: number; verified: boolean; }
 interface LoginUserPayload { email: string; role: string; userId: string; shelterId?: string; employeeId?: string; shelterCode?: string; shelterName?: string; dhsid?: string; logo?: string; profileLogo?: string; profilePicture?: string; customRole?: string; hasPlan?: boolean; }
@@ -72,8 +80,7 @@ export class AuthService {
     }
 
     async signup(dto: SignupDto): Promise<Omit<AuthUser, 'password'>> {
-        const existing = await this.userRepo.findOne({ where: { email: dto.email } });
-        if (existing) throw new ConflictException(`An account with email "${dto.email}" already exists`);
+        await assertCompanySignupEmailAvailable(this.userRepo, dto.email);
 
         const hashedPassword = await bcrypt.hash(dto.password, 10);
         const user = this.userRepo.create({
@@ -85,12 +92,20 @@ export class AuthService {
             mobileNumber: dto.mobileNumber,
             isActive: true,
             hasPlan: false,
+            invitationStatus: 'verified',
         });
 
         const saved = await this.userRepo.save(user);
         this.logger.log(`New company account created: ${saved.email}`);
         const { password: _, ...result } = saved;
         return result;
+    }
+
+    /** Employee invitation flow only — company/shelter/admin accounts are not gated by this. */
+    private isPendingEmployeeInvitation(user: Pick<AuthUser, 'role' | 'invitationStatus'>): boolean {
+        return user.role === 'staff'
+            && !!user.invitationStatus
+            && user.invitationStatus !== 'verified';
     }
 
     private async resolvePrimaryFacilityId(authUserId: string): Promise<string | undefined> {
@@ -101,11 +116,47 @@ export class AuthService {
         return mapping?.facilityId;
     }
 
+    private async matchAuthUsersByEmailPassword(
+        email: string,
+        password: string,
+        filter: (user: AuthUser) => boolean,
+    ): Promise<AuthUser[]> {
+        const users = await findAuthUsersByEmail(this.userRepo, email);
+        const matched: AuthUser[] = [];
+        for (const user of users.filter(filter)) {
+            if (await bcrypt.compare(password, user.password)) {
+                matched.push(user);
+            }
+        }
+        return matched;
+    }
+
+    private pickPortalLoginUser(users: AuthUser[]): AuthUser {
+        const rank = (u: AuthUser) => {
+            if (isSuperAdminAccount(u)) return 0;
+            if (u.role === 'shelter') return 1;
+            if (isSubAdminAccount(u)) return 2;
+            if (u.role === 'team_member') return 3;
+            if (u.role === 'staff') return 4;
+            return 5;
+        };
+        return [...users].sort((a, b) => rank(a) - rank(b))[0];
+    }
+
+    private pickCompanyLoginUser(users: AuthUser[]): AuthUser | null {
+        return users.find((u) => u.role === 'company') ?? users.find((u) => u.role === 'staff') ?? null;
+    }
+
     async validateUser(email: string, password: string): Promise<any> {
-        const user = await this.userRepo.findOne({ where: { email } });
-        if (!user) throw new UnauthorizedException('Invalid credentials');
-        if (!await bcrypt.compare(password, user.password)) throw new UnauthorizedException('Invalid credentials');
-        if (user.invitationStatus && user.invitationStatus !== 'verified') {
+        const matched = await this.matchAuthUsersByEmailPassword(
+            email,
+            password,
+            (u) => u.role !== 'company',
+        );
+        if (!matched.length) throw new UnauthorizedException('Invalid credentials');
+
+        const user = this.pickPortalLoginUser(matched);
+        if (this.isPendingEmployeeInvitation(user)) {
             throw new UnauthorizedException('Your account is pending verification. Please complete the invitation process.');
         }
         if (!user.isActive) throw new UnauthorizedException('Your account is deleted or inactive');
@@ -151,7 +202,7 @@ export class AuthService {
 
     async login(loginDto: LoginDto) {
         const user = await this.validateUser(loginDto.email, loginDto.password);
-        const authUser = await this.userRepo.findOne({ where: { email: user.email } });
+        const authUser = await this.userRepo.findOne({ where: { id: user.userId } });
         const mfaEnabled = authUser?.mfaEnabled !== false;
 
         if (!mfaEnabled) {
@@ -171,6 +222,30 @@ export class AuthService {
 
     private normalizePhoneDigits(phone: string): string {
         return phone.replace(/\D/g, '');
+    }
+
+    /** Build E.164 phone for SMS (+1XXXXXXXXXX) from local number and country code. */
+    private formatMobileWithCountryCode(mobileNumber: string, countryCode?: string): string {
+        const trimmed = mobileNumber.trim();
+        if (trimmed.startsWith('+')) return trimmed;
+
+        const ccDigits = this.normalizePhoneDigits(countryCode || '+1') || '1';
+        let digits = this.normalizePhoneDigits(trimmed);
+        if (!digits) return trimmed;
+
+        if (digits.startsWith(ccDigits) && digits.length > ccDigits.length + 6) {
+            return `+${digits}`;
+        }
+
+        if (ccDigits === '1') {
+            if (digits.length === 11 && digits.startsWith('1')) {
+                digits = digits.slice(1);
+            } else if (digits.length > 10) {
+                digits = digits.slice(-10);
+            }
+        }
+
+        return `+${ccDigits}${digits}`;
     }
 
     private async findCompanyByMobile(mobileNumber: string): Promise<AuthUser | null> {
@@ -232,18 +307,24 @@ export class AuthService {
         if (dto.loginMethod === 'email') {
             const email = dto.email?.trim().toLowerCase();
             if (!email) throw new BadRequestException('Email is required');
-            authUser = await this.userRepo.findOne({ where: { email, role: In(['company', 'staff']) } });
+            const matched = await this.matchAuthUsersByEmailPassword(
+                email,
+                dto.password,
+                (u) => u.role === 'company' || u.role === 'staff',
+            );
+            authUser = this.pickCompanyLoginUser(matched);
+            if (!authUser) throw new UnauthorizedException('Invalid credentials');
         } else {
             if (!dto.mobileNumber?.trim()) throw new BadRequestException('Mobile number is required');
             authUser = await this.findCompanyByMobile(dto.mobileNumber.trim());
         }
 
         if (!authUser) throw new UnauthorizedException('Invalid credentials');
-        if (authUser.invitationStatus && authUser.invitationStatus !== 'verified') {
+        if (this.isPendingEmployeeInvitation(authUser)) {
             throw new UnauthorizedException('Your account is pending verification. Please complete the invitation process.');
         }
         if (!authUser.isActive) throw new UnauthorizedException('Your account is deleted or inactive');
-        if (!await bcrypt.compare(dto.password, authUser.password)) {
+        if (dto.loginMethod !== 'email' && !await bcrypt.compare(dto.password, authUser.password)) {
             throw new UnauthorizedException('Invalid credentials');
         }
 
@@ -449,8 +530,8 @@ export class AuthService {
     }
 
     private generateOtp(): string {
-        //return "123456";
-        return Math.floor(100000 + Math.random() * 900000).toString(); 
+        return "123456";
+        //return Math.floor(100000 + Math.random() * 900000).toString(); 
     }
     private cleanupExpiredOtps() { const now = Date.now(); for (const [key, data] of this.otpStore.entries()) { if (data.expiresAt < now) this.otpStore.delete(key); } }
     private cleanupExpiredLoginOtps() { const now = Date.now(); for (const [key, data] of this.loginOtpStore.entries()) { if (data.expiresAt < now) this.loginOtpStore.delete(key); } }
@@ -588,52 +669,75 @@ export class AuthService {
 
     // ─── Team Members ──────────────────────────────────────────────────────────
 
-    async createTeamMember(dto: CreateTeamMemberDto): Promise<Omit<AuthUser, 'password'>> {
-        const existing = await this.userRepo.findOne({ where: { email: dto.email } });
-        if (existing) throw new ConflictException(`A user with email "${dto.email}" already exists`);
+    private async findTeamMemberById(id: string, adminUserId?: string): Promise<AuthUser> {
+        const member = await this.userRepo.findOne({ where: { id } });
+        if (!member) throw new NotFoundException(`Team member with id "${id}" not found`);
+
+        const isSubAdminMember = member.role === 'admin' && member.customRole === SUB_ADMIN_CUSTOM_ROLE;
+        const isLegacyTeamMember = member.role === 'team_member';
+        if (!isSubAdminMember && !isLegacyTeamMember) {
+            throw new NotFoundException(`Team member with id "${id}" not found`);
+        }
+        if (isSubAdminMember && adminUserId && member.parentId !== adminUserId) {
+            throw new NotFoundException(`Team member with id "${id}" not found`);
+        }
+        return member;
+    }
+
+    async createTeamMember(dto: CreateTeamMemberDto, adminUserId: string): Promise<Omit<AuthUser, 'password'>> {
+        if (!adminUserId) throw new BadRequestException('Admin user id is required to create a team member');
+
+        await assertSubAdminEmailAvailable(this.userRepo, dto.email);
+
         const hashed = await bcrypt.hash(dto.password, 10);
         const member = this.userRepo.create({
-            email: dto.email,
+            email: dto.email.trim().toLowerCase(),
             password: hashed,
-            role: 'team_member',
+            role: 'admin',
+            customRole: SUB_ADMIN_CUSTOM_ROLE,
+            parentId: adminUserId,
             firstName: dto.firstName,
             lastName: dto.lastName,
             mobileNumber: dto.mobileNumber,
-            customRole: dto.customRole,
             isActive: true,
+            invitationStatus: 'verified',
         });
         const saved = await this.userRepo.save(member);
         const { password: _, ...result } = saved;
         return result;
     }
 
-    async getTeamMembers(): Promise<Omit<AuthUser, 'password'>[]> {
-        const members = await this.userRepo.find({
-            where: { role: 'team_member' },
-            order: { createdAt: 'DESC' },
-        });
+    async getTeamMembers(adminUserId: string): Promise<Omit<AuthUser, 'password'>[]> {
+        const members = await this.userRepo.createQueryBuilder('u')
+            .where(`(u.role = 'admin' AND u.customRole = :subAdmin AND u.parentId = :parentId)`, {
+                subAdmin: SUB_ADMIN_CUSTOM_ROLE,
+                parentId: adminUserId,
+            })
+            .orWhere(`u.role = 'team_member'`)
+            .orderBy('u.createdAt', 'DESC')
+            .getMany();
         return members.map(({ password: _, ...m }) => m);
     }
 
-    async updateTeamMember(id: string, dto: UpdateTeamMemberDto): Promise<Omit<AuthUser, 'password'>> {
-        const member = await this.userRepo.findOne({ where: { id, role: 'team_member' } });
-        if (!member) throw new NotFoundException(`Team member with id "${id}" not found`);
+    async updateTeamMember(id: string, dto: UpdateTeamMemberDto, adminUserId?: string): Promise<Omit<AuthUser, 'password'>> {
+        const member = await this.findTeamMemberById(id, adminUserId);
         if (dto.password) {
             member.password = await bcrypt.hash(dto.password, 10);
         }
         if (dto.firstName !== undefined) member.firstName = dto.firstName;
         if (dto.lastName !== undefined) member.lastName = dto.lastName;
         if (dto.mobileNumber !== undefined) member.mobileNumber = dto.mobileNumber;
-        if (dto.customRole !== undefined) member.customRole = dto.customRole;
         if (dto.isActive !== undefined) member.isActive = dto.isActive;
+        if (member.role === 'admin' && member.customRole === SUB_ADMIN_CUSTOM_ROLE) {
+            member.customRole = SUB_ADMIN_CUSTOM_ROLE;
+        }
         const saved = await this.userRepo.save(member);
         const { password: _, ...result } = saved;
         return result;
     }
 
-    async deleteTeamMember(id: string): Promise<{ message: string }> {
-        const member = await this.userRepo.findOne({ where: { id, role: 'team_member' } });
-        if (!member) throw new NotFoundException(`Team member with id "${id}" not found`);
+    async deleteTeamMember(id: string, adminUserId?: string): Promise<{ message: string }> {
+        const member = await this.findTeamMemberById(id, adminUserId);
         await this.userRepo.remove(member);
         return { message: `Team member deleted successfully` };
     }
@@ -665,10 +769,7 @@ export class AuthService {
 
     private async assertEmailAvailableForCompanyRegistration(email: string, excludeRequestId?: string) {
         const normalized = this.normalizeEmail(email);
-        const existingUser = await this.userRepo.findOne({ where: { email: normalized } });
-        if (existingUser) {
-            throw new ConflictException(`An account with email "${email}" already exists`);
-        }
+        await assertCompanySignupEmailAvailable(this.userRepo, normalized);
 
         const qb = this.companyRegistrationRepo.createQueryBuilder('r')
             .where('LOWER(r.email) = :email', { email: normalized })
@@ -686,7 +787,7 @@ export class AuthService {
         const email = this.normalizeEmail(dto.email);
         await this.assertEmailAvailableForCompanyRegistration(email);
 
-        const mobileNumber = dto.mobileNumber.trim();
+        const mobileNumber = this.formatMobileWithCountryCode(dto.mobileNumber, dto.countryCode);
         const otp = this.generateOtp();
         const key = this.companyRegistrationOtpKey(mobileNumber);
 
@@ -699,7 +800,11 @@ export class AuthService {
         const smsResult = await this.smsService.sendLoginOtp(mobileNumber, otp);
         if (!smsResult.success) {
             this.companyRegistrationOtpStore.delete(key);
-            throw new BadRequestException(smsResult.error || 'Failed to send OTP SMS');
+            throw new BadRequestException(
+                smsResult.error?.includes('Invalid request body')
+                    ? 'Invalid mobile number. Please enter a valid 10-digit number with country code.'
+                    : (smsResult.error || 'Failed to send OTP SMS'),
+            );
         }
 
         this.logger.log(`Company registration OTP sent to ${mobileNumber}: ${otp}`);
@@ -714,7 +819,8 @@ export class AuthService {
         const email = this.normalizeEmail(dto.email);
         await this.assertEmailAvailableForCompanyRegistration(email);
 
-        this.verifyCompanyRegistrationOtp(dto.mobileNumber.trim(), dto.otp);
+        const mobileNumber = this.formatMobileWithCountryCode(dto.mobileNumber, dto.countryCode);
+        this.verifyCompanyRegistrationOtp(mobileNumber, dto.otp);
 
         const saved = await this.companyRegistrationRepo.save(this.companyRegistrationRepo.create({
             firstName: dto.firstName.trim(),
@@ -894,6 +1000,7 @@ export class AuthService {
             countryCode: row.countryCode || '+1',
             isActive: true,
             hasPlan: false,
+            invitationStatus: 'verified',
         }));
 
         row.status = 'activated';

@@ -32,6 +32,12 @@ export class CreateShelterDto {
     @IsOptional()
     phone?: string;
 
+    @ApiPropertyOptional({ example: '+1', description: 'Phone country code' })
+    @IsString()
+    @IsOptional()
+    @MaxLength(10)
+    countryCode?: string;
+
     @ApiPropertyOptional({ example: 'NY', description: 'State abbreviation' })
     @IsString()
     @IsOptional()

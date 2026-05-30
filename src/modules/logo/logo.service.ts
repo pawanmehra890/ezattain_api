@@ -36,6 +36,21 @@ export class LogoService {
 
   // ─── Validation ──────────────────────────────────────────────────────────────
 
+  private validateBase64Image(file: string): void {
+    if (!file?.trim()) {
+      throw new BadRequestException('Image file is required');
+    }
+    if (/^https?:\/\//i.test(file.trim())) {
+      throw new BadRequestException('Invalid image data. Expected base64-encoded image, not a URL.');
+    }
+    const base64Data = file.includes(',')
+      ? file.split(',')[1]
+      : file.replace(/^data:.*;base64,/, '');
+    if (!base64Data || !/^[A-Za-z0-9+/=\s]+$/.test(base64Data)) {
+      throw new BadRequestException('Invalid image data. Expected base64-encoded image.');
+    }
+  }
+
   private validateFileSize(base64String: string, maxSizeMB = 5): void {
     const base64Data = base64String.includes(',')
       ? base64String.split(',')[1]
@@ -128,6 +143,7 @@ export class LogoService {
   // ─── Shelter Logo ─────────────────────────────────────────────────────────────
 
   async uploadShelterLogo(shelterId: string, file: string): Promise<{ logo: string; message: string }> {
+    this.validateBase64Image(file);
     const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
     if (!shelter) throw new BadRequestException(`Shelter with ID ${shelterId} not found`);
     if (shelter.logo) await this.deleteFromS3(shelter.logo);

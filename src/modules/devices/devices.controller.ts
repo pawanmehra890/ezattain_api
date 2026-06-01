@@ -124,6 +124,29 @@ export class DevicesController {
         return this.devicesService.findDeleteRequests(pageNum, limitNum, shelterId?.trim() || undefined);
     }
 
+    @Get('deleted')
+    @ApiOperation({ summary: 'List permanently deleted devices from the delete log (admin only)' })
+    @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID' })
+    @ApiQuery({ name: 'page', required: false, example: 1 })
+    @ApiQuery({ name: 'limit', required: false, example: 15 })
+    @ApiResponse({ status: 200, description: 'Paginated list of deleted devices' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    @ApiResponse({ status: 403, description: 'Admin only' })
+    async findDeletedDevices(
+        @Request() req: any,
+        @Query('shelterId') shelterId?: string,
+        @Query('page') page?: string,
+        @Query('limit') limit?: string,
+        @Query('sortBy') sortBy?: string,
+        @Query('sortOrder') sortOrder?: string,
+    ) {
+        if (!isAdminRole(req.user?.role)) throw new UnauthorizedException('Only admin users can view deleted devices');
+        const pageNum = parseInt(page || '1', 10) || 1;
+        const limitNum = parseInt(limit || '15', 10) || 15;
+        const sortDir = sortOrder === 'ASC' ? 'ASC' : 'DESC';
+        return this.devicesService.findDeletedDevices(pageNum, limitNum, shelterId?.trim() || undefined, sortBy, sortDir);
+    }
+
     @Post('delete-requests/:id/approve')
     @HttpCode(HttpStatus.OK)
     @ApiOperation({ summary: 'Approve a device delete request and remove the device (admin only)' })

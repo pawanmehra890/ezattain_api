@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { MemberPlan } from './entities/member-plan.entity';
 import { PlanSubscription } from './entities/plan-subscription.entity';
 import { PlanFeature } from './entities/plan-feature.entity';
@@ -211,10 +211,47 @@ export class MemberPlansService {
   // ── Subscriptions ────────────────────────────────────────────────────────
 
   async createSubscription(dto: CreateSubscriptionDto) {
-    await this.findOnePlan(dto.planId); // validate plan exists
+    const plan = await this.findOnePlan(dto.planId); // validate plan exists (price coerced to number)
+
+    // When assigning to a company, enforce same-plan / no-downgrade rules against the current live subscription.
+    if (dto.companyId) {
+      const current = await this.subRepo.findOne({
+        where: { companyId: dto.companyId, status: In(['active', 'trial']), isDeleted: false },
+        order: { createdAt: 'DESC' },
+      });
+
+      if (current) {
+        if (current.planId === dto.planId) {
+          throw new ConflictException('This company already has an active subscription to this plan.');
+        }
+
+        const currentPlan = current.plan ?? await this.planRepo.findOne({ where: { id: current.planId } });
+        const currentPrice = Number(currentPlan?.price ?? 0);
+        const newPrice = Number(plan.price ?? 0);
+
+        if (newPrice < currentPrice) {
+          throw new ConflictException(
+            `Cannot downgrade. The company is already on the "${currentPlan?.name ?? 'current'}" plan ($${currentPrice}). Only upgrades to a higher-priced plan are allowed.`,
+          );
+        }
+
+        // Upgrade — cancel the existing live subscription before creating the new one.
+        current.status = 'cancelled';
+        await this.subRepo.save(current);
+      }
+    }
+
     const startDate = dto.startDate || new Date().toISOString().slice(0, 10);
+    // Plan is assigned to a company — keep shelterId null and persist the company link.
     const sub = this.subRepo.create({ ...dto, startDate });
-    return this.subRepo.save(sub);
+    const saved = await this.subRepo.save(sub);
+
+    // Mark the company as having a plan so usage limits apply and it can't double-subscribe.
+    if (dto.companyId) {
+      await this.userRepo.update({ id: dto.companyId, role: 'company' }, { hasPlan: true });
+    }
+
+    return saved;
   }
 
   async findAllSubscriptions() {

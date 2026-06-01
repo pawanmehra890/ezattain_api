@@ -311,6 +311,23 @@ export class DevicesService {
     };
   }
 
+  async findDeletedDevices(page: number = 1, limit: number = 15, shelterId?: string, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
+    const LOG_SORT_COLS: Record<string, string> = { name: 'l.name', series: 'l.series', machineType: 'l.machineType', location: 'l.location', createdAt: 'l.createdAt' };
+    const qb = this.deviceDeleteLogRepo.createQueryBuilder('l');
+    if (shelterId) qb.andWhere('l.shelterId = :shelterId', { shelterId });
+    qb.orderBy(LOG_SORT_COLS[sortBy || ''] || 'l.createdAt', sortOrder).skip((page - 1) * limit).take(limit);
+
+    const [logs, total] = await qb.getManyAndCount();
+    const enriched = await this.enrichWithShelterName(logs);
+
+    return {
+      statusCode: 200,
+      message: 'Deleted devices fetched successfully',
+      data: enriched,
+      pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
+    };
+  }
+
   async approveDeleteRequest(deviceId: string, adminUserId: string) {
     const device = await this.deviceRepo.findOne({ where: { id: deviceId, deleteRequest: 1 } });
     if (!device) throw new NotFoundException('Delete request not found or already resolved');

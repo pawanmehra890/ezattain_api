@@ -8,6 +8,7 @@ import { Device } from '../devices/entities/device.entity';
 import { Room } from '../rooms/entities/room.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { Employee } from '../employees/entities/employee.entity';
+import { EmployeeFacility } from '../employees/entities/employee-facility.entity';
 import { ClientPass } from '../passes/entities/client-pass.entity';
 import { StaffUser } from '../users/entities/user.entity';
 import {
@@ -28,9 +29,31 @@ export class AttendanceService {
     @InjectRepository(Room) private roomRepo: Repository<Room>,
     @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
     @InjectRepository(Employee) private employeeRepo: Repository<Employee>,
+    @InjectRepository(EmployeeFacility) private employeeFacilityRepo: Repository<EmployeeFacility>,
     @InjectRepository(ClientPass) private clientPassRepo: Repository<ClientPass>,
     @InjectRepository(StaffUser) private staffUserRepo: Repository<StaffUser>,
   ) { }
+
+  /**
+   * Resolve which facility a staff user may view.
+   * - When a facility is requested (header dropdown), use it only if it's mapped to the
+   *   staff in employee_facilities; otherwise fall back to their primary/token facility.
+   * - When none is requested, default to the token's primary facility.
+   */
+  async resolveStaffShelterScope(
+    userId?: string,
+    tokenShelterId?: string,
+    requestedShelterId?: string,
+  ): Promise<string | undefined> {
+    if (!userId) return tokenShelterId;
+    if (requestedShelterId) {
+      const allowed = await this.employeeFacilityRepo.count({
+        where: { employeId: userId, facilityId: requestedShelterId },
+      });
+      if (allowed > 0) return requestedShelterId;
+    }
+    return tokenShelterId;
+  }
 
   private convertBedNumberToLetter(bedNumber: string): string {
     if (!bedNumber) return bedNumber;

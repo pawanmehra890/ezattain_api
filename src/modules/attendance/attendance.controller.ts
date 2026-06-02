@@ -166,7 +166,18 @@ export class AttendanceController {
     const limitNum = limit ? parseInt(limit, 10) : 10;
     const tokenShelterId = req?.user?.shelterId;
     const userRole = req?.user?.role;
-    const scope = resolveListScope(userRole, req?.user?.userId, tokenShelterId, shelterIdParam?.trim() || undefined);
+    const requestedShelterId = shelterIdParam?.trim() || undefined;
+    const scope = resolveListScope(userRole, req?.user?.userId, tokenShelterId, requestedShelterId);
+
+    // Staff can switch facilities via the header dropdown; honor the selected facility
+    // only when it is one of the facilities mapped to them in employee_facilities.
+    if (userRole === 'staff') {
+      scope.shelterId = await this.attendanceService.resolveStaffShelterScope(
+        req?.user?.userId,
+        tokenShelterId,
+        requestedShelterId,
+      );
+    }
 
     let roomId: string | undefined;
     if (roomNumber) {

@@ -250,6 +250,37 @@ export class SheltersService {
     return { data, total, page, limit };
   }
 
+  /**
+   * List facilities assigned to a staff user via the employee_facilities mapping
+   * (employe_id = the logged-in staff's auth user id). Returns a flat array shaped
+   * like findAll(noPagination) so header dropdowns can consume it directly.
+   */
+  async findStaffFacilities(userId: string, requireCredentials = false) {
+    const qb = this.shelterRepo.createQueryBuilder('s')
+      .leftJoin('auth_users', 'au', 'au.id = s.company_id')
+      .select(['s.id', 's.name', 's.code', 's.address', 's.city', 's.phone', 's.state', 's.country', 's.token', 's.customerId', 's.email', 's.role', 's.isActive', 's.isDeleted', 's.logo', 's.profileLogo', 's.fromEmail', 's.fromName', 's.dhsid', 's.zipCode', 's.billingEmail', 's.organisationId', 's.companyId', 's.firstName', 's.lastName', 's.mobileNumber', 's.createdAt', 's.updatedAt'])
+      .addSelect("CONCAT(au.firstName, ' ', au.lastName)", 'companyName')
+      .where('s.isDeleted = :isDeleted', { isDeleted: false })
+      .andWhere(
+        's.id IN (SELECT ef.facility_id FROM employee_facilities ef WHERE ef.employe_id = :userId)',
+        { userId },
+      );
+
+    if (requireCredentials) {
+      qb.andWhere('s.token IS NOT NULL')
+        .andWhere("s.token != ''")
+        .andWhere('s.customerId IS NOT NULL')
+        .andWhere("s.customerId != ''");
+    }
+
+    const { entities, raw } = await qb.orderBy('s.name', 'ASC').getRawAndEntities();
+    return entities.map((e: any) => ({
+      ...e,
+      companyName: raw.find((r) => r.s_id === e.id)?.companyName || null,
+      status: e.isDeleted ? 'deleted' : (e.isActive ? 'active' : 'inactive'),
+    }));
+  }
+
   async findOne(id: string) {
     const shelter = await this.shelterRepo.createQueryBuilder('s').select(['s.id', 's.name', 's.code', 's.address', 's.city', 's.phone', 's.state', 's.isActive', 's.isDeleted', 's.logo', 's.profileLogo', 's.dhsid', 's.zipCode', 's.billingEmail', 's.organisationId', 's.createdAt', 's.updatedAt']).where('s.id = :id', { id }).getOne();
     if (!shelter) return null;

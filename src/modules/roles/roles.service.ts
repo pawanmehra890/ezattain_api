@@ -6,6 +6,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { Role } from './entities/role.entity';
+import { Shelter } from '../shelters/entities/shelter.entity';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
 
@@ -14,7 +15,37 @@ export class RolesService {
   constructor(
     @InjectRepository(Role)
     private readonly roleRepo: Repository<Role>,
+    @InjectRepository(Shelter)
+    private readonly shelterRepo: Repository<Shelter>,
   ) {}
+
+  /**
+   * Resolve a role by its name for a shelter/staff/team_member user. A user's customRole
+   * may be defined either at the shelter level (shelter-created) or the company level
+   * (company-created), so we search the shelter scope first and then fall back to the
+   * shelter's owning company. Matching is case-insensitive.
+   */
+  async findRoleByNameForShelterUser(
+    customRole: string,
+    shelterId?: string,
+  ): Promise<Role | null> {
+    const target = customRole.trim().toLowerCase();
+    if (!target) return null;
+
+    if (shelterId) {
+      const shelterRoles = await this.roleRepo.find({ where: { shelterId } });
+      const shelterMatch = shelterRoles.find((r) => r.name.toLowerCase() === target);
+      if (shelterMatch) return shelterMatch;
+
+      const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
+      if (shelter?.companyId) {
+        const companyRoles = await this.roleRepo.find({ where: { companyId: shelter.companyId } });
+        const companyMatch = companyRoles.find((r) => r.name.toLowerCase() === target);
+        if (companyMatch) return companyMatch;
+      }
+    }
+    return null;
+  }
 
   async create(dto: CreateRoleDto, shelterId?: string, companyId?: string): Promise<Role> {
     // Uniqueness check scoped to the same owner

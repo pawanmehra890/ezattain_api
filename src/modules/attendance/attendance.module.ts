@@ -10,6 +10,7 @@ import { Room } from '../rooms/entities/room.entity';
 import { BedAssignmentHistory } from '../rooms/entities/bed-assignment-history.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { Employee } from '../employees/entities/employee.entity';
+import { EmployeeFacility } from '../employees/entities/employee-facility.entity';
 import { StaffUser } from '../users/entities/user.entity';
 import { RoomsModule } from '../rooms/rooms.module';
 import { ApiSyncModule } from '../api-sync/api-sync.module';
@@ -22,7 +23,7 @@ import { YunattLoggerService } from '../../common/services/yunatt-logger.service
   imports: [
     TypeOrmModule.forFeature([
       Attendance, ApiSyncLog, Device, Room, BedAssignmentHistory,
-      StaffUser, Shelter, Employee, ClientPass, Client,
+      StaffUser, Shelter, Employee, EmployeeFacility, ClientPass, Client,
     ]),
     HttpModule.register({ timeout: 120000, maxRedirects: 5 }),
     RoomsModule,

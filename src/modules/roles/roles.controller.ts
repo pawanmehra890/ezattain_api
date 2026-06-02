@@ -83,10 +83,9 @@ export class RolesController {
     if (!customRole) {
       throw new BadRequestException('No customRole assigned to this user');
     }
-    // Scope role lookup to the shelter this team_member belongs to
+    // The role may live at the shelter level or the owning company level — resolve both.
     const shelterId: string | undefined = req.user?.shelterId;
-    const roles = await this.rolesService.findAll(shelterId);
-    const matched = roles.find((r) => r.name.toLowerCase() === customRole.toLowerCase());
+    const matched = await this.rolesService.findRoleByNameForShelterUser(customRole, shelterId);
     if (!matched) {
       throw new NotFoundException(`Role "${customRole}" not found`);
     }

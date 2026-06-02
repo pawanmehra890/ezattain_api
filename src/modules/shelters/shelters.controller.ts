@@ -172,6 +172,32 @@ export class SheltersController {
     );
   }
 
+  @Get('my-facilities')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'List facilities assigned to the logged-in staff user (from employee_facilities)' })
+  @ApiQuery({ name: 'requireCredentials', required: false, example: false, description: 'Only return facilities with token and customerId configured' })
+  @ApiResponse({ status: 200, description: 'Facilities assigned to the staff user' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 403, description: 'Staff only' })
+  async findMyFacilities(
+    @Request() req: any,
+    @Query('requireCredentials') requireCredentialsParam?: string,
+  ) {
+    const userRole = req.user?.role;
+    const userId = req.user?.userId;
+
+    if (userRole !== 'staff') {
+      throw new ForbiddenException('Only staff users can access their assigned facilities');
+    }
+    if (!userId) {
+      throw new BadRequestException('User ID not found in token');
+    }
+
+    const requireCredentials = requireCredentialsParam === 'true';
+    const data = await this.sheltersService.findStaffFacilities(userId, requireCredentials);
+    return { data, total: data.length };
+  }
+
   @Get('me')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get own shelter profile (shelter role only)' })

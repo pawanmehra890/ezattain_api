@@ -23,12 +23,16 @@ import { UploadExcelAdminDto } from './dto/upload-excel-admin.dto';
 import { AssignUserToBedDto } from './dto/assign-user-to-bed.dto';
 import { isAdminRole } from '../../common/utils/role.utils';
 import { resolveListScope } from '../../common/utils/company-scope.utils';
+import { StaffFacilityScopeService } from '../../common/services/staff-facility-scope.service';
 
 @ApiTags('Rooms & Beds')
 @ApiBearerAuth()
 @Controller('rooms')
 export class RoomsController {
-    constructor(private readonly roomsService: RoomsService) { }
+    constructor(
+        private readonly roomsService: RoomsService,
+        private readonly staffFacilityScope: StaffFacilityScopeService,
+    ) { }
 
     @Post('admin/upload-excel')
     @HttpCode(HttpStatus.OK)
@@ -126,7 +130,15 @@ export class RoomsController {
         @Request() req: any,
         @Query('shelterId') shelterIdParam?: string,
     ) {
-        const shelterId = shelterIdParam || req.user?.shelterId;
+        // Staff: honor the header-selected facility only when mapped to them.
+        const shelterId =
+            req.user?.role === 'staff'
+                ? await this.staffFacilityScope.resolveShelterId(
+                      req.user?.userId,
+                      req.user?.shelterId,
+                      shelterIdParam,
+                  )
+                : shelterIdParam || req.user?.shelterId;
         return this.roomsService.getCompleteRoomBedUserData(shelterId);
     }
 

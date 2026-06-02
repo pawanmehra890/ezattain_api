@@ -15,6 +15,7 @@ import { LeaveRecord } from '../leave-records/entities/leave-record.entity';
 import { DayReport } from '../day-reports/entities/day-report.entity';
 import { MonthReport } from '../month-reports/entities/month-report.entity';
 import { WorkOrder } from '../work-orders/entities/work-order.entity';
+import { StaffFacilityScopeModule } from '../../common/staff-facility-scope.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { WorkOrder } from '../work-orders/entities/work-order.entity';
       CheckInCheckOut, StaffUser, Department, LeaveRecord,
       DayReport, MonthReport, WorkOrder,
     ]),
+    StaffFacilityScopeModule,
   ],
   controllers: [DashboardController],
   providers: [DashboardService],

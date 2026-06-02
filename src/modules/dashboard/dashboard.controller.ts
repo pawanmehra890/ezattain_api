@@ -10,12 +10,16 @@ import {
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { DashboardService } from './dashboard.service';
 import { resolveListScope } from '../../common/utils/company-scope.utils';
+import { StaffFacilityScopeService } from '../../common/services/staff-facility-scope.service';
 
 @ApiTags('Dashboard')
 @ApiBearerAuth()
 @Controller('dashboard')
 export class DashboardController {
-  constructor(private readonly dashboardService: DashboardService) { }
+  constructor(
+    private readonly dashboardService: DashboardService,
+    private readonly staffFacilityScope: StaffFacilityScopeService,
+  ) { }
 
   @Get()
   @HttpCode(HttpStatus.OK)
@@ -60,6 +64,19 @@ export class DashboardController {
   @ApiResponse({ status: 200, description: 'Occupancy report data' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getOccupancyReport(@Request() req: any, @Query() query: any) {
+    // Staff: honor the header-selected facility when it's mapped to them; the service
+    // reads user.shelterId for non-admin/non-company roles, so resolve it here.
+    if (req.user?.role === 'staff') {
+      const effectiveShelterId = await this.staffFacilityScope.resolveShelterId(
+        req.user?.userId,
+        req.user?.shelterId,
+        query?.shelterId,
+      );
+      return this.dashboardService.getOccupancyReport(
+        { ...req.user, shelterId: effectiveShelterId },
+        query,
+      );
+    }
     return this.dashboardService.getOccupancyReport(req.user, query);
   }
 
@@ -72,6 +89,14 @@ export class DashboardController {
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getClientsReport(@Request() req: any, @Query('period') period?: string, @Query('shelterId') shelterId?: string) {
     const scope = resolveListScope(req.user?.role, req.user?.userId, req.user?.shelterId, shelterId);
+    // Staff: honor the header-selected facility when it's one of their mapped facilities.
+    if (req.user?.role === 'staff') {
+      scope.shelterId = await this.staffFacilityScope.resolveShelterId(
+        req.user?.userId,
+        req.user?.shelterId,
+        shelterId,
+      );
+    }
     return this.dashboardService.getClientsReport(period || 'month', scope);
   }
 }

@@ -138,6 +138,7 @@ export class AttendanceController {
   @ApiQuery({ name: 'source', required: false, enum: ['manual', 'automatic'], description: 'Filter by record source' })
   @ApiQuery({ name: 'event', required: false, example: '4,5', description: 'Comma-separated event values to filter by (e.g. "4,5" for curfew violations)' })
   @ApiQuery({ name: 'cardId', required: false, description: 'Filter by client card ID (CARES ID)' })
+  @ApiQuery({ name: 'caresId', required: false, description: 'Filter by client CARES ID (card ID)' })
   @ApiResponse({ status: 200, description: 'Paginated attendance records' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async findAll(
@@ -162,6 +163,7 @@ export class AttendanceController {
     @Query('sortBy') sortBy?: string,
     @Query('sortOrder') sortOrder?: string,
     @Query('cardId') cardId?: string,
+    @Query('caresId') caresId?: string,
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
@@ -209,7 +211,7 @@ export class AttendanceController {
       event,
       sortBy,
       sortOrder: sortOrder === 'ASC' ? 'ASC' : 'DESC',
-      cardId,
+      cardId: cardId || caresId,
     });
   }
 
@@ -234,6 +236,7 @@ export class AttendanceController {
   @ApiQuery({ name: 'sortBy', required: false, description: 'Sort field (e.g. roomNumber, arriveTime)' })
   @ApiQuery({ name: 'sortOrder', required: false, enum: ['ASC', 'DESC'], description: 'Sort direction' })
   @ApiQuery({ name: 'cardId', required: false, description: 'Filter by client card ID (CARES ID)' })
+  @ApiQuery({ name: 'caresId', required: false, description: 'Filter by client CARES ID (card ID)' })
   @ApiResponse({ status: 200, description: 'Paginated manual attendance records' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getManualAttendance(
@@ -255,6 +258,7 @@ export class AttendanceController {
     @Query('sortBy') sortBy?: string,
     @Query('sortOrder') sortOrder?: string,
     @Query('cardId') cardId?: string,
+    @Query('caresId') caresId?: string,
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
@@ -289,7 +293,7 @@ export class AttendanceController {
       roomId,
       sortBy,
       sortOrder: sortOrder as 'ASC' | 'DESC' | undefined,
-      cardId,
+      cardId: cardId || caresId,
     });
   }
 
@@ -307,6 +311,7 @@ export class AttendanceController {
   @ApiQuery({ name: 'enddate', required: false, example: '2024-12-31', description: 'End date (YYYY-MM-DD)' })
   @ApiQuery({ name: 'shelterId', required: false, description: 'Filter by shelter ID (admin or company)' })
   @ApiQuery({ name: 'cardId', required: false, description: 'Filter by client card ID (CARES ID)' })
+  @ApiQuery({ name: 'caresId', required: false, description: 'Filter by client CARES ID (card ID)' })
   @ApiResponse({ status: 200, description: 'Paginated attendance report' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getAttendanceReport(
@@ -321,6 +326,7 @@ export class AttendanceController {
     @Query('enddate') endDate?: string,
     @Query('shelterId') shelterIdParam?: string,
     @Query('cardId') cardId?: string,
+    @Query('caresId') caresId?: string,
     @Request() req?: any,
   ) {
     const pageNum = page ? parseInt(page, 10) : 1;
@@ -339,7 +345,7 @@ export class AttendanceController {
       series,
       startDate,
       endDate,
-      cardId,
+      cardId: cardId || caresId,
     });
   }
 

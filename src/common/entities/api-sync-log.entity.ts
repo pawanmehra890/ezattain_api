@@ -14,6 +14,9 @@ export class ApiSyncLog {
   @Column({ nullable: true })
   shelterId?: string;
 
+  @Column({ nullable: true, name: 'company_id' })
+  companyId?: string;
+
   @Column()
   module: string; // 'ATTENDANCE' | 'DEPARTMENTS' | 'USERS' | 'LEAVE_RECORDS' | 'DAY_REPORTS' | 'MONTH_REPORTS'
 

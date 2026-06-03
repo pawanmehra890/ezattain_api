@@ -73,6 +73,7 @@ export class DevicesService {
     const customerId = shelter.customerId || this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
 
     const requestBody = { apiToken, cusId: parseInt(customerId, 10), series: addDeviceDto.series, type: addDeviceDto.type, name: addDeviceDto.name, departmentIds: addDeviceDto.departmentIds, modelname: addDeviceDto.modelname || '' };
+    const deviceCompanyId = companyId || shelter.companyId || undefined;
     const startTime = Date.now();
 
     const existingInDb = await this.deviceRepo.findOne({ where: { series: addDeviceDto.series.trim(), shelterId } });
@@ -82,7 +83,7 @@ export class DevicesService {
       const endTime = Date.now();
 
       if (response.data.errCode === 400001) {
-        await this.logSync({ shelterId, url: `${baseUrl}/addDevice`, startTime: new Date(startTime), endTime: new Date(endTime), durationMs: endTime - startTime, status: 'FAILURE', statusCode: response.data.result, errorMessage: response.data.msg, module: 'DEVICES', requestPayload: requestBody, responseBody: trimResponseBody(response.data) });
+        await this.logSync({ shelterId, companyId: deviceCompanyId, url: `${baseUrl}/addDevice`, startTime: new Date(startTime), endTime: new Date(endTime), durationMs: endTime - startTime, status: 'FAILURE', statusCode: response.data.result, errorMessage: response.data.msg, module: 'DEVICES', requestPayload: requestBody, responseBody: trimResponseBody(response.data) });
 
         if (existingInDb) {
           throw new BadRequestException({ message: 'This device already exists in the system.', conflictCase: 1 });
@@ -92,7 +93,7 @@ export class DevicesService {
       }
 
       if (response.data.result !== 200) {
-        await this.logSync({ shelterId, url: `${baseUrl}/addDevice`, startTime: new Date(startTime), endTime: new Date(endTime), durationMs: endTime - startTime, status: 'FAILURE', statusCode: response.data.result, errorMessage: response.data.msg, module: 'DEVICES', requestPayload: requestBody, responseBody: trimResponseBody(response.data) });
+        await this.logSync({ shelterId, companyId: deviceCompanyId, url: `${baseUrl}/addDevice`, startTime: new Date(startTime), endTime: new Date(endTime), durationMs: endTime - startTime, status: 'FAILURE', statusCode: response.data.result, errorMessage: response.data.msg, module: 'DEVICES', requestPayload: requestBody, responseBody: trimResponseBody(response.data) });
 
         if (existingInDb) {
           throw new BadRequestException({ message: 'This device is registered in our system but was not found in the device network. Please contact your administrator.', conflictCase: 3 });
@@ -100,7 +101,7 @@ export class DevicesService {
         throw new Error(`External API error: ${response.data.msg} (errCode: ${response.data.errCode})`);
       }
 
-      await this.logSync({ shelterId, url: `${baseUrl}/addDevice`, startTime: new Date(startTime), endTime: new Date(endTime), durationMs: endTime - startTime, status: 'SUCCESS', statusCode: 200, module: 'DEVICES', requestPayload: requestBody, responseBody: trimResponseBody(response.data) });
+      await this.logSync({ shelterId, companyId: deviceCompanyId, url: `${baseUrl}/addDevice`, startTime: new Date(startTime), endTime: new Date(endTime), durationMs: endTime - startTime, status: 'SUCCESS', statusCode: 200, module: 'DEVICES', requestPayload: requestBody, responseBody: trimResponseBody(response.data) });
 
       const resolvedCompanyId = companyId || shelter.companyId || undefined;
       if (resolvedCompanyId && !existingInDb) {
@@ -116,7 +117,7 @@ export class DevicesService {
       return { message: existingInDb ? 'Device updated in local database' : 'Device saved to local database', externalApiResponse: response.data, localDevice: enriched };
     } catch (error) {
       if (!(error instanceof BadRequestException)) {
-        await this.logSync({ shelterId, url: `${baseUrl}/addDevice`, startTime: new Date(startTime), endTime: new Date(), durationMs: Date.now() - startTime, status: 'FAILURE', errorMessage: error.message, module: 'DEVICES', requestPayload: requestBody });
+        await this.logSync({ shelterId, companyId: deviceCompanyId, url: `${baseUrl}/addDevice`, startTime: new Date(startTime), endTime: new Date(), durationMs: Date.now() - startTime, status: 'FAILURE', errorMessage: error.message, module: 'DEVICES', requestPayload: requestBody });
       }
       throw error;
     }
@@ -167,11 +168,13 @@ export class DevicesService {
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
     let apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
     let customerId = this.configService.get<string>('YUNATT_CUSTOMER_ID') || '9085';
+    let deviceCompanyId: string | undefined;
 
     if (shelterId) {
       const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
       if (shelter?.token) apiToken = shelter.token;
       if (shelter?.customerId) customerId = shelter.customerId;
+      deviceCompanyId = shelter?.companyId;
     }
 
     const cusIdValue = parseInt(customerId, 10);
@@ -183,13 +186,13 @@ export class DevicesService {
       const response = await firstValueFrom(this.httpService.get(url));
       const endTime = Date.now();
       if (response.data.result !== 200) {
-        await this.logSync({ shelterId, url, startTime: new Date(startTime), endTime: new Date(endTime), durationMs: endTime - startTime, status: 'FAILURE', statusCode: response.data.result, errorMessage: response.data.msg, module: 'DEVICES', requestPayload: parseRequestPayload(url), responseBody: trimResponseBody(response.data) });
+        await this.logSync({ shelterId, companyId: deviceCompanyId, url, startTime: new Date(startTime), endTime: new Date(endTime), durationMs: endTime - startTime, status: 'FAILURE', statusCode: response.data.result, errorMessage: response.data.msg, module: 'DEVICES', requestPayload: parseRequestPayload(url), responseBody: trimResponseBody(response.data) });
         throw new Error(`External API error: ${response.data.msg}`);
       }
-      await this.logSync({ shelterId, url, startTime: new Date(startTime), endTime: new Date(endTime), durationMs: endTime - startTime, status: 'SUCCESS', statusCode: 200, module: 'DEVICES', requestPayload: parseRequestPayload(url), responseBody: trimResponseBody(response.data) });
+      await this.logSync({ shelterId, companyId: deviceCompanyId, url, startTime: new Date(startTime), endTime: new Date(endTime), durationMs: endTime - startTime, status: 'SUCCESS', statusCode: 200, module: 'DEVICES', requestPayload: parseRequestPayload(url), responseBody: trimResponseBody(response.data) });
       return { message: 'Device status retrieved successfully', data: { series: response.data.data?.series || series, name: response.data.data?.name || 'Unknown', status: response.data.data?.status || 0, statusText: response.data.data?.status === 1 ? 'Online' : 'Offline' }, externalApiResponse: response.data };
     } catch (error) {
-      if (!error.message.startsWith('External API error')) await this.logSync({ shelterId, url, startTime: new Date(startTime), endTime: new Date(), durationMs: Date.now() - startTime, status: 'FAILURE', errorMessage: error.message, module: 'DEVICES', requestPayload: parseRequestPayload(url) });
+      if (!error.message.startsWith('External API error')) await this.logSync({ shelterId, companyId: deviceCompanyId, url, startTime: new Date(startTime), endTime: new Date(), durationMs: Date.now() - startTime, status: 'FAILURE', errorMessage: error.message, module: 'DEVICES', requestPayload: parseRequestPayload(url) });
       throw error;
     }
   }

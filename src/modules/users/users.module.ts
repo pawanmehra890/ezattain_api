@@ -8,6 +8,7 @@ import { UsersCronService } from './users-cron.service';
 import { StaffUser } from './entities/user.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { Room } from '../rooms/entities/room.entity';
+import { BedAssignmentHistory } from '../rooms/entities/bed-assignment-history.entity';
 import { CheckInCheckOut } from '../check-in-check-out/entities/check-in-check-out.entity';
 import { Client } from '../clients/entities/client.entity';
 import { Attendance } from '../attendance/entities/attendance.entity';
@@ -19,7 +20,7 @@ import { UsersClientVerificationService } from './users-client-verification.serv
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([StaffUser, Shelter, Room, CheckInCheckOut, Client, Attendance, ApiSyncLog, Department]),
+    TypeOrmModule.forFeature([StaffUser, Shelter, Room, BedAssignmentHistory, CheckInCheckOut, Client, Attendance, ApiSyncLog, Department]),
     HttpModule.register({ timeout: 5000, maxRedirects: 5 }),
     SmsModule,
     EmailModule,

@@ -14,6 +14,7 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { UsersUploadExcelDto } from './dto/upload-excel.dto';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { Room } from '../rooms/entities/room.entity';
+import { BedAssignmentHistory } from '../rooms/entities/bed-assignment-history.entity';
 import { CheckInCheckOut } from '../check-in-check-out/entities/check-in-check-out.entity';
 import { Client } from '../clients/entities/client.entity';
 import { Attendance } from '../attendance/entities/attendance.entity';
@@ -40,6 +41,7 @@ export class UsersService {
     @InjectRepository(StaffUser) private userRepo: Repository<StaffUser>,
     @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
     @InjectRepository(Room) private roomRepo: Repository<Room>,
+    @InjectRepository(BedAssignmentHistory) private bedHistoryRepo: Repository<BedAssignmentHistory>,
     @InjectRepository(CheckInCheckOut) private checkInCheckOutRepo: Repository<CheckInCheckOut>,
     @InjectRepository(Client) private clientRepo: Repository<Client>,
     @InjectRepository(Attendance) private attendanceRepo: Repository<Attendance>,
@@ -247,6 +249,54 @@ export class UsersService {
     return { message: 'Validation passed' };
   }
 
+  /**
+   * Vacate every bed currently assigned to the given client enrollId and append an
+   * `unassigned` row to bed_assignment_history for each one. Safe to call even when
+   * the client has no bed assigned.
+   */
+  private async unassignAllBedsForEnrollId(enrollId: number | string, shelterId?: string, clientName?: string): Promise<void> {
+    const enrollIdNum = parseInt(String(enrollId), 10);
+    if (isNaN(enrollIdNum) || enrollIdNum <= 0) return;
+
+    const roomQb = this.roomRepo.createQueryBuilder('r');
+    if (shelterId) roomQb.andWhere('r.shelterId = :shelterId', { shelterId });
+    const rooms = await roomQb.getMany();
+
+    const roomsToSave: Room[] = [];
+    const historyRows: BedAssignmentHistory[] = [];
+
+    for (const room of rooms) {
+      let changed = false;
+      for (const bed of room.beds || []) {
+        const bedEnrollId = typeof bed.assignedUserId === 'string'
+          ? parseInt(bed.assignedUserId, 10)
+          : bed.assignedUserId;
+        if (bedEnrollId === enrollIdNum) {
+          bed.assignedUserId = undefined;
+          bed.assignedClientName = undefined;
+          bed.status = 'vacant';
+          changed = true;
+          historyRows.push(this.bedHistoryRepo.create({
+            roomId: room.id,
+            roomNumber: room.roomNumber,
+            bedNumber: bed.bedNumber,
+            enrollId: enrollIdNum,
+            clientName,
+            action: 'unassigned',
+            shelterId: room.shelterId,
+            notes: 'Auto-unassigned on client inactivation',
+          }));
+        }
+      }
+      if (changed) roomsToSave.push(room);
+    }
+
+    if (roomsToSave.length > 0) {
+      await this.roomRepo.save(roomsToSave);
+      await this.bedHistoryRepo.save(historyRows);
+    }
+  }
+
   async inactivateUser(enrollId: number | string) {
     const enrollIdStr = String(enrollId);
     const user = await this.userRepo
@@ -258,6 +308,10 @@ export class UsersService {
     if (user.isActive === false) {
       throw new BadRequestException('Client is already inactive and cannot be modified');
     }
+
+    // Release any bed assigned to this client before inactivating, recording the
+    // change in bed_assignment_history.
+    await this.unassignAllBedsForEnrollId(enrollIdStr, user.shelterId, user.name);
 
     const shelter = user.shelterId
       ? await this.shelterRepo.findOne({ where: { id: user.shelterId } })
@@ -1016,12 +1070,17 @@ export class UsersService {
       return qb;
     };
 
-    const [checkInHistory, attendanceHistory] = await Promise.all([
+    const [checkInHistory, attendanceHistory, bedAssignmentHistory] = await Promise.all([
       histQb(this.checkInCheckOutRepo).orderBy('r.attendanceTime', 'DESC').getMany(),
       this.attendanceRepo.createQueryBuilder('a')
         .where('(a."enrollId" = :e OR a."enrollId" = :es) AND a.source = :src AND a."roomNumber" IS NOT NULL', { e: enrollIdNum, es: String(enrollIdNum), src: 'manual' })
         .andWhere(shelterId ? 'a.shelterId = :shelterId' : '1=1', shelterId ? { shelterId } : {})
         .orderBy('a.arriveTimeStr', 'DESC')
+        .getMany(),
+      this.bedHistoryRepo.createQueryBuilder('h')
+        .where('h."enrollId" = :e', { e: enrollIdNum })
+        .andWhere(shelterId ? 'h.shelterId = :shelterId' : '1=1', shelterId ? { shelterId } : {})
+        .orderBy('h."createdAt"', 'DESC')
         .getMany(),
     ]);
 
@@ -1090,16 +1149,50 @@ export class UsersService {
       }
     });
 
-    if (currentBed && !historyMap.has(`${currentBed.roomNumber}-${currentBed.bedNumber}-current`)) {
-      historyMap.set(`${currentBed.roomNumber}-${currentBed.bedNumber}-current`, {
-        ...currentBed,
-        action: 'assigned',
-        attendanceTime: new Date(),
-        userName: user.name,
-        enrollId: enrollIdNum,
-        source: 'current-assignment',
-        isCurrent: true,
+    // Canonical assign/unassign events from bed_assignment_history. This is the source
+    // of truth for explicit (un)assignments, including auto-unassign on client inactivation.
+    const roomFloorByNumber = new Map<string, any>();
+    rooms.forEach(rm => { if (rm.roomNumber != null) roomFloorByNumber.set(String(rm.roomNumber), (rm as any).floor); });
+
+    bedAssignmentHistory.forEach(h => {
+      const ts = safeDate(h.createdAt);
+      historyMap.set(`bah-${h.id}`, {
+        _id: h.id,
+        roomNumber: h.roomNumber,
+        bedNumber: h.bedNumber,
+        floor: roomFloorByNumber.get(String(h.roomNumber)) ?? '-',
+        action: h.action,
+        attendanceTime: ts ?? new Date(),
+        userName: h.clientName || user.name,
+        enrollId: h.enrollId,
+        source: 'bed-assignment-history',
       });
+    });
+
+    if (currentBed) {
+      // If the live current bed already has a matching 'assigned' history row, mark it
+      // as current rather than adding a duplicate synthetic entry.
+      let markedCurrent = false;
+      for (const entry of historyMap.values()) {
+        if (entry.source === 'bed-assignment-history' && entry.action === 'assigned'
+          && String(entry.roomNumber) === String(currentBed.roomNumber)
+          && String(entry.bedNumber) === String(currentBed.bedNumber)) {
+          entry.isCurrent = true;
+          markedCurrent = true;
+          break;
+        }
+      }
+      if (!markedCurrent && !historyMap.has(`${currentBed.roomNumber}-${currentBed.bedNumber}-current`)) {
+        historyMap.set(`${currentBed.roomNumber}-${currentBed.bedNumber}-current`, {
+          ...currentBed,
+          action: 'assigned',
+          attendanceTime: new Date(),
+          userName: user.name,
+          enrollId: enrollIdNum,
+          source: 'current-assignment',
+          isCurrent: true,
+        });
+      }
     }
 
     const bedHistory = Array.from(historyMap.values()).sort((a, b) => {

@@ -383,7 +383,7 @@ export class AttendanceService {
     if (filters.roomNumber) qb.andWhere('a.roomNumber ILIKE :roomNumber', { roomNumber: `%${filters.roomNumber}%` });
     if (filters.cardId) {
       qb.andWhere(
-        `a.enrollId IN (SELECT CAST(u.enrollId AS INTEGER) FROM staff_users u WHERE u.icCard ILIKE :cardId AND u.enrollId IS NOT NULL AND u.enrollId ~ '^[0-9]+$')`,
+        `a.enrollId IN (SELECT CAST(u."enrollId" AS INTEGER) FROM staff_users u WHERE u."icCard" ILIKE :cardId AND u."enrollId" IS NOT NULL AND u."enrollId" ~ '^[0-9]+$')`,
         { cardId: `%${filters.cardId.trim()}%` }
       );
     }
@@ -683,7 +683,7 @@ export class AttendanceService {
     if (filters.series) qb.andWhere('a.series = :series', { series: filters.series.trim() });
     if (filters.cardId) {
       qb.andWhere(
-        `a.enrollId IN (SELECT CAST(u.enrollId AS INTEGER) FROM staff_users u WHERE u.icCard ILIKE :cardId AND u.enrollId IS NOT NULL AND u.enrollId ~ '^[0-9]+$')`,
+        `a.enrollId IN (SELECT CAST(u."enrollId" AS INTEGER) FROM staff_users u WHERE u."icCard" ILIKE :cardId AND u."enrollId" IS NOT NULL AND u."enrollId" ~ '^[0-9]+$')`,
         { cardId: `%${filters.cardId.trim()}%` }
       );
     }

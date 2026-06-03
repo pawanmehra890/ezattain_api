@@ -351,6 +351,7 @@ export class AttendanceService {
     source?: string; atten?: boolean; meals?: boolean; remark?: string; roomNumber?: string;
     event?: string;
     sortBy?: string; sortOrder?: 'ASC' | 'DESC';
+    cardId?: string;
   }) {
     const page = filters.page || 1;
     const limit = filters.limit || 10;
@@ -380,6 +381,12 @@ export class AttendanceService {
     if (filters.series) qb.andWhere('a.series = :series', { series: filters.series.trim() });
     if (filters.checkIn !== undefined) qb.andWhere('a.inout = :inout', { inout: filters.checkIn });
     if (filters.roomNumber) qb.andWhere('a.roomNumber ILIKE :roomNumber', { roomNumber: `%${filters.roomNumber}%` });
+    if (filters.cardId) {
+      qb.andWhere(
+        `a.enrollId IN (SELECT CAST(u.enrollId AS INTEGER) FROM staff_users u WHERE u.icCard ILIKE :cardId AND u.enrollId IS NOT NULL AND u.enrollId ~ '^[0-9]+$')`,
+        { cardId: `%${filters.cardId.trim()}%` }
+      );
+    }
 
     if (filters.event) {
       const eventValues = filters.event.split(',').map((e) => parseInt(e.trim(), 10)).filter((e) => !isNaN(e));
@@ -469,7 +476,7 @@ export class AttendanceService {
     const pageEnrollIds = [...new Set(rows.map((r) => r.enrollId).filter(Boolean))] as number[];
     const pageShelterIds = [...new Set(rows.map((r) => r.shelterId).filter(Boolean))] as string[];
 
-    const [devices, enrollIdToBed, shelters, passesForFlag] = await Promise.all([
+    const [devices, enrollIdToBed, shelters, passesForFlag, staffUsersForCard] = await Promise.all([
       pageSeriesList.length > 0
         ? (() => {
             const deviceQb = this.deviceRepo
@@ -499,7 +506,23 @@ export class AttendanceService {
             .andWhere('p.enrollId IN (:...pageEnrollIds)', { pageEnrollIds })
             .getMany()
         : Promise.resolve([]),
+      pageEnrollIds.length > 0
+        ? this.staffUserRepo
+            .createQueryBuilder('u')
+            .select(['u.enrollId', 'u.icCard'])
+            .where('CAST(u.enrollId AS INTEGER) IN (:...pageEnrollIds)', { pageEnrollIds })
+            .andWhere("u.enrollId ~ '^[0-9]+$'")
+            .getMany()
+        : Promise.resolve([]),
     ]);
+
+    const enrollIdToCardMap = new Map<number, string>();
+    staffUsersForCard.forEach((u) => {
+      const eid = u.enrollId ? parseInt(u.enrollId, 10) : NaN;
+      if (!isNaN(eid) && u.icCard) {
+        enrollIdToCardMap.set(eid, u.icCard);
+      }
+    });
 
     const deviceMap = new Map<string, any>();
     devices.forEach((d) => {
@@ -549,6 +572,9 @@ export class AttendanceService {
         obj.machineType = record.inout === 0 ? 'arrival' : 'departure';
       }
       if (record.enrollId) {
+        const cardId = enrollIdToCardMap.get(record.enrollId) || null;
+        obj.cardId = cardId;
+        obj.caresId = cardId;
         if (record.source === 'manual' && record.roomNumber && record.bedNumber) {
           obj.assignedRoomNumber = record.roomNumber;
           obj.assignedBedNumber = this.convertBedNumberToLetter(record.bedNumber);
@@ -556,6 +582,9 @@ export class AttendanceService {
           const bi = enrollIdToBed.get(record.enrollId);
           if (bi) { obj.assignedRoomNumber = bi.roomNumber; obj.assignedBedNumber = this.convertBedNumberToLetter(bi.bedNumber); obj.roomId = bi.roomId; obj.floor = bi.floor; }
         }
+      } else {
+        obj.cardId = null;
+        obj.caresId = null;
       }
       obj.source = record.source || 'automatic';
       obj.isManual = record.source === 'manual';
@@ -629,7 +658,7 @@ export class AttendanceService {
     return { message: 'Backfill completed', totalRecords: records.length, updated, skipped, skippedSeries: Array.from(skippedSeries) };
   }
 
-  async getAttendanceReport(filters: { page?: number; limit?: number; companyId?: string; shelterId?: string; enrollId?: number; clientName?: string; machineType?: string; machineFor?: string; checkIn?: number; series?: string; startDate?: string; endDate?: string }) {
+  async getAttendanceReport(filters: { page?: number; limit?: number; companyId?: string; shelterId?: string; enrollId?: number; clientName?: string; machineType?: string; machineFor?: string; checkIn?: number; series?: string; startDate?: string; endDate?: string; cardId?: string }) {
     const page = filters.page || 1, limit = filters.limit || 50;
     const qb = this.attendanceRepo.createQueryBuilder('a');
     const scope: CompanyListScope = { companyId: filters.companyId, shelterId: filters.shelterId };
@@ -652,6 +681,12 @@ export class AttendanceService {
     if (filters.enrollId) qb.andWhere('a.enrollId = :enrollId', { enrollId: filters.enrollId });
     if (filters.clientName) qb.andWhere('a.staffName ILIKE :cn', { cn: `%${filters.clientName}%` });
     if (filters.series) qb.andWhere('a.series = :series', { series: filters.series.trim() });
+    if (filters.cardId) {
+      qb.andWhere(
+        `a.enrollId IN (SELECT CAST(u.enrollId AS INTEGER) FROM staff_users u WHERE u.icCard ILIKE :cardId AND u.enrollId IS NOT NULL AND u.enrollId ~ '^[0-9]+$')`,
+        { cardId: `%${filters.cardId.trim()}%` }
+      );
+    }
     if (filters.checkIn !== undefined) qb.andWhere('a.inout = :inout', { inout: filters.checkIn });
     if (filters.startDate && filters.endDate) {
       const s = this.normalizeDate(filters.startDate), e = this.normalizeDate(filters.endDate);
@@ -670,13 +705,42 @@ export class AttendanceService {
     }
     const enrollIds = [...new Set(rows.map(r => r.enrollId).filter(Boolean))];
     const enrollIdToBed = new Map<number, any>();
+    const enrollIdToCardMap = new Map<number, string>();
+
+    const promises: Promise<any>[] = [];
+
     if (enrollIds.length > 0) {
       const roomQb = this.roomRepo.createQueryBuilder('r');
       if (filters.shelterId) roomQb.andWhere('r.shelterId = :shelterId', { shelterId: filters.shelterId });
-      (await roomQb.getMany()).forEach(r => (r.beds || []).forEach((b: any) => {
-        const eid = b.assignedUserId != null ? Number(b.assignedUserId) : NaN;
-        if (!isNaN(eid) && enrollIds.includes(eid)) enrollIdToBed.set(eid, { roomNumber: r.roomNumber, bedNumber: b.bedNumber });
-      }));
+      promises.push(
+        roomQb.getMany().then(rooms => {
+          rooms.forEach(r => (r.beds || []).forEach((b: any) => {
+            const eid = b.assignedUserId != null ? Number(b.assignedUserId) : NaN;
+            if (!isNaN(eid) && enrollIds.includes(eid)) enrollIdToBed.set(eid, { roomNumber: r.roomNumber, bedNumber: b.bedNumber });
+          }));
+        })
+      );
+
+      promises.push(
+        this.staffUserRepo
+          .createQueryBuilder('u')
+          .select(['u.enrollId', 'u.icCard'])
+          .where('CAST(u.enrollId AS INTEGER) IN (:...enrollIds)', { enrollIds })
+          .andWhere("u.enrollId ~ '^[0-9]+$'")
+          .getMany()
+          .then(users => {
+            users.forEach(u => {
+              const eid = u.enrollId ? parseInt(u.enrollId, 10) : NaN;
+              if (!isNaN(eid) && u.icCard) {
+                enrollIdToCardMap.set(eid, u.icCard);
+              }
+            });
+          })
+      );
+    }
+
+    if (promises.length > 0) {
+      await Promise.all(promises);
     }
 
     const enriched = rows.map(record => {
@@ -695,14 +759,23 @@ export class AttendanceService {
       } else {
         obj.machineType = record.inout === 0 ? 'arrival' : 'departure';
       }
-      if (record.enrollId) { const bi = enrollIdToBed.get(record.enrollId); if (bi) { obj.assignedRoomNumber = bi.roomNumber; obj.assignedBedNumber = bi.bedNumber; } }
+      if (record.enrollId) {
+        const cardId = enrollIdToCardMap.get(record.enrollId) || null;
+        obj.cardId = cardId;
+        obj.caresId = cardId;
+        const bi = enrollIdToBed.get(record.enrollId);
+        if (bi) { obj.assignedRoomNumber = bi.roomNumber; obj.assignedBedNumber = bi.bedNumber; }
+      } else {
+        obj.cardId = null;
+        obj.caresId = null;
+      }
       return obj;
     }).filter(obj => {
       if (filters.machineType && (!obj.machineType || obj.machineType.toLowerCase() !== filters.machineType.toLowerCase())) return false;
       return true;
     });
 
-    return { total, page, limit, rows: enriched, filters: { enrollId: filters.enrollId, clientName: filters.clientName, machineType: filters.machineType, series: filters.series, startDate: filters.startDate, endDate: filters.endDate } };
+    return { total, page, limit, rows: enriched, filters: { enrollId: filters.enrollId, clientName: filters.clientName, machineType: filters.machineType, series: filters.series, startDate: filters.startDate, endDate: filters.endDate, cardId: filters.cardId } };
   }
 
   async checkDeviceSeriesMapping(series: string, shelterId?: string) {

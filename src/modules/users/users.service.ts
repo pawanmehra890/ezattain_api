@@ -18,6 +18,7 @@ import { CheckInCheckOut } from '../check-in-check-out/entities/check-in-check-o
 import { Client } from '../clients/entities/client.entity';
 import { Attendance } from '../attendance/entities/attendance.entity';
 import { ApiSyncLog } from '../../common/entities/api-sync-log.entity';
+import { trimResponseBody } from '../../common/services/yunatt-logger.service';
 import {
   CompanyListScope,
   JwtUserLike,
@@ -266,19 +267,38 @@ export class UsersService {
     const deviceEnrollId = Number(user.enrollId) || user.staffUserId;
 
     if (!isNaN(cusIdValue) && apiToken && deviceEnrollId) {
+      const requestBody = { apiToken, cusId: cusIdValue, enrollId: [deviceEnrollId] };
+      const url = `${baseUrl}/removeUser`;
+      const startTime = Date.now();
       try {
-        const response = await firstValueFrom(
-          this.httpService.post(`${baseUrl}/removeUser`, {
-            apiToken,
-            cusId: cusIdValue,
-            enrollId: [deviceEnrollId],
-          }),
-        );
-        if (response.data.result !== 200) {
+        const response = await firstValueFrom(this.httpService.post(url, requestBody));
+        const endTime = Date.now();
+        const success = response.data.result === 200;
+        if (!success) {
           this.logger.warn(`[inactivateUser] Yunatt removeUser failed for enrollId ${enrollIdStr}: ${response.data.msg}`);
         }
+        await this.logSync({
+          shelterId: user.shelterId, companyId: user.companyId, url,
+          startTime: new Date(startTime), endTime: new Date(endTime),
+          durationMs: endTime - startTime,
+          status: success ? 'SUCCESS' : 'FAILURE',
+          statusCode: response.data.result,
+          errorMessage: success ? undefined : response.data.msg,
+          module: 'CLIENTS',
+          requestPayload: this.redactPayload(requestBody),
+          responseBody: trimResponseBody(response.data),
+        });
       } catch (e: any) {
         this.logger.warn(`[inactivateUser] Yunatt removeUser error for enrollId ${enrollIdStr}: ${e.message}`);
+        await this.logSync({
+          shelterId: user.shelterId, companyId: user.companyId, url,
+          startTime: new Date(startTime), endTime: new Date(),
+          durationMs: Date.now() - startTime,
+          status: 'FAILURE',
+          errorMessage: e.message,
+          module: 'CLIENTS',
+          requestPayload: this.redactPayload(requestBody),
+        });
       }
     }
 
@@ -298,6 +318,20 @@ export class UsersService {
         throw new BadRequestException({ message: `Previous request in queue, please wait ${Math.ceil(remainingSeconds / 60)} min`, error: 'Rate Limit', remainingSeconds, module });
       }
     }
+  }
+
+  /** Persist a Yunatt API call to api_sync_logs (apiToken redacted from payload). */
+  private async logSync(data: Partial<ApiSyncLog> & { module: string }) {
+    try {
+      await this.apiSyncLogRepo.save(this.apiSyncLogRepo.create(data));
+    } catch (e) {
+      this.logger.error(`Failed to save sync log: ${e.message}`);
+    }
+  }
+
+  /** Shallow-copy a Yunatt request body with the apiToken redacted for logging. */
+  private redactPayload(body: Record<string, any>): Record<string, any> {
+    return { ...body, apiToken: '[REDACTED]' };
   }
 
   async create(createUserDto: CreateUserDto, user?: JwtUserLike): Promise<StaffUser> {
@@ -571,7 +605,32 @@ export class UsersService {
     }
 
     // New user — register on Yunatt device first
-    const response = await firstValueFrom(this.httpService.post(`${baseUrl}/addUser`, requestBody));
+    const addUserUrl = `${baseUrl}/addUser`;
+    const addUserStart = Date.now();
+    let response: any;
+    try {
+      response = await firstValueFrom(this.httpService.post(addUserUrl, requestBody));
+    } catch (e: any) {
+      await this.logSync({
+        shelterId, companyId: resolvedCompanyId || shelter?.companyId, url: addUserUrl,
+        startTime: new Date(addUserStart), endTime: new Date(),
+        durationMs: Date.now() - addUserStart,
+        status: 'FAILURE', errorMessage: e.message, module: 'CLIENTS',
+        requestPayload: this.redactPayload(requestBody),
+      });
+      throw e;
+    }
+    await this.logSync({
+      shelterId, companyId: resolvedCompanyId || shelter?.companyId, url: addUserUrl,
+      startTime: new Date(addUserStart), endTime: new Date(),
+      durationMs: Date.now() - addUserStart,
+      status: response.data.result === 200 ? 'SUCCESS' : 'FAILURE',
+      statusCode: response.data.result,
+      errorMessage: response.data.result !== 200 ? response.data.msg : undefined,
+      module: 'CLIENTS',
+      requestPayload: this.redactPayload(requestBody),
+      responseBody: trimResponseBody(response.data),
+    });
     if (response.data.result !== 200) {
       const yunattMsg = response.data.msg || 'Device rejected this client';
       if (response.data.errCode === 400001 && this.isYunattEnrollIdAlreadyExists(yunattMsg)) {
@@ -633,14 +692,11 @@ export class UsersService {
     let externalApiError: string | null = null;
 
     // Call external API
+    const removeUrl = `${baseUrl}/removeUser`;
+    const removeReqBody = { apiToken, cusId: cusIdValue, enrollId: removeUserDto.enrollId };
+    const removeStart = Date.now();
     try {
-      const response = await firstValueFrom(
-        this.httpService.post(`${baseUrl}/removeUser`, {
-          apiToken,
-          cusId: cusIdValue,
-          enrollId: removeUserDto.enrollId,
-        }),
-      );
+      const response = await firstValueFrom(this.httpService.post(removeUrl, removeReqBody));
 
       if (response.data.result !== 200) {
         externalApiError = `External API error: ${response.data.msg}`;
@@ -648,8 +704,26 @@ export class UsersService {
         externalApiSuccess = true;
         externalApiResponse = response.data;
       }
+      await this.logSync({
+        shelterId: firstUser?.shelterId, companyId: firstUser?.companyId, url: removeUrl,
+        startTime: new Date(removeStart), endTime: new Date(),
+        durationMs: Date.now() - removeStart,
+        status: externalApiSuccess ? 'SUCCESS' : 'FAILURE',
+        statusCode: response.data.result,
+        errorMessage: externalApiError || undefined,
+        module: 'CLIENTS',
+        requestPayload: this.redactPayload(removeReqBody),
+        responseBody: trimResponseBody(response.data),
+      });
     } catch (e: any) {
       externalApiError = e.message;
+      await this.logSync({
+        shelterId: firstUser?.shelterId, companyId: firstUser?.companyId, url: removeUrl,
+        startTime: new Date(removeStart), endTime: new Date(),
+        durationMs: Date.now() - removeStart,
+        status: 'FAILURE', errorMessage: e.message, module: 'CLIENTS',
+        requestPayload: this.redactPayload(removeReqBody),
+      });
     }
 
     const removedUsers: (string | number)[] = [];
@@ -785,11 +859,33 @@ export class UsersService {
     ['staffNumber', 'name', 'departmentId', 'punchPwd'].forEach(f => { if ((updateUserDto as any)[f] !== undefined) extBody[f] = (updateUserDto as any)[f]; });
 
     let externalApiSuccess = false, externalApiResponse: any = null, externalApiError: string | null = null;
+    const updateUrl = `${baseUrl}/updateUser`;
+    const updateStart = Date.now();
     try {
-      const response = await firstValueFrom(this.httpService.post(`${baseUrl}/updateUser`, extBody));
+      const response = await firstValueFrom(this.httpService.post(updateUrl, extBody));
       if (response.data.result !== 200) externalApiError = `External API error: ${response.data.msg}`;
       else { externalApiSuccess = true; externalApiResponse = response.data; }
-    } catch (e: any) { externalApiError = e.message; }
+      await this.logSync({
+        shelterId, companyId: existingUser.companyId, url: updateUrl,
+        startTime: new Date(updateStart), endTime: new Date(),
+        durationMs: Date.now() - updateStart,
+        status: externalApiSuccess ? 'SUCCESS' : 'FAILURE',
+        statusCode: response.data.result,
+        errorMessage: externalApiError || undefined,
+        module: 'CLIENTS',
+        requestPayload: this.redactPayload(extBody),
+        responseBody: trimResponseBody(response.data),
+      });
+    } catch (e: any) {
+      externalApiError = e.message;
+      await this.logSync({
+        shelterId, companyId: existingUser.companyId, url: updateUrl,
+        startTime: new Date(updateStart), endTime: new Date(),
+        durationMs: Date.now() - updateStart,
+        status: 'FAILURE', errorMessage: e.message, module: 'CLIENTS',
+        requestPayload: this.redactPayload(extBody),
+      });
+    }
 
     const updateData: any = {};
     ['staffNumber', 'name', 'departmentId', 'punchPwd', 'email', 'phone', 'countryCode', 'idNumber', 'mobile', 'sex', 'address'].forEach(f => { if ((updateUserDto as any)[f] !== undefined) updateData[f] = (updateUserDto as any)[f]; });

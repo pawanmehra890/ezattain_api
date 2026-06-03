@@ -235,10 +235,12 @@ export class ClientsService {
 
     const baseUrl = this.configService.get<string>('YUNATT_BASE_URL') || 'https://global.yunatt.com/api/v2';
     let apiToken = this.configService.get<string>('YUNATT_API_TOKEN') || 'b90fe4ac-3ad3-4141-96b3-3c064b6fd021';
+    let companyId: string | undefined;
 
     if (shelterId) {
       const shelter = await this.shelterRepo.findOne({ where: { id: shelterId } });
       if (shelter?.token) apiToken = shelter.token;
+      companyId = shelter?.companyId;
     }
 
     const requestBody = { apiToken, enrollId: removeClientDto.enrollId };
@@ -255,7 +257,7 @@ export class ClientsService {
         externalApiResponse = response.data;
       }
       await this.apiSyncLogRepo.save(this.apiSyncLogRepo.create({
-        shelterId, url: `${baseUrl}/removeUser`,
+        shelterId, companyId, url: `${baseUrl}/removeUser`,
         startTime: new Date(startTime), endTime: new Date(endTime),
         durationMs: endTime - startTime,
         status: externalApiSuccess ? 'SUCCESS' : 'FAILURE',

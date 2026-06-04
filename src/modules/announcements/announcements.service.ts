@@ -4,6 +4,7 @@ import { Repository, Between, MoreThanOrEqual, LessThanOrEqual } from 'typeorm';
 import { Announcement } from './entities/announcement.entity';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { CreateAnnouncementDto } from './dto/create-announcement.dto';
+import { WhatsappAnnouncementRecipientDto } from './dto/whatsapp-announcement-recipient.dto';
 import { UpdateAnnouncementDto } from './dto/update-announcement.dto';
 import { EmailService } from '../email/email.service';
 import { SmsService } from '../sms/sms.service';
@@ -32,12 +33,16 @@ export class AnnouncementsService {
         try {
             const sendEmail = createAnnouncementDto.sendEmail ?? true;
             const sendSms = createAnnouncementDto.sendSms ?? false;
+            const sendWhatsapp = createAnnouncementDto.sendWhatsapp ?? false;
 
-            if (!sendEmail && !sendSms) {
-                throw new BadRequestException('Select at least one delivery channel (email or SMS)');
+            if (!sendEmail && !sendSms && !sendWhatsapp) {
+                throw new BadRequestException('Select at least one delivery channel (email, SMS, or WhatsApp)');
             }
             if (sendSms && (!createAnnouncementDto.phones || createAnnouncementDto.phones.length === 0)) {
                 throw new BadRequestException('No phone numbers provided for SMS delivery');
+            }
+            if (sendWhatsapp && (!createAnnouncementDto.whatsappRecipients || createAnnouncementDto.whatsappRecipients.length === 0)) {
+                throw new BadRequestException('No verified WhatsApp numbers provided for WhatsApp delivery');
             }
 
             const companyId = await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId);
@@ -50,30 +55,76 @@ export class AnnouncementsService {
             }, companyId));
             const saved = await this.announcementRepo.save(announcement);
 
+            const effectiveShelterId = shelterId || createAnnouncementDto.shelterId;
             let customFromEmail: string | undefined;
             let customFromName: string | undefined;
-            if (shelterId) {
-                const shelter = await this.shelterRepo.findOne({ where: { id: shelterId }, select: ['fromEmail', 'fromName'] });
-                if (shelter) {
-                    customFromEmail = shelter.fromEmail || undefined;
-                    customFromName = shelter.fromName || undefined;
+            let facilityName = createAnnouncementDto.facilityName?.trim() || '';
+            let companyName = createAnnouncementDto.companyName?.trim() || '';
+
+            if (effectiveShelterId) {
+                const raw = await this.shelterRepo
+                    .createQueryBuilder('s')
+                    .leftJoin('auth_users', 'au', 'au.id = s.company_id')
+                    .select(['s.name', 's.fromEmail', 's.fromName'])
+                    .addSelect(
+                        "TRIM(CONCAT(COALESCE(au.firstName, ''), ' ', COALESCE(au.lastName, '')))",
+                        'companyName',
+                    )
+                    .where('s.id = :id', { id: effectiveShelterId })
+                    .getRawOne();
+
+                if (raw) {
+                    if (!facilityName) facilityName = raw.s_name || '';
+                    if (!companyName) {
+                        companyName = (raw.companyName || raw.s_fromName || '').trim();
+                    }
+                    customFromEmail = raw.s_fromEmail || undefined;
+                    customFromName = raw.s_fromName || undefined;
                 }
             }
 
-            this.deliverAnnouncement(
+            if (!facilityName) facilityName = 'Facility';
+            if (!companyName) companyName = 'Your care team';
+
+            const delivery = await this.deliverAnnouncement(
                 createAnnouncementDto.subject,
                 createAnnouncementDto.message,
                 createAnnouncementDto.emails,
                 createAnnouncementDto.phones || [],
+                createAnnouncementDto.whatsappRecipients || [],
                 sendEmail,
                 sendSms,
+                sendWhatsapp,
+                facilityName,
+                companyName,
                 customFromEmail,
                 customFromName,
-            ).catch(error => this.logger.error(`Error sending announcement notifications: ${error.message}`));
+            );
 
-            const channels = [sendEmail && 'email', sendSms && 'SMS'].filter(Boolean).join(' and ');
+            const channels = [sendEmail && 'email', sendSms && 'SMS', sendWhatsapp && 'WhatsApp'].filter(Boolean).join(' and ');
+            let responseMessage = `Announcement created successfully. Notifications sent via ${channels}.`;
+            if (sendWhatsapp) {
+                responseMessage += ` WhatsApp: ${delivery.whatsappDelivered} delivered`;
+                if (delivery.whatsappFailed > 0) {
+                    responseMessage += `, ${delivery.whatsappFailed} failed (marketing template requires WhatsApp opt-in)`;
+                    if (delivery.smsFallback > 0) {
+                        responseMessage += ` — ${delivery.smsFallback} sent via SMS instead`;
+                    }
+                }
+                responseMessage += '.';
+            }
+
             this.logger.log(`Announcement created: ${saved.id}`);
-            return { success: true, message: `Announcement created successfully. Notifications are being sent via ${channels}.`, data: saved };
+            return {
+                success: true,
+                message: responseMessage,
+                data: saved,
+                delivery: sendWhatsapp ? {
+                    whatsappDelivered: delivery.whatsappDelivered,
+                    whatsappFailed: delivery.whatsappFailed,
+                    smsFallback: delivery.smsFallback,
+                } : undefined,
+            };
         } catch (error) {
             this.logger.error(`Error creating announcement: ${error.message}`);
             throw error;
@@ -191,31 +242,71 @@ export class AnnouncementsService {
         message: string,
         emails: string[],
         phones: string[],
+        whatsappRecipients: WhatsappAnnouncementRecipientDto[],
         sendEmail: boolean,
         sendSms: boolean,
+        sendWhatsapp: boolean,
+        facilityName: string,
+        companyName: string,
         fromEmail?: string,
         fromName?: string,
-    ) {
-        const tasks: Promise<unknown>[] = [];
+    ): Promise<{ whatsappDelivered: number; whatsappFailed: number; smsFallback: number }> {
+        const smsText = `${subject}\n\n${message}`;
+        const whatsappMessage = message;
+        let whatsappDelivered = 0;
+        let whatsappFailed = 0;
+        let smsFallback = 0;
 
+        const tasks: Promise<unknown>[] = [];
         if (sendEmail) {
             tasks.push(...emails.map(email =>
                 this.emailService.sendAnnouncementEmail(email, subject, message, fromEmail, fromName),
             ));
         }
-
         if (sendSms) {
-            const smsText = `${subject}\n\n${message}`;
             tasks.push(...phones.map(phone => this.smsService.sendAnnouncement(phone, smsText)));
         }
-
         await Promise.allSettled(tasks);
 
         if (sendEmail) this.logger.log(`Sent announcement emails to ${emails.length} recipients`);
         if (sendSms) this.logger.log(`Sent announcement SMS to ${phones.length} recipients`);
+
+        if (sendWhatsapp) {
+            for (const recipient of whatsappRecipients) {
+                const result = await this.smsService.sendWhatsappAnnouncement(recipient.phone, {
+                    recipientName: recipient.recipientName,
+                    facilityName,
+                    message: whatsappMessage,
+                    companyName,
+                });
+
+                if (result.success) {
+                    whatsappDelivered++;
+                    continue;
+                }
+
+                whatsappFailed++;
+                this.logger.warn(
+                    `WhatsApp announcement failed for ${recipient.phone} (${recipient.recipientName}): ${result.error || result.status}`,
+                );
+
+                if (!sendSms) {
+                    const smsResult = await this.smsService.sendAnnouncement(recipient.phone, smsText);
+                    if (smsResult.success) {
+                        smsFallback++;
+                        this.logger.log(`SMS fallback sent to ${recipient.phone} after WhatsApp failure`);
+                    }
+                }
+            }
+            this.logger.log(
+                `WhatsApp announcements: ${whatsappDelivered} delivered, ${whatsappFailed} failed, ${smsFallback} SMS fallbacks`,
+            );
+        }
+
+        return { whatsappDelivered, whatsappFailed, smsFallback };
     }
 
     private async sendAnnouncementEmails(subject: string, message: string, emails: string[], fromEmail?: string, fromName?: string) {
-        await this.deliverAnnouncement(subject, message, emails, [], true, false, fromEmail, fromName);
+        await this.deliverAnnouncement(subject, message, emails, [], [], true, false, false, 'Facility', 'Management Team', fromEmail, fromName);
     }
 }

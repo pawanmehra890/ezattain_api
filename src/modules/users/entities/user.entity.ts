@@ -89,6 +89,18 @@ export class StaffUser {
   @Column({ nullable: true, name: 'country_code', default: '+1' })
   countryCode?: string;
 
+  @Column({ name: 'is_phone_verified', type: 'boolean', default: false })
+  isPhoneVerified: boolean;
+
+  @Column({ nullable: true, name: 'whatsapp_number' })
+  whatsappNumber?: string;
+
+  @Column({ nullable: true, name: 'whatsapp_country_code', default: '+1' })
+  whatsappCountryCode?: string;
+
+  @Column({ name: 'is_whatsapp_verified', type: 'boolean', default: false })
+  isWhatsappVerified: boolean;
+
   @Column({ nullable: true })
   appLogin?: boolean;
 

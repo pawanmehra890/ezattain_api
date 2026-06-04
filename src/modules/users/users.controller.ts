@@ -25,7 +25,7 @@ import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 import { isAdminRole } from '../../common/utils/role.utils';
 import { resolveListScope } from '../../common/utils/company-scope.utils';
 import { Public } from '../../common/decorators/public.decorator';
-import { ClientPhoneOtpSendDto } from './dto/client-phone-otp.dto';
+import { ClientPhoneOtpSendDto, ClientPhoneOtpVerifyDto, ClientEmailVerificationSendDto } from './dto/client-phone-otp.dto';
 import { InactivateUserDto } from './dto/inactivate-user.dto';
 
 @ApiTags('Clients (Users)')
@@ -254,6 +254,62 @@ export class UsersController {
   async sendClientPhoneOtp(@Body() dto: ClientPhoneOtpSendDto) {
     try {
       return await this.usersClientVerificationService.sendClientPhoneOtp(dto.phone, dto.countryCode);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
+  }
+
+  @Post('client-phone-otp/verify')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verify a client phone (SMS) OTP from the Verify Client wizard' })
+  @ApiBody({ type: ClientPhoneOtpVerifyDto })
+  @ApiResponse({ status: 200, description: 'OTP verified successfully' })
+  @ApiResponse({ status: 400, description: 'Invalid or expired OTP' })
+  async verifyClientPhoneOtp(@Body() dto: ClientPhoneOtpVerifyDto) {
+    try {
+      return await this.usersClientVerificationService.verifyClientPhoneOtp(dto.enrollId, dto.phone, dto.countryCode, dto.otp);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
+  }
+
+  @Post('whatsapp-otp/send')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Send a verification OTP to a client via WhatsApp' })
+  @ApiBody({ type: ClientPhoneOtpSendDto })
+  @ApiResponse({ status: 200, description: 'WhatsApp OTP sent successfully' })
+  @ApiResponse({ status: 400, description: 'Validation or WhatsApp error' })
+  async sendClientWhatsappOtp(@Body() dto: ClientPhoneOtpSendDto) {
+    try {
+      return await this.usersClientVerificationService.sendClientWhatsappOtp(dto.phone, dto.countryCode);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
+  }
+
+  @Post('whatsapp-otp/verify')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verify a client WhatsApp OTP from the Verify Client wizard' })
+  @ApiBody({ type: ClientPhoneOtpVerifyDto })
+  @ApiResponse({ status: 200, description: 'WhatsApp OTP verified successfully' })
+  @ApiResponse({ status: 400, description: 'Invalid or expired OTP' })
+  async verifyClientWhatsappOtp(@Body() dto: ClientPhoneOtpVerifyDto) {
+    try {
+      return await this.usersClientVerificationService.verifyClientWhatsappOtp(dto.enrollId, dto.phone, dto.countryCode, dto.otp);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
+  }
+
+  @Post('email-otp/send')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Send the client email verification link from the Verify Client wizard' })
+  @ApiBody({ type: ClientEmailVerificationSendDto })
+  @ApiResponse({ status: 200, description: 'Verification email sent' })
+  @ApiResponse({ status: 400, description: 'Validation or email error' })
+  async sendClientEmailVerification(@Body() dto: ClientEmailVerificationSendDto) {
+    try {
+      return await this.usersClientVerificationService.sendClientEmailVerificationByEnrollId(dto.enrollId, dto.email);
     } catch (error) {
       throw ApiErrorHandler.handleSyncError(error);
     }

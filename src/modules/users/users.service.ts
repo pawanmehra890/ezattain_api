@@ -212,13 +212,12 @@ export class UsersService {
       throw new BadRequestException('Company is required for client validation');
     }
 
-    if (!addUserDto.phone?.trim()) {
-      throw new BadRequestException('Phone number is required');
+    // Phone is optional. Normalize only when provided.
+    if (addUserDto.phone?.trim()) {
+      const normalizedPhone = this.clientVerification.normalizePhoneFields(addUserDto.phone, addUserDto.countryCode);
+      addUserDto.phone = normalizedPhone.phone;
+      addUserDto.countryCode = normalizedPhone.countryCode;
     }
-
-    const normalizedPhone = this.clientVerification.normalizePhoneFields(addUserDto.phone, addUserDto.countryCode);
-    addUserDto.phone = normalizedPhone.phone;
-    addUserDto.countryCode = normalizedPhone.countryCode;
 
     const normalizedCaresId = addUserDto.caresId?.trim() || undefined;
 
@@ -243,7 +242,6 @@ export class UsersService {
     if (!addUserDto.name?.trim()) throw new BadRequestException('Client name is required');
     if (!addUserDto.departmentId) throw new BadRequestException('Department is required');
     if (!addUserDto.punchPwd?.trim()) throw new BadRequestException('Punch password is required');
-    if (!addUserDto.email?.trim()) throw new BadRequestException('Email is required');
 
     await this.resolveAddUserContext(addUserDto, shelterId, user, companyId, { skipAutoIds: true });
     return { message: 'Validation passed' };
@@ -628,18 +626,21 @@ export class UsersService {
       ? await this.userRepo.findOne({ where: { staffUserId: Number(addUserDto.enrollId) } })
       : null;
 
-    if (!addUserDto.phoneOtp?.trim()) {
-      throw new BadRequestException('Phone OTP is required. Verify the phone number before saving.');
-    }
+    // Phone is optional. Only require/verify OTP when a phone number was provided.
+    if (addUserDto.phone?.trim()) {
+      if (!addUserDto.phoneOtp?.trim()) {
+        throw new BadRequestException('Phone OTP is required. Verify the phone number before saving.');
+      }
 
-    const verifiedPhone = this.clientVerification.assertPhoneVerifiedForSave(
-      addUserDto.phone!,
-      addUserDto.countryCode,
-      addUserDto.phoneOtp,
-    );
-    addUserDto.phone = verifiedPhone.phone;
-    addUserDto.countryCode = verifiedPhone.countryCode;
-    this.clientVerification.consumePhoneVerification(addUserDto.phone, addUserDto.countryCode);
+      const verifiedPhone = this.clientVerification.assertPhoneVerifiedForSave(
+        addUserDto.phone,
+        addUserDto.countryCode,
+        addUserDto.phoneOtp,
+      );
+      addUserDto.phone = verifiedPhone.phone;
+      addUserDto.countryCode = verifiedPhone.countryCode;
+      this.clientVerification.consumePhoneVerification(addUserDto.phone, addUserDto.countryCode);
+    }
 
     const requestBody = { apiToken, cusId: parseInt(customerId, 10), enrollId: addUserDto.enrollId, staffNumber: addUserDto.staffNumber, name: addUserDto.name, departmentId: addUserDto.departmentId, punchPwd: addUserDto.punchPwd };
 

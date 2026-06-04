@@ -69,7 +69,7 @@ export class NightRostersController {
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async uploadRoster(
     @Req() req: any,
-    @UploadedFile() file?: Express.Multer.File,
+    @UploadedFile() file?: any,
     @Body() dto?: UploadNightRosterDto,
   ) {
     const userId = req.user?.userId;

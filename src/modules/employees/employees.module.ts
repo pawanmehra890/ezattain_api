@@ -8,15 +8,18 @@ import { Department } from '../departments/entities/department.entity';
 import { EmployeeFacility } from './entities/employee-facility.entity';
 import { AuthModule } from '../auth/auth.module';
 import { EmailModule } from '../email/email.module';
+import { SmsModule } from '../sms/sms.module';
+import { EmployeesVerificationService } from './employees-verification.service';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([AuthUser, Shelter, Department, EmployeeFacility]),
     AuthModule,
     EmailModule,
+    SmsModule,
   ],
   controllers: [EmployeesController],
-  providers: [EmployeesService],
+  providers: [EmployeesService, EmployeesVerificationService],
   exports: [EmployeesService],
 })
 export class EmployeesModule { }

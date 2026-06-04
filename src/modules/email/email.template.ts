@@ -583,6 +583,25 @@ export function companyActivationHtml(userName: string, companyName: string, act
 }
 
 // ─── 12. Client Email Verification ───────────────────────────────────────────
+export function employeeEmailVerificationHtml(employeeName: string, verificationUrl: string): string {
+  return emailLayout(`
+    <div class="email-body" style="padding:36px 40px;">
+      <h2 class="section-title" style="font-size:20px;font-weight:700;color:#120B1E;margin-bottom:6px;">Verify Your Email Address</h2>
+      <p class="section-sub" style="font-size:14px;color:#6b7280;margin-bottom:24px;">Confirm the email on your EZAttain employee profile</p>
+      <p class="greeting" style="font-size:15px;color:#374151;margin-bottom:16px;">Hello <strong>${employeeName}</strong>,</p>
+      <p class="greeting" style="font-size:15px;color:#374151;margin-bottom:16px;">Please verify your email address by clicking the button below.</p>
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+        <tr>
+          <td align="center" style="padding:24px 0;">
+            <a href="${verificationUrl}" class="btn-primary" style="display:inline-block;background:linear-gradient(135deg,#E8184A,#9B1DCA);color:#ffffff !important;font-size:14px;font-weight:600;padding:12px 28px;border-radius:8px;text-align:center;text-decoration:none;">Verify Email</a>
+          </td>
+        </tr>
+      </table>
+      ${noticeBlock('info', '&#8505;', 'This link expires in <strong>24 hours</strong>. If the button does not work, copy and paste this URL into your browser:<br/><br/><span style="word-break:break-all;color:#E8184A;">' + verificationUrl + '</span>')}
+    </div>
+  `, 'Verify your EZAttain employee email');
+}
+
 export function clientEmailVerificationHtml(clientName: string, verificationUrl: string): string {
   return emailLayout(`
     <div class="email-body" style="padding:36px 40px;">

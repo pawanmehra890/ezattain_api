@@ -16,12 +16,20 @@ import {
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { IsOptional, IsString } from 'class-validator';
 import { EmployeesService } from './employees.service';
+import { EmployeesVerificationService } from './employees-verification.service';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
 import { UpdateEmployeeProfileDto } from './dto/update-employee-profile.dto';
 import { EmployeesUploadExcelDto } from './dto/upload-excel.dto';
+import {
+  EmployeePhoneOtpSendDto,
+  EmployeePhoneOtpVerifyDto,
+  EmployeeEmailVerificationSendDto,
+} from './dto/employee-verification.dto';
 import { isAdminRole } from '../../common/utils/role.utils';
 import { resolveListScope } from '../../common/utils/company-scope.utils';
+import { Public } from '../../common/decorators/public.decorator';
+import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 
 class AssignRoleDto {
   @IsOptional()
@@ -33,7 +41,10 @@ class AssignRoleDto {
 @ApiBearerAuth()
 @Controller('employees')
 export class EmployeesController {
-  constructor(private readonly employeesService: EmployeesService) { }
+  constructor(
+    private readonly employeesService: EmployeesService,
+    private readonly employeesVerificationService: EmployeesVerificationService,
+  ) { }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -140,6 +151,80 @@ export class EmployeesController {
     //   throw new BadRequestException('Only admin can access active employee emails');
     // }
     return this.employeesService.getActiveEmployeeEmails(shelterId);
+  }
+
+  @Get('verify-email')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verify employee email from link token (public)' })
+  @ApiQuery({ name: 'token', required: true, description: 'Email verification token' })
+  @ApiResponse({ status: 200, description: 'Email verified successfully' })
+  async verifyEmployeeEmail(@Query('token') token: string) {
+    try {
+      return await this.employeesVerificationService.verifyEmployeeEmail(token);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
+  }
+
+  @Post('phone-otp/send')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Send SMS OTP to verify an employee phone number' })
+  @ApiBody({ type: EmployeePhoneOtpSendDto })
+  async sendEmployeePhoneOtp(@Body() dto: EmployeePhoneOtpSendDto) {
+    try {
+      return await this.employeesVerificationService.sendEmployeePhoneOtp(dto.phone, dto.countryCode);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
+  }
+
+  @Post('phone-otp/verify')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verify employee SMS OTP from the Verify Employee wizard' })
+  @ApiBody({ type: EmployeePhoneOtpVerifyDto })
+  async verifyEmployeePhoneOtp(@Body() dto: EmployeePhoneOtpVerifyDto) {
+    try {
+      return await this.employeesVerificationService.verifyEmployeePhoneOtp(dto.employeeId, dto.phone, dto.countryCode, dto.otp);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
+  }
+
+  @Post('whatsapp-otp/send')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Send WhatsApp OTP to verify an employee WhatsApp number' })
+  @ApiBody({ type: EmployeePhoneOtpSendDto })
+  async sendEmployeeWhatsappOtp(@Body() dto: EmployeePhoneOtpSendDto) {
+    try {
+      return await this.employeesVerificationService.sendEmployeeWhatsappOtp(dto.phone, dto.countryCode);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
+  }
+
+  @Post('whatsapp-otp/verify')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verify employee WhatsApp OTP from the Verify Employee wizard' })
+  @ApiBody({ type: EmployeePhoneOtpVerifyDto })
+  async verifyEmployeeWhatsappOtp(@Body() dto: EmployeePhoneOtpVerifyDto) {
+    try {
+      return await this.employeesVerificationService.verifyEmployeeWhatsappOtp(dto.employeeId, dto.phone, dto.countryCode, dto.otp);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
+  }
+
+  @Post('email-verification/send')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Send employee email verification link' })
+  @ApiBody({ type: EmployeeEmailVerificationSendDto })
+  async sendEmployeeEmailVerification(@Body() dto: EmployeeEmailVerificationSendDto) {
+    try {
+      return await this.employeesVerificationService.sendEmployeeEmailVerificationById(dto.employeeId, dto.email);
+    } catch (error) {
+      throw ApiErrorHandler.handleSyncError(error);
+    }
   }
 
   @Get('email/:email')

@@ -51,6 +51,11 @@ export class EmployeesService {
       customRole: user.customRole,
       isActive: user.isActive,
       isDeleted: user.isDeleted,
+      whatsappNumber: user.whatsappNumber,
+      whatsappCountryCode: user.whatsappCountryCode,
+      isPhoneVerified: user.isPhoneVerified,
+      isWhatsappVerified: user.isWhatsappVerified,
+      isEmailVerified: user.isEmailVerified,
       profilePicture: user.profilePicture,
       createdAt: user.createdAt,
       updatedAt: user.updatedAt,
@@ -269,7 +274,19 @@ export class EmployeesService {
     return { data, total, page, limit };
   }
 
-  async getActiveEmployeeEmails(shelterId?: string): Promise<{ employees: Array<{ email: string; fullName: string; shelterId: string; phone?: string }>; count: number }> {
+  async getActiveEmployeeEmails(shelterId?: string): Promise<{
+    employees: Array<{
+      email: string;
+      fullName: string;
+      shelterId: string;
+      phone?: string;
+      countryCode?: string;
+      whatsappNumber?: string;
+      whatsappCountryCode?: string;
+      isWhatsappVerified?: boolean;
+    }>;
+    count: number;
+  }> {
     try {
       const qb = this.authUserRepo.createQueryBuilder('u')
         .where(`u.role = 'staff'`)
@@ -285,6 +302,10 @@ export class EmployeesService {
         fullName: this.fullNameFromUser(u),
         shelterId: withFacilities.find((x) => x.id === u.id)?.shelterId as string || '',
         phone: u.mobileNumber || '',
+        countryCode: u.countryCode || '+1',
+        whatsappNumber: u.isWhatsappVerified ? u.whatsappNumber : undefined,
+        whatsappCountryCode: u.isWhatsappVerified ? (u.whatsappCountryCode || '+1') : undefined,
+        isWhatsappVerified: u.isWhatsappVerified === true,
       }));
       return { employees: list, count: list.length };
     } catch (error: any) {

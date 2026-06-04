@@ -73,6 +73,27 @@ export class AuthUser {
   @Column({ name: 'mobile_verified', default: false })
   mobileVerified: boolean;
 
+  @Column({ name: 'is_phone_verified', type: 'boolean', default: false })
+  isPhoneVerified: boolean;
+
+  @Column({ nullable: true, name: 'whatsapp_number' })
+  whatsappNumber?: string;
+
+  @Column({ nullable: true, name: 'whatsapp_country_code', default: '+1' })
+  whatsappCountryCode?: string;
+
+  @Column({ name: 'is_whatsapp_verified', type: 'boolean', default: false })
+  isWhatsappVerified: boolean;
+
+  @Column({ name: 'is_email_verified', type: 'boolean', default: false })
+  isEmailVerified: boolean;
+
+  @Column({ name: 'email_verification_token', type: 'varchar', length: 255, nullable: true })
+  emailVerificationToken?: string | null;
+
+  @Column({ name: 'email_verification_expires_at', type: 'timestamptz', nullable: true })
+  emailVerificationExpiresAt?: Date | null;
+
   @Column({ length: 100, nullable: true })
   country?: string;
 

@@ -60,6 +60,115 @@ export class SmsService {
     return this.sendSms(to, text, { skipIndian: false, logPrefix: 'Announcement SMS', channel: 'sms' });
   }
 
+  /** WhatsApp template body variables must be single-line and within Meta limits. */
+  private sanitizeWhatsappTemplateVar(value: string, maxLen = 1024): string {
+    return (value || '')
+      .replace(/[\r\n\t]+/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .trim()
+      .slice(0, maxLen);
+  }
+
+  private async waitForMessageDelivery(
+    messageId: string,
+    maxAttempts = 6,
+    delayMs = 2000,
+  ): Promise<string> {
+    if (!this.zavu) return 'delivered';
+
+    let status = 'queued';
+    for (let i = 0; i < maxAttempts; i++) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      try {
+        const check = await this.zavu.messages.retrieve(messageId);
+        status = check?.message?.status || status;
+        if (status === 'delivered' || status === 'read' || status === 'failed' || status === 'undelivered') {
+          return status;
+        }
+      } catch (err) {
+        this.logger.warn(`Could not poll WhatsApp message ${messageId}: ${err?.message || err}`);
+        return status;
+      }
+    }
+    return status;
+  }
+
+  /**
+   * Send announcement via WhatsApp template (variables: name, facility, message, company).
+   * Prefer ZAVU_WHATSAPP_ANNOUNCEMENT_UTILITY_TEMPLATE_ID (UTILITY) for reliable delivery.
+   * MARKETING templates often fail without explicit Meta marketing opt-in — poll status before success.
+   */
+  async sendWhatsappAnnouncement(
+    to: string,
+    params: { recipientName: string; facilityName: string; message: string; companyName: string },
+  ): Promise<{ success: boolean; status?: string; messageId?: string; error?: string }> {
+    const sender = this.configService.get<string>('ZAVU_SENDER') || 'kd75n4bn3yntmjxwftgvxwz5nh873shv';
+    const utilityTemplateId = this.configService.get<string>(
+      'ZAVU_WHATSAPP_ANNOUNCEMENT_UTILITY_TEMPLATE_ID',
+    );
+    const marketingTemplateId =
+      this.configService.get<string>('ZAVU_WHATSAPP_ANNOUNCEMENT_TEMPLATE_ID') ||
+      'ks742yv682nm1s7ggwehk8wjb5880a5t';
+    const templateId = utilityTemplateId || marketingTemplateId;
+    const recipient = this.toE164(to);
+    const templateVariables = {
+      '1': this.sanitizeWhatsappTemplateVar(params.recipientName, 100),
+      '2': this.sanitizeWhatsappTemplateVar(params.facilityName, 200),
+      '3': this.sanitizeWhatsappTemplateVar(params.message, 1024),
+      '4': this.sanitizeWhatsappTemplateVar(params.companyName, 100),
+    };
+
+    if (!this.zavu) {
+      this.logger.log(
+        `📱 DEMO WhatsApp announcement to ${recipient}: ${templateVariables['1']} @ ${templateVariables['2']}`,
+      );
+      return { success: true, status: 'delivered' };
+    }
+
+    try {
+      const { message } = await this.zavu.messages.send(
+        {
+          to: recipient,
+          channel: 'whatsapp',
+          messageType: 'template',
+          content: {
+            templateId,
+            templateVariables,
+          } as any,
+        },
+        {
+          headers: { 'Zavu-Sender': sender },
+        },
+      );
+
+      const messageId = message?.id;
+      if (!messageId) {
+        return { success: false, error: 'No message id returned from WhatsApp provider' };
+      }
+
+      const finalStatus = await this.waitForMessageDelivery(messageId);
+      if (finalStatus === 'delivered' || finalStatus === 'read') {
+        this.logger.log(`Announcement WhatsApp delivered to ${recipient} (${finalStatus})`);
+        return { success: true, status: finalStatus, messageId };
+      }
+
+      if (finalStatus === 'failed' || finalStatus === 'undelivered') {
+        const err = utilityTemplateId
+          ? 'WhatsApp delivery failed. Check that the UTILITY announcement template is approved in Zavu/Meta.'
+          : 'WhatsApp delivery failed. The announcement template is MARKETING — recipients need marketing opt-in on WhatsApp. Set ZAVU_WHATSAPP_ANNOUNCEMENT_UTILITY_TEMPLATE_ID to an approved UTILITY template, or enable SMS as well.';
+        this.logger.warn(`WhatsApp announcement not delivered to ${recipient}: ${finalStatus}`);
+        return { success: false, status: finalStatus, messageId, error: err };
+      }
+
+      // Still queued after polling — treat as accepted by provider
+      this.logger.log(`Announcement WhatsApp queued for ${recipient} (status: ${finalStatus})`);
+      return { success: true, status: finalStatus, messageId };
+    } catch (error) {
+      this.logger.error(`❌ WhatsApp announcement send failed: ${error.message}`);
+      return { success: false, error: error.message };
+    }
+  }
+
   /**
    * Send a one-time code over WhatsApp using the configured OTP template.
    * The OTP is passed as template variable {{1}}.

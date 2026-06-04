@@ -13,6 +13,7 @@ import {
   deviceDeletionRequestHtml,
   companyActivationHtml,
   clientEmailVerificationHtml,
+  employeeEmailVerificationHtml,
   WorkOrderEmailData,
   AccountCredentialsData,
   EmployeeUpdateData,
@@ -357,7 +358,25 @@ export class EmailService {
     });
   }
 
-  // ─── 12. Client Email Verification ─────────────────────────────────────────
+  // ─── 12. Employee Email Verification ─────────────────────────────────────────
+  async sendEmployeeEmailVerificationEmail(
+    to: string,
+    employeeName: string,
+    verificationUrl: string,
+  ): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    if (!this.hasCredentials) {
+      this.logger.log(`📧 DEMO MODE — Employee email verification link to ${to}: ${verificationUrl}`);
+      return { success: true };
+    }
+    return this._send({
+      to,
+      subject: 'Verify your email — EZAttain',
+      html: employeeEmailVerificationHtml(employeeName, verificationUrl),
+      text: `Please verify your email for your EZAttain employee profile: ${verificationUrl}`,
+    });
+  }
+
+  // ─── 13. Client Email Verification ─────────────────────────────────────────
   async sendClientEmailVerificationEmail(
     to: string,
     clientName: string,

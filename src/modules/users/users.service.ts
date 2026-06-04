@@ -479,7 +479,7 @@ export class UsersService {
     if (search) {
       const sn = parseInt(search, 10);
       const enrollIds = await this.buildSearchEnrollIds(search, shelterId);
-      const orConditions = ['u.name ILIKE :s', 'u.phone ILIKE :s', 'u.mobile ILIKE :s', 'u.email ILIKE :s'];
+      const orConditions = ['u.name ILIKE :s', 'u.phone ILIKE :s', 'u.mobile ILIKE :s', 'u.email ILIKE :s', 'u."icCard" ILIKE :s'];
       const params: any = { s: `%${search}%` };
       if (!isNaN(sn)) { orConditions.push('u."enrollId" = :sn'); params.sn = sn; }
       if (enrollIds.length) { orConditions.push('u."enrollId" IN (:...roomEnrollIds)'); params.roomEnrollIds = enrollIds; }
@@ -509,7 +509,7 @@ export class UsersService {
     if (search) {
       const sn = parseInt(search, 10);
       const enrollIds = await this.buildSearchEnrollIds(search, shelterId);
-      const orConditions = ['u.name ILIKE :s', 'u.phone ILIKE :s', 'u.mobile ILIKE :s', 'u.email ILIKE :s'];
+      const orConditions = ['u.name ILIKE :s', 'u.phone ILIKE :s', 'u.mobile ILIKE :s', 'u.email ILIKE :s', 'u."icCard" ILIKE :s'];
       const params: any = { s: `%${search}%` };
       if (!isNaN(sn)) { orConditions.push('u."enrollId" = :sn'); params.sn = sn; }
       if (enrollIds.length) { orConditions.push('u."enrollId" IN (:...roomEnrollIds)'); params.roomEnrollIds = enrollIds; }

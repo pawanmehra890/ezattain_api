@@ -458,7 +458,7 @@ export class RoomsService {
   }
 
   async getUnassignedClients(shelterId?: string, companyId?: string) {
-    const userWhere: any = {};
+    const userWhere: any = { isActive: true };
     if (companyId) userWhere.companyId = companyId;
     if (shelterId) userWhere.shelterId = shelterId;
     const allUsers = await this.userRepo.find({ where: userWhere });

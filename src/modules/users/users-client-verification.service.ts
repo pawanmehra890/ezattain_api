@@ -22,6 +22,7 @@ export class UsersClientVerificationService {
   private readonly VERIFIED_WINDOW_MS = 10 * 60 * 1000;
   private readonly EMAIL_TOKEN_EXPIRY_MS = 24 * 60 * 60 * 1000;
   private readonly clientPhoneOtpStore = new Map<string, ClientPhoneOtpEntry>();
+  private readonly clientWhatsappOtpStore = new Map<string, ClientPhoneOtpEntry>();
 
   constructor(
     private readonly smsService: SmsService,
@@ -60,7 +61,7 @@ export class UsersClientVerificationService {
   }
 
   private generateOtp(): string {
-    return '123456';
+    return Math.floor(100000 + Math.random() * 900000).toString();
   }
 
   async sendClientPhoneOtp(phone: string, countryCode?: string) {
@@ -128,6 +129,126 @@ export class UsersClientVerificationService {
     const normalized = this.normalizePhoneFields(phone, countryCode);
     const key = this.phoneKey(normalized.countryCode, normalized.phone);
     this.clientPhoneOtpStore.delete(key);
+  }
+
+  /**
+   * Verify a client phone OTP (SMS) from the Verify Client wizard. On success, the
+   * verified phone number and country code are saved to the client record and the
+   * phone is marked verified.
+   */
+  async verifyClientPhoneOtp(enrollId: string | number | undefined, phone: string, countryCode: string | undefined, otp: string) {
+    if (!otp?.trim()) {
+      throw new BadRequestException('OTP is required');
+    }
+    const normalized = this.assertPhoneVerifiedForSave(phone, countryCode, otp);
+
+    if (enrollId !== undefined && enrollId !== null && String(enrollId).trim()) {
+      const user = await this.findClientByEnrollId(enrollId);
+      user.phone = normalized.phone;
+      user.countryCode = normalized.countryCode;
+      user.isPhoneVerified = true;
+      await this.userRepo.save(user);
+    }
+
+    return { message: 'Phone number verified successfully' };
+  }
+
+  async sendClientWhatsappOtp(phone: string, countryCode?: string) {
+    const normalized = this.normalizePhoneFields(phone, countryCode);
+    if (!normalized.phone) {
+      throw new BadRequestException('Phone number is required');
+    }
+
+    const otp = this.generateOtp();
+    const key = this.phoneKey(normalized.countryCode, normalized.phone);
+    this.clientWhatsappOtpStore.set(key, {
+      otp,
+      expiresAt: Date.now() + this.SHORT_OTP_EXPIRY_MS,
+      verified: false,
+      countryCode: normalized.countryCode,
+      phone: normalized.phone,
+    });
+
+    const to = this.formatFullPhone(normalized.phone, normalized.countryCode);
+    const result = await this.smsService.sendWhatsappOtp(to, otp);
+    if (!result.success) {
+      this.clientWhatsappOtpStore.delete(key);
+      throw new BadRequestException(result.error || 'Failed to send WhatsApp OTP');
+    }
+
+    this.logger.log(`Client WhatsApp OTP sent to ${to}: ${otp}`);
+    return {
+      message: 'OTP has been sent via WhatsApp.',
+      phone: normalized.phone,
+      countryCode: normalized.countryCode,
+      expiresIn: '2 minutes',
+    };
+  }
+
+  async verifyClientWhatsappOtp(enrollId: string | number | undefined, phone: string, countryCode: string | undefined, otp: string) {
+    if (!otp?.trim()) {
+      throw new BadRequestException('OTP is required');
+    }
+    const normalized = this.normalizePhoneFields(phone, countryCode);
+    if (!normalized.phone) {
+      throw new BadRequestException('Phone number is required');
+    }
+
+    const key = this.phoneKey(normalized.countryCode, normalized.phone);
+    const entry = this.clientWhatsappOtpStore.get(key);
+    if (!entry || entry.otp !== otp.trim()) {
+      throw new BadRequestException('Invalid OTP');
+    }
+    if (entry.expiresAt < Date.now()) {
+      this.clientWhatsappOtpStore.delete(key);
+      throw new BadRequestException('OTP has expired. Please request a new code.');
+    }
+
+    this.clientWhatsappOtpStore.delete(key);
+
+    if (enrollId !== undefined && enrollId !== null && String(enrollId).trim()) {
+      const user = await this.findClientByEnrollId(enrollId);
+      user.whatsappNumber = normalized.phone;
+      user.whatsappCountryCode = normalized.countryCode;
+      user.isWhatsappVerified = true;
+      await this.userRepo.save(user);
+    }
+
+    return { message: 'WhatsApp number verified successfully' };
+  }
+
+  private async findClientByEnrollId(enrollId: string | number): Promise<StaffUser> {
+    const enrollIdStr = String(enrollId);
+    const user = await this.userRepo
+      .createQueryBuilder('u')
+      .where('u."enrollId" = :enrollId', { enrollId: enrollIdStr })
+      .getOne();
+    if (!user) {
+      throw new NotFoundException(`Client with enrollId ${enrollIdStr} not found`);
+    }
+    return user;
+  }
+
+  /**
+   * Send the client email verification link for the client identified by enrollId.
+   * Updates the stored email when a new one is provided.
+   */
+  async sendClientEmailVerificationByEnrollId(enrollId: string | number, email?: string) {
+    const user = await this.findClientByEnrollId(enrollId);
+
+    const trimmedEmail = (email || '').trim();
+    if (trimmedEmail) {
+      user.email = trimmedEmail;
+    }
+    if (!(user.email || '').trim()) {
+      throw new BadRequestException('Email is required');
+    }
+
+    await this.sendClientEmailVerification(user);
+    return {
+      message: 'Verification email sent. The client must click the link in the email to verify.',
+      email: user.email,
+    };
   }
 
   async sendClientEmailVerification(user: StaffUser) {

@@ -60,6 +60,47 @@ export class SmsService {
     return this.sendSms(to, text, { skipIndian: false, logPrefix: 'Announcement SMS', channel: 'sms' });
   }
 
+  /**
+   * Send a one-time code over WhatsApp using the configured OTP template.
+   * The OTP is passed as template variable {{1}}.
+   */
+  async sendWhatsappOtp(to: string, otp: string): Promise<{ success: boolean; error?: string }> {
+    const sender = this.configService.get<string>('ZAVU_SENDER') || 'kd75n4bn3yntmjxwftgvxwz5nh873shv';
+    const templateId =
+      this.configService.get<string>('ZAVU_WHATSAPP_OTP_TEMPLATE_ID') || 'ks7570m15pt9r4pampe41cz0w987mprc';
+    const recipient = this.toE164(to);
+
+    if (!this.zavu) {
+      this.logger.log(`📱 DEMO WhatsApp OTP to ${recipient}: ${otp}`);
+      return { success: true };
+    }
+
+    try {
+      await this.zavu.messages.send(
+        {
+          to: recipient,
+          channel: 'whatsapp',
+          messageType: 'template',
+          // Authentication templates carry the OTP in both the body variable {{1}}
+          // and the copy-code (URL) button parameter at index 0.
+          content: {
+            templateId,
+            templateVariables: { '1': otp },
+            templateButtonVariables: { '0': otp },
+          } as any,
+        },
+        {
+          headers: { 'Zavu-Sender': sender },
+        },
+      );
+      this.logger.log(`WhatsApp OTP sent to ${recipient}`);
+      return { success: true };
+    } catch (error) {
+      this.logger.error(`❌ WhatsApp send failed: ${error.message}`);
+      return { success: false, error: error.message };
+    }
+  }
+
   private async sendSms(
     to: string,
     text: string,
@@ -94,7 +135,7 @@ export class SmsService {
           headers: { 'Zavu-Sender': sender },
         },
       );
-      this.logger.log(`${options.logPrefix} sent to ${recipient} via ${channel}`);
+      this.logger.log(`${options.logPrefix} sent to-- ${recipient} via ${channel}`);
       return { success: true };
     } catch (error) {
       this.logger.error(`❌ SMS send failed: ${error.message}`);

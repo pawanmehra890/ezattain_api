@@ -32,6 +32,7 @@ import { GeoModule } from './modules/geo/geo.module';
 import { RedisModule } from './modules/redis/redis.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { NightRostersModule } from './modules/night-rosters/night-rosters.module';
 
 @Module({
   imports: [
@@ -84,6 +85,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
     RolesModule,
     MemberPlansModule,
     GeoModule,
+    NightRostersModule,
   ],
 
   controllers: [AppController],

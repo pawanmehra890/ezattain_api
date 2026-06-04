@@ -65,7 +65,7 @@ export class NightRostersService {
    * Upload a Night Roster PDF using multipart file upload (Multer).
    */
   async uploadRosterFile(
-    file: Express.Multer.File,
+    file: any,
     companyId: string,
     shelterId?: string,
     uploadedBy?: string,

@@ -594,7 +594,7 @@ export class UsersService {
   }
 
   /** Next enroll ID: max numeric enrollId for company + 1 (starts at 101). */
-  private async getNextEnrollIdForCompany(companyId: string): Promise<number> {
+  private async getNextEnrollIdForCompany(companyId: string): Promise<number> { 
     const row = await this.userRepo.createQueryBuilder('u')
       .select('MAX(CAST(u.enrollId AS INTEGER))', 'maxEnrollId')
       .where('u.companyId = :companyId', { companyId })
@@ -623,7 +623,7 @@ export class UsersService {
 
     const { baseUrl, apiToken, customerId } = this.getShelterCredentials(shelter);
     const existing = addUserDto.enrollId != null
-      ? await this.userRepo.findOne({ where: { staffUserId: Number(addUserDto.enrollId) } })
+      ? await this.userRepo.findOne({ where: { staffUserId: Number(addUserDto.enrollId), companyId: resolvedCompanyId || undefined } })
       : null;
 
     // Phone is optional. Only require/verify OTP when a phone number was provided.

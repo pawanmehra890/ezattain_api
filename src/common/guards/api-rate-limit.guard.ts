@@ -23,46 +23,47 @@ export class ApiRateLimitGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const module = this.reflector.get<string>(API_RATE_LIMIT_KEY, context.getHandler());
+    
+    // const module = this.reflector.get<string>(API_RATE_LIMIT_KEY, context.getHandler());
 
-    if (!module) {
-      return true;
-    }
+    // if (!module) {
+    //   return true;
+    // }
 
-    const request = context.switchToHttp().getRequest();
-    const shelterId = request.user?.shelterId || request.query?.shelterId || request.body?.shelterId;
+    // const request = context.switchToHttp().getRequest();
+    // const shelterId = request.user?.shelterId || request.query?.shelterId || request.body?.shelterId;
 
-    const query: any = { module };
-    if (shelterId) {
-      query.shelterId = shelterId;
-    }
+    // const query: any = { module };
+    // if (shelterId) {
+    //   query.shelterId = shelterId;
+    // }
 
-    const lastLog = await this.apiSyncLogRepo.findOne({
-      where: query,
-      order: { createdAt: 'DESC' },
-    });
+    // const lastLog = await this.apiSyncLogRepo.findOne({
+    //   where: query,
+    //   order: { createdAt: 'DESC' },
+    // });
 
-    if (lastLog) {
-      const lastCallTime = new Date(lastLog.createdAt).getTime();
-      const currentTime = Date.now();
-      const timeDiff = currentTime - lastCallTime;
+    // if (lastLog) {
+    //   const lastCallTime = new Date(lastLog.createdAt).getTime();
+    //   const currentTime = Date.now();
+    //   const timeDiff = currentTime - lastCallTime;
 
-      if (timeDiff < this.RATE_LIMIT_MS) {
-        const remainingSeconds = Math.ceil((this.RATE_LIMIT_MS - timeDiff) / 1000);
-        throw new HttpException(
-          {
-            statusCode: HttpStatus.TOO_MANY_REQUESTS,
-            message: `Previous request in queue, please wait ${Math.ceil(remainingSeconds / 60)} min`,
-            error: 'Too Many Requests',
-            lastCallAt: lastLog.createdAt,
-            nextAllowedAt: new Date(lastCallTime + this.RATE_LIMIT_MS),
-            remainingSeconds,
-            module,
-          },
-          HttpStatus.TOO_MANY_REQUESTS,
-        );
-      }
-    }
+    //   if (timeDiff < this.RATE_LIMIT_MS) {
+    //     const remainingSeconds = Math.ceil((this.RATE_LIMIT_MS - timeDiff) / 1000);
+    //     throw new HttpException(
+    //       {
+    //         statusCode: HttpStatus.TOO_MANY_REQUESTS,
+    //         message: `Previous request in queue, please wait ${Math.ceil(remainingSeconds / 60)} min`,
+    //         error: 'Too Many Requests',
+    //         lastCallAt: lastLog.createdAt,
+    //         nextAllowedAt: new Date(lastCallTime + this.RATE_LIMIT_MS),
+    //         remainingSeconds,
+    //         module,
+    //       },
+    //       HttpStatus.TOO_MANY_REQUESTS,
+    //     );
+    //   }
+    // }
 
     return true;
   }

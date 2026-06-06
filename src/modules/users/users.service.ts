@@ -612,7 +612,7 @@ export class UsersService {
   }
 
   async addUser(addUserDto: AddUserDto, shelterId: string, employeeId?: string, user?: JwtUserLike, companyId?: string) {
-    await this.checkRateLimit('CLIENTS', shelterId);
+    //await this.checkRateLimit('CLIENTS', shelterId);
 
     const { shelter, resolvedCompanyId, normalizedCaresId } = await this.resolveAddUserContext(
       addUserDto,

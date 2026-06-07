@@ -26,6 +26,8 @@ import { CreateDepartmentDto } from './dto/create-department.dto';
 import { BulkCreateDepartmentDto } from './dto/bulk-create-department.dto';
 import { CompanyCreateDepartmentDto } from './dto/company-create-department.dto';
 import { UpdateDepartmentDto } from './dto/update-department.dto';
+import { CreateDepartmentNameDto } from './dto/create-department-name.dto';
+import { DepartmentNamesService } from './department-names.service';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 import { Shelter } from '../shelters/entities/shelter.entity';
 
@@ -36,6 +38,7 @@ import { Shelter } from '../shelters/entities/shelter.entity';
 export class DepartmentsController {
     constructor(
         private readonly departmentsService: DepartmentsService,
+        private readonly departmentNamesService: DepartmentNamesService,
         private readonly departmentCronService: DepartmentCronService,
         @InjectRepository(Shelter) private readonly shelterRepo: Repository<Shelter>,
     ) { }
@@ -134,6 +137,33 @@ export class DepartmentsController {
     ) {
         const companyId: string = req.user?.userId;
         return this.departmentsService.companyUpdateDepartment(id, dto, companyId);
+    }
+
+    @Get('names')
+    @UseGuards(RolesGuard)
+    @Roles('admin', 'company')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+        summary: 'List active department name options for dropdowns',
+        description: 'Returns the master list of department names used when creating departments.',
+    })
+    @ApiResponse({ status: 200, description: 'List of active department names' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async getDepartmentNames() {
+        return this.departmentNamesService.findAllActive();
+    }
+
+    @Post('names')
+    @UseGuards(RolesGuard)
+    @Roles('admin')
+    @HttpCode(HttpStatus.CREATED)
+    @ApiOperation({ summary: 'Create a department name option (admin only)' })
+    @ApiBody({ type: CreateDepartmentNameDto })
+    @ApiResponse({ status: 201, description: 'Department name created' })
+    @ApiResponse({ status: 400, description: 'Validation error or duplicate name' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async createDepartmentName(@Body() dto: CreateDepartmentNameDto) {
+        return this.departmentNamesService.create(dto);
     }
 
     @Get('pending-facilities')

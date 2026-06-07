@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Like } from 'typeorm';
+import { Repository, Like, In } from 'typeorm';
 import { WorkOrder } from './entities/work-order.entity';
 import { WorkOrderHistory } from './entities/work-order-history.entity';
 import { CreateWorkOrderDto } from './dto/create-work-order.dto';
@@ -135,7 +135,18 @@ export class WorkOrdersService {
       qb.andWhere('(wo.workOrderNumber ILIKE :s OR wo.title ILIKE :s OR wo.firstName ILIKE :s OR wo.lastName ILIKE :s OR wo.roomNo ILIKE :s OR wo.bedNo ILIKE :s)', { s: `%${search}%` });
     }
     const [data, total] = await qb.skip((page - 1) * limit).take(limit).getManyAndCount();
-    return { total, page, limit, totalPages: Math.ceil(total / limit), data };
+
+    const shelterIds = [...new Set(data.map((wo) => wo.shelterId).filter(Boolean))];
+    const shelters = shelterIds.length
+      ? await this.shelterRepo.find({ where: { id: In(shelterIds) }, select: ['id', 'name', 'code'] })
+      : [];
+    const shelterMap = new Map(shelters.map((s) => [s.id, { name: s.name, code: s.code }]));
+    const enrichedData = data.map((wo) => {
+      const shelter = wo.shelterId ? shelterMap.get(wo.shelterId) : null;
+      return { ...wo, shelterName: shelter?.name ?? null, shelterCode: shelter?.code ?? null };
+    });
+
+    return { total, page, limit, totalPages: Math.ceil(total / limit), data: enrichedData };
   }
 
   async findOne(id: string, scope: CompanyListScope = {}, employeeId?: string) {

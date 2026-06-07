@@ -159,11 +159,14 @@ export class AnnouncementsService {
             // Fetch shelter names in batch
             const shelterIds = [...new Set(announcements.map(a => a.shelterId).filter(Boolean))];
             const shelters = shelterIds.length
-                ? await this.shelterRepo.find({ where: shelterIds.map(id => ({ id })), select: ['id', 'name'] })
+                ? await this.shelterRepo.find({ where: shelterIds.map(id => ({ id })), select: ['id', 'name', 'code'] })
                 : [];
-            const shelterMap = Object.fromEntries(shelters.map(s => [s.id, s.name]));
+            const shelterMap = Object.fromEntries(shelters.map(s => [s.id, { name: s.name, code: s.code }]));
 
-            const data = announcements.map(a => ({ ...a, shelterName: a.shelterId ? shelterMap[a.shelterId] ?? null : null }));
+            const data = announcements.map(a => {
+                const shelter = a.shelterId ? shelterMap[a.shelterId] : null;
+                return { ...a, shelterName: shelter?.name ?? null, shelterCode: shelter?.code ?? null };
+            });
 
             return { success: true, data, pagination: { total, page, limit, totalPages: Math.ceil(total / limit) } };
         } catch (error) {

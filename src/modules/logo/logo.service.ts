@@ -150,7 +150,7 @@ export class LogoService {
     const logoUrl = await this.uploadToS3(file, 'shelters', `shelter-${shelterId}-${Date.now()}`);
     shelter.logo = logoUrl;
     await this.shelterRepo.save(shelter);
-    return { logo: logoUrl, message: 'Shelter logo uploaded successfully' };
+    return { logo: logoUrl, message: 'Facility logo has been uploaded successfully' };
   }
 
   // ─── Organisation Logo ────────────────────────────────────────────────────────

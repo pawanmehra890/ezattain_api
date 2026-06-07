@@ -346,7 +346,7 @@ export class DashboardService {
     const occupancyRate = stats.totalCapacity > 0 ? Math.round((stats.occupied / stats.totalCapacity) * 100) : 0;
 
     const shelterBreakdownResult = await this.roomRepo.query(
-      `SELECT r."shelterId", s.name,
+      `SELECT r."shelterId", s.name, s.code,
         COUNT(*) AS "totalCapacity",
         COUNT(*) FILTER (WHERE
           b->>'status' = 'occupied' OR
@@ -357,14 +357,14 @@ export class DashboardService {
       LEFT JOIN shelters s ON s.id = r."shelterId"::uuid
       CROSS JOIN LATERAL jsonb_array_elements(r.beds) AS b
       ${shelterFilter}
-      GROUP BY r."shelterId", s.name
+      GROUP BY r."shelterId", s.name, s.code
       ORDER BY s.name`,
       params
     );
 
     const shelterBreakdown = shelterBreakdownResult.map((row: any) => {
       const total = parseInt(row.totalCapacity, 10) || 0, occ = parseInt(row.occupied, 10) || 0, oor = parseInt(row.outOfOrder, 10) || 0;
-      return { shelterId: row.shelterId, name: row.name, totalCapacity: total, occupied: occ, outOfOrder: oor, available: total - occ - oor, occupancyRate: total > 0 ? Math.round((occ / total) * 100) : 0 };
+      return { shelterId: row.shelterId, name: row.name, code: row.code, totalCapacity: total, occupied: occ, outOfOrder: oor, available: total - occ - oor, occupancyRate: total > 0 ? Math.round((occ / total) * 100) : 0 };
     });
 
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

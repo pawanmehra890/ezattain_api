@@ -6,6 +6,7 @@ import {
     HttpStatus,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { sanitizeApiResponseMessages } from '../utils/message.utils';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
@@ -51,6 +52,8 @@ export class HttpExceptionFilter implements ExceptionFilter {
             });
         }
 
+        const sanitizedResponse = sanitizeApiResponseMessages(errorResponse);
+
         // Log full error details for debugging
         console.error('═══════════════════════════════════════════════════════');
         console.error('❌ ERROR CAUGHT BY EXCEPTION FILTER');
@@ -58,7 +61,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
         console.error('Path:', request.url);
         console.error('Method:', request.method);
         console.error('Status:', status);
-        console.error('Error Response:', JSON.stringify(errorResponse, null, 2));
+        console.error('Error Response:', JSON.stringify(sanitizedResponse, null, 2));
         
         // Log the actual exception details
         if (exception instanceof Error) {
@@ -76,7 +79,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
         }
         console.error('═══════════════════════════════════════════════════════');
 
-        response.status(status).json(errorResponse);
+        response.status(status).json(sanitizedResponse);
     }
 }
 

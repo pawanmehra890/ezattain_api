@@ -1,6 +1,6 @@
 import { Injectable, BadRequestException, NotFoundException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, IsNull } from 'typeorm';
+import { Repository, IsNull, In } from 'typeorm';
 import * as XLSX from 'xlsx';
 import { Room } from './entities/room.entity';
 import { CreateRoomDto } from './dto/create-room.dto';
@@ -136,6 +136,43 @@ export class RoomsService {
     });
   }
 
+  private async enrichRoomsBedsWithAssignedUsers(rooms: any[]) {
+    if (!rooms?.length) return rooms;
+    const enrollIds = [...new Set(
+      rooms.flatMap((room) =>
+        (room.beds || [])
+          .map((bed: any) => bed.assignedUserId)
+          .filter(Boolean)
+          .map(String),
+      ),
+    )];
+    const userMap = new Map<string, StaffUser>();
+    if (enrollIds.length > 0) {
+      const users = await this.userRepo.find({ where: { enrollId: In(enrollIds) } });
+      users.forEach((user) => userMap.set(String(user.enrollId), user));
+    }
+    return rooms.map((room) => ({
+      ...room,
+      beds: this.formatBeds(room.beds || []).map((bed) => {
+        if (!bed.assignedUserId) return bed;
+        const user = userMap.get(String(bed.assignedUserId));
+        if (!user) return bed;
+        return {
+          ...bed,
+          assignedUser: {
+            enrollId: user.enrollId,
+            staffNumber: user.staffNumber,
+            name: user.name,
+            departmentId: user.departmentId,
+            email: user.email,
+            phone: user.phone,
+            caresId: user.icCard || null,
+          },
+        };
+      }),
+    }));
+  }
+
   async findAll(scope: CompanyListScope = {}, roomNumber?: string, status?: string, includeShelterName: boolean = false, page: number = 1, limit: number = 10, noPagination: boolean = false, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC') {
     const qb = this.roomRepo.createQueryBuilder('r').where('r.deletedAt IS NULL');
     applyCompanyScopeToQueryBuilder(qb, 'r', scope);
@@ -145,7 +182,7 @@ export class RoomsService {
     qb.orderBy(roomSortCol, sortOrder);
     let rooms = await qb.getMany();
 
-    let formattedRooms = rooms.map(room => ({ ...room, beds: this.formatBeds(room.beds || []) }));
+    let formattedRooms = await this.enrichRoomsBedsWithAssignedUsers(rooms);
 
     if (status) {
       const sl = status.toLowerCase();
@@ -167,7 +204,7 @@ export class RoomsService {
     qb.orderBy(ROOM_SORT_COLS[sortBy || ''] || 'r.roomNumber', sortOrder);
     let rooms = await qb.getMany();
 
-    let formattedRooms = rooms.map(room => ({ ...room, beds: this.formatBeds(room.beds || []) }));
+    let formattedRooms = await this.enrichRoomsBedsWithAssignedUsers(rooms);
     if (status) {
       const sl = status.toLowerCase();
       formattedRooms = formattedRooms.map(r => ({ ...r, beds: r.beds.filter((b: any) => b.status === (sl === 'outoforder' ? 'out of order' : sl)) })).filter(r => r.beds.length > 0);
@@ -478,9 +515,12 @@ export class RoomsService {
   private async enrichWithShelterName(rooms: any[]) {
     if (!rooms || rooms.length === 0) return rooms;
     const shelterIds = [...new Set(rooms.map(r => r.shelterId).filter(Boolean))];
-    const shelters = shelterIds.length > 0 ? await this.shelterRepo.createQueryBuilder('s').select(['s.id', 's.name']).where('s.id IN (:...ids)', { ids: shelterIds }).getMany() : [];
-    const shelterMap = new Map(shelters.map(s => [s.id, s.name]));
-    return rooms.map(r => ({ ...r, shelterName: r.shelterId ? (shelterMap.get(r.shelterId) || null) : null }));
+    const shelters = shelterIds.length > 0 ? await this.shelterRepo.createQueryBuilder('s').select(['s.id', 's.name', 's.code']).where('s.id IN (:...ids)', { ids: shelterIds }).getMany() : [];
+    const shelterMap = new Map(shelters.map(s => [s.id, { name: s.name, code: s.code }]));
+    return rooms.map(r => {
+      const shelter = r.shelterId ? shelterMap.get(r.shelterId) : null;
+      return { ...r, shelterName: shelter?.name ?? null, shelterCode: shelter?.code ?? null };
+    });
   }
 
   private async formatRoomWithUserDetails(room: Room | null) {

@@ -19,6 +19,7 @@ import {
   assertStaffPhoneUniqueForCompany,
   normalizeStaffEmail,
 } from '../../common/utils/staff-uniqueness.utils';
+import { formatPersonName } from '../../common/utils/name.utils';
 
 interface EmployeeOtpEntry {
   otp: string;
@@ -237,8 +238,8 @@ export class EmployeeInvitationsService {
 
     const newUser = this.authUserRepo.create({
       email: normalizedEmail,
-      firstName,
-      lastName,
+      firstName: formatPersonName(firstName),
+      lastName: formatPersonName(lastName),
       password: placeholderPassword,
       role: role || 'staff',
       parentId,

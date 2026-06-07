@@ -57,9 +57,12 @@ export class DevicesService {
   private async enrichWithShelterName(devices: any[]) {
     if (!devices?.length) return devices;
     const shelterIds = [...new Set(devices.map(d => d.shelterId).filter(Boolean))];
-    const shelters = shelterIds.length > 0 ? await this.shelterRepo.createQueryBuilder('s').select(['s.id', 's.name']).where('s.id IN (:...ids)', { ids: shelterIds }).getMany() : [];
-    const shelterMap = new Map(shelters.map(s => [s.id, s.name]));
-    return devices.map(d => ({ ...d, shelterName: d.shelterId ? (shelterMap.get(d.shelterId) || null) : null }));
+    const shelters = shelterIds.length > 0 ? await this.shelterRepo.createQueryBuilder('s').select(['s.id', 's.name', 's.code']).where('s.id IN (:...ids)', { ids: shelterIds }).getMany() : [];
+    const shelterMap = new Map(shelters.map(s => [s.id, { name: s.name, code: s.code }]));
+    return devices.map(d => {
+      const shelter = d.shelterId ? shelterMap.get(d.shelterId) : null;
+      return { ...d, shelterName: shelter?.name ?? null, shelterCode: shelter?.code ?? null };
+    });
   }
 
   async addDevice(addDeviceDto: AddDeviceDto, shelterId: string, companyId?: string) {

@@ -12,6 +12,7 @@ import { AddUserDto } from './dto/add-user.dto';
 import { RemoveUserDto } from './dto/remove-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UsersUploadExcelDto } from './dto/upload-excel.dto';
+import { formatFullPersonName } from '../../common/utils/name.utils';
 import { Shelter } from '../shelters/entities/shelter.entity';
 import { Room } from '../rooms/entities/room.entity';
 import { BedAssignmentHistory } from '../rooms/entities/bed-assignment-history.entity';
@@ -614,6 +615,8 @@ export class UsersService {
   async addUser(addUserDto: AddUserDto, shelterId: string, employeeId?: string, user?: JwtUserLike, companyId?: string) {
     //await this.checkRateLimit('CLIENTS', shelterId);
 
+    addUserDto.name = formatFullPersonName(addUserDto.name);
+
     const { shelter, resolvedCompanyId, normalizedCaresId } = await this.resolveAddUserContext(
       addUserDto,
       shelterId,
@@ -1009,12 +1012,21 @@ export class UsersService {
   private async enrichWithShelterName(users: any[]): Promise<any[]> {
     if (!users?.length) return [];
     const shelterIds = [...new Set(users.map(u => u.shelterId).filter(Boolean))];
-    const shelterMap = new Map<string, string>();
+    const shelterMap = new Map<string, { name: string; code?: string | null }>();
     if (shelterIds.length) {
-      const shelters = await this.shelterRepo.createQueryBuilder('s').select(['s.id', 's.name']).where('s.id IN (:...ids)', { ids: shelterIds }).getMany();
-      shelters.forEach(s => shelterMap.set(s.id, s.name));
+      const shelters = await this.shelterRepo.createQueryBuilder('s').select(['s.id', 's.name', 's.code']).where('s.id IN (:...ids)', { ids: shelterIds }).getMany();
+      shelters.forEach(s => shelterMap.set(s.id, { name: s.name, code: s.code }));
     }
-    return users.map(u => ({ ...u, shelterName: u.shelterId ? (shelterMap.get(u.shelterId) || null) : null, gender: u.sex === '0' ? 'Male' : u.sex === '1' ? 'Female' : u.sex || null, caresId: u.icCard || null }));
+    return users.map(u => {
+      const shelter = u.shelterId ? shelterMap.get(u.shelterId) : null;
+      return {
+        ...u,
+        shelterName: shelter?.name ?? null,
+        shelterCode: shelter?.code ?? null,
+        gender: u.sex === '0' ? 'Male' : u.sex === '1' ? 'Female' : u.sex || null,
+        caresId: u.icCard || null,
+      };
+    });
   }
 
   private async enrichWithBedInfo(users: any[], roomNumberFilter?: string): Promise<any[]> {

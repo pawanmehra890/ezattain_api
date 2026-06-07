@@ -122,7 +122,7 @@ export class SheltersService {
         await this.assignShelterCodeIfNeeded(shelter);
         const updated = await this.shelterRepo.save(shelter);
         const { password, ...rest } = updated;
-        return { message: 'Shelter updated successfully', shelter: rest };
+        return { message: 'Facility has been updated successfully', shelter: rest };
       }
 
       if (!createShelterDto.name) throw new BadRequestException('Name is required when creating a new shelter');
@@ -161,7 +161,7 @@ export class SheltersService {
       await this.assignShelterCodeIfNeeded(shelter);
       const saved = await this.shelterRepo.save(shelter);
       this.logger.log(`[CREATE SHELTER] Created: ${saved.name}${saved.code ? ` (${saved.code})` : ''} - ID: ${saved.id}`);
-      return { message: 'Shelter created successfully. Use update credentials API to set email and password.', shelter: saved };
+      return { message: 'Facility has been created successfully. Use the update credentials API to set email and password.', shelter: saved };
     } catch (error: any) {
       this.logger.error(`[CREATE SHELTER] ERROR: ${error.message}`, error.stack);
       if (error instanceof NotFoundException || error instanceof ConflictException || error instanceof BadRequestException) throw error;
@@ -211,7 +211,7 @@ export class SheltersService {
       this.emailService.sendPasswordUpdateEmail(updateCredentialsDto.email, shelterName, updateCredentialsDto.email, updateCredentialsDto.password, 'shelter').catch(err => this.logger.error(`Failed to send password update email: ${err.message}`));
     }
 
-    return { message: 'Shelter credentials updated successfully', shelter: shelterWithoutPassword, authUser: { email: authUser.email, role: authUser.role, isActive: authUser.isActive } };
+    return { message: 'Facility credentials have been updated successfully', shelter: shelterWithoutPassword, authUser: { email: authUser.email, role: authUser.role, isActive: authUser.isActive } };
   }
 
   async findAll(search?: string, organisationId?: string, page = 1, limit = 10, noPagination = false, sortBy?: string, sortOrder: 'ASC' | 'DESC' = 'DESC', companyId?: string, requireCredentials = false) {
@@ -373,14 +373,14 @@ export class SheltersService {
     }
 
     const { password, ...result } = updated;
-    return { message: 'Shelter profile updated successfully', shelter: result };
+    return { message: 'Facility profile has been updated successfully', shelter: result };
   }
 
   async softDelete(id: string, companyId?: string) {
     const shelter = await this.shelterRepo.findOne({ where: { id } });
     if (!shelter) throw new NotFoundException(`Shelter with ID ${id} not found`);
     if (shelter.isDeleted) {
-      return { message: 'Shelter deleted successfully (soft delete)', shelter: { ...shelter, password: undefined } };
+      return { message: 'Facility has been deleted successfully', shelter: { ...shelter, password: undefined } };
     }
     if (companyId && shelter.companyId !== companyId) {
       throw new ForbiddenException('You can only delete your own facilities');
@@ -392,6 +392,6 @@ export class SheltersService {
       await this.authUserRepo.update({ email: shelter.email, role: 'shelter' }, { isActive: false });
     }
     const { password, ...result } = updated;
-    return { message: 'Shelter deleted successfully (soft delete)', shelter: result };
+    return { message: 'Facility has been deleted successfully', shelter: result };
   }
 }

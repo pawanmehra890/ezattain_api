@@ -99,14 +99,14 @@ export class ApiSyncService {
     const shelterIds = [...new Set(logs.map(l => l.shelterId).filter(Boolean))] as string[];
     const userIds    = [...new Set(logs.map(l => l.userId).filter(Boolean))]    as string[];
 
-    const shelterMap = new Map<string, string>();
+    const shelterMap = new Map<string, { name: string; code?: string | null }>();
     if (shelterIds.length) {
       const shelters = await this.shelterRepo
         .createQueryBuilder('s')
-        .select(['s.id', 's.name'])
+        .select(['s.id', 's.name', 's.code'])
         .where('s.id IN (:...ids)', { ids: shelterIds })
         .getMany();
-      shelters.forEach(s => shelterMap.set(s.id, s.name));
+      shelters.forEach(s => shelterMap.set(s.id, { name: s.name, code: s.code }));
     }
 
     const userMap = new Map<string, string>();
@@ -119,11 +119,15 @@ export class ApiSyncService {
       users.forEach(u => userMap.set(u.id, u.name || u.email || u.id));
     }
 
-    const data = logs.map(log => ({
-      ...log,
-      shelterName: log.shelterId ? (shelterMap.get(log.shelterId) ?? null) : null,
-      userName:    log.userId    ? (userMap.get(log.userId)       ?? null) : null,
-    }));
+    const data = logs.map(log => {
+      const shelter = log.shelterId ? shelterMap.get(log.shelterId) : null;
+      return {
+        ...log,
+        shelterName: shelter?.name ?? null,
+        shelterCode: shelter?.code ?? null,
+        userName:    log.userId    ? (userMap.get(log.userId)       ?? null) : null,
+      };
+    });
 
     return { data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }

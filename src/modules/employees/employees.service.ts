@@ -19,6 +19,7 @@ import {
   assertStaffPhoneUniqueForCompany,
   normalizeStaffEmail,
 } from '../../common/utils/staff-uniqueness.utils';
+import { formatPersonName } from '../../common/utils/name.utils';
 
 @Injectable()
 export class EmployeesService {
@@ -155,8 +156,8 @@ export class EmployeesService {
     const hashedPassword = await bcrypt.hash(createEmployeeDto.password, 10);
 
     const nameParts = createEmployeeDto.fullName.trim().split(/\s+/);
-    const firstName = nameParts[0] || '';
-    const lastName = nameParts.slice(1).join(' ') || '';
+    const firstName = formatPersonName(nameParts[0] || '');
+    const lastName = formatPersonName(nameParts.slice(1).join(' ') || '');
     const countryCode = createEmployeeDto.countryCode || '+1';
 
     const authUser = await this.authUserRepo.save(this.authUserRepo.create({

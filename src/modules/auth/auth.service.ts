@@ -13,6 +13,7 @@ import { SignupDto } from './dto/signup.dto';
 import { CompanyRegisterDto } from './dto/company-register.dto';
 import { CompanyRegisterVerifyDto } from './dto/company-register-verify.dto';
 import { CompanyActivateDto } from './dto/company-activate.dto';
+import { formatPersonName } from '../../common/utils/name.utils';
 import { UpdateAdminPasswordDto } from './dto/update-admin-password.dto';
 import { UpdateAdminProfileDto } from './dto/update-admin-profile.dto';
 import { RequestOtpDto } from './dto/request-otp.dto';
@@ -823,8 +824,8 @@ export class AuthService {
         this.verifyCompanyRegistrationOtp(mobileNumber, dto.otp);
 
         const saved = await this.companyRegistrationRepo.save(this.companyRegistrationRepo.create({
-            firstName: dto.firstName.trim(),
-            lastName: dto.lastName.trim(),
+            firstName: formatPersonName(dto.firstName),
+            lastName: formatPersonName(dto.lastName),
             email,
             mobileNumber: dto.mobileNumber.trim(),
             companyName: dto.companyName.trim(),

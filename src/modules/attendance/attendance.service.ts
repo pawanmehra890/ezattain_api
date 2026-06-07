@@ -495,7 +495,7 @@ export class AttendanceService {
       pageShelterIds.length > 0
         ? this.shelterRepo
             .createQueryBuilder('s')
-            .select(['s.id', 's.name'])
+            .select(['s.id', 's.name', 's.code'])
             .where('s.id IN (:...pageShelterIds)', { pageShelterIds })
             .getMany()
         : Promise.resolve([]),
@@ -536,8 +536,8 @@ export class AttendanceService {
       }
     });
 
-    const shelterMap = new Map<string, string>();
-    shelters.forEach((s) => shelterMap.set(s.id, s.name));
+    const shelterMap = new Map<string, { name: string; code?: string | null }>();
+    shelters.forEach((s) => shelterMap.set(s.id, { name: s.name, code: s.code }));
 
     const enriched = rows.map((record) => {
       const obj: any = { ...record };
@@ -589,8 +589,10 @@ export class AttendanceService {
       obj.source = record.source || 'automatic';
       obj.isManual = record.source === 'manual';
       obj.entryType = record.source === 'manual' ? 'Manual' : 'Automatic';
-      const shelterName = record.shelterId ? (shelterMap.get(record.shelterId) || null) : null;
+      const shelter = record.shelterId ? shelterMap.get(record.shelterId) : null;
+      const shelterName = shelter?.name ?? null;
       obj.shelterName = shelterName;
+      obj.shelterCode = shelter?.code ?? null;
       if (record.source === 'manual') obj.createdBy = shelterName ? `${shelterName} (shelter)` : record.createdByName || 'Unknown';
       obj.passFlag = this.getPassFlagForAttendance(obj, record, passesForFlag, record.shelterId || '');
       return obj;

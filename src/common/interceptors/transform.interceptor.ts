@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
+import { sanitizeApiResponseMessages } from '../utils/message.utils';
 
 export interface Response<T> {
     statusCode: number;
@@ -21,7 +22,7 @@ export class TransformInterceptor<T>
         next: CallHandler,
     ): Observable<Response<T>> {
         return next.handle().pipe(
-            map((data) => ({
+            map((data) => sanitizeApiResponseMessages({
                 statusCode: context.switchToHttp().getResponse().statusCode,
                 message: 'Success',
                 data,

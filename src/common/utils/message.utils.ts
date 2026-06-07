@@ -144,6 +144,10 @@ export function sanitizeApiResponseMessages<T>(value: T): T {
     return polishApiMessage(value) as T;
   }
 
+  if (value instanceof Date) {
+    return value;
+  }
+
   if (Array.isArray(value)) {
     return value.map((item) => sanitizeApiResponseMessages(item)) as T;
   }

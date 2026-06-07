@@ -286,6 +286,12 @@ export class DepartmentsService {
             throw new BadRequestException('At least one department row is required');
         }
 
+        const normalizedNames = dto.departments.map((row) => row.name?.trim().toLowerCase()).filter(Boolean);
+        const duplicateNames = normalizedNames.filter((name, index) => normalizedNames.indexOf(name) !== index);
+        if (duplicateNames.length > 0) {
+            throw new BadRequestException('Each department name can only be added once per request');
+        }
+
         const created: Department[] = [];
 
         for (const row of dto.departments) {

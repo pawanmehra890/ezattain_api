@@ -12,6 +12,7 @@ import {
     HttpStatus,
     BadRequestException,
     UnauthorizedException,
+    UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiBody, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { DevicesService } from './devices.service';
@@ -20,12 +21,19 @@ import { UpdateDeviceDto } from './dto/update-device.dto';
 import { ApiErrorHandler } from '../../common/utils/api-error-handler';
 import { isAdminRole } from '../../common/utils/role.utils';
 import { resolveListScope } from '../../common/utils/company-scope.utils';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { CreateDeviceModelNameDto } from './dto/create-device-model-name.dto';
+import { DeviceModelNamesService } from './device-model-names.service';
 
 @ApiTags('Devices')
 @ApiBearerAuth()
 @Controller('devices')
 export class DevicesController {
-    constructor(private readonly devicesService: DevicesService) { }
+    constructor(
+        private readonly devicesService: DevicesService,
+        private readonly deviceModelNamesService: DeviceModelNamesService,
+    ) { }
 
     @Post('add')
     @HttpCode(HttpStatus.CREATED)
@@ -54,6 +62,33 @@ export class DevicesController {
         } catch (error) {
             throw ApiErrorHandler.handleSyncError(error);
         }
+    }
+
+    @Get('model-names')
+    @UseGuards(RolesGuard)
+    @Roles('admin', 'company', 'shelter', 'staff')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+        summary: 'List active device model name options for dropdowns',
+        description: 'Returns the master list of device model names used when adding devices.',
+    })
+    @ApiResponse({ status: 200, description: 'List of active device model names' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async getDeviceModelNames() {
+        return this.deviceModelNamesService.findAllActive();
+    }
+
+    @Post('model-names')
+    @UseGuards(RolesGuard)
+    @Roles('admin')
+    @HttpCode(HttpStatus.CREATED)
+    @ApiOperation({ summary: 'Create a device model name option (admin only)' })
+    @ApiBody({ type: CreateDeviceModelNameDto })
+    @ApiResponse({ status: 201, description: 'Device model name created' })
+    @ApiResponse({ status: 400, description: 'Validation error or duplicate name' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    async createDeviceModelName(@Body() dto: CreateDeviceModelNameDto) {
+        return this.deviceModelNamesService.create(dto);
     }
 
     @Get('series/:series')

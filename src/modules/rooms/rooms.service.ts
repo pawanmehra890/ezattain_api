@@ -132,7 +132,7 @@ export class RoomsService {
   private formatBeds(beds: any[]) {
     return (beds || []).map(bed => {
       let bedStatus = bed.status || (bed.assignedUserId ? 'occupied' : 'vacant');
-      return { bedNumber: bed.bedNumber, status: bedStatus, assignedUserId: bed.assignedUserId || null, assignedClientName: bed.assignedClientName || null };
+      return { bedNumber: bed.bedNumber, status: bedStatus, assignedUserId: bed.assignedUserId || null, assignedClientName: bed.assignedClientName || null, caresId: null };
     });
   }
 
@@ -159,6 +159,7 @@ export class RoomsService {
         if (!user) return bed;
         return {
           ...bed,
+          caresId: user.icCard || null,
           assignedUser: {
             enrollId: user.enrollId,
             staffNumber: user.staffNumber,
@@ -432,7 +433,7 @@ export class RoomsService {
       for (const bed of (room.beds || [])) {
         if (bed.assignedUserId) {
           const user = await this.userRepo.findOne({ where: { enrollId: String(bed.assignedUserId) } });
-          assignments.push({ roomId: room.id, roomNumber: room.roomNumber, floor: room.floor, bedNumber: bed.bedNumber, status: 'occupied', assignedUser: user ? { enrollId: user.enrollId, staffNumber: user.staffNumber, name: user.name, departmentId: user.departmentId, email: user.email, phone: user.phone } : null });
+          assignments.push({ roomId: room.id, roomNumber: room.roomNumber, floor: room.floor, bedNumber: bed.bedNumber, status: 'occupied', caresId: user?.icCard || null, assignedUser: user ? { enrollId: user.enrollId, staffNumber: user.staffNumber, name: user.name, departmentId: user.departmentId, email: user.email, phone: user.phone, caresId: user.icCard || null } : null });
         }
       }
     }
@@ -446,11 +447,15 @@ export class RoomsService {
     const roomsWithAssignments = await Promise.all(rooms.map(async room => {
       const bedsWithUsers = await Promise.all((room.beds || []).map(async (bed: any) => {
         let assignedUser: any = null;
+        let caresId: string | null = null;
         if (bed.assignedUserId) {
           const user = await this.userRepo.findOne({ where: { enrollId: String(bed.assignedUserId) } });
-          if (user) assignedUser = { enrollId: user.enrollId, staffNumber: user.staffNumber, name: user.name };
+          if (user) {
+            assignedUser = { enrollId: user.enrollId, staffNumber: user.staffNumber, name: user.name };
+            caresId = user.icCard || null;
+          }
         }
-        return { bedNumber: bed.bedNumber, status: bed.assignedUserId ? 'occupied' : (bed.status || 'vacant'), assignedUserId: bed.assignedUserId || null, assignedUser };
+        return { bedNumber: bed.bedNumber, status: bed.assignedUserId ? 'occupied' : (bed.status || 'vacant'), assignedUserId: bed.assignedUserId || null, assignedClientName: bed.assignedClientName || null, caresId, assignedUser };
       }));
       return { roomId: room.id, roomNumber: room.roomNumber, floor: room.floor, totalBeds: (room.beds || []).length, assignedBeds: (room.beds || []).filter((b: any) => b.assignedUserId).length, beds: bedsWithUsers };
     }));
@@ -465,12 +470,16 @@ export class RoomsService {
     const completeData = await Promise.all(rooms.map(async room => {
       const bedsWithData = await Promise.all((room.beds || []).map(async (bed: any) => {
         let assignedUser: any = null;
+        let caresId: string | null = null;
         if (bed.assignedUserId) {
           const user = await this.userRepo.findOne({ where: { enrollId: String(bed.assignedUserId) } });
-          if (user) assignedUser = { enrollId: user.enrollId, staffNumber: user.staffNumber, name: user.name, departmentId: user.departmentId, email: user.email, phone: user.phone };
+          if (user) {
+            assignedUser = { enrollId: user.enrollId, staffNumber: user.staffNumber, name: user.name, departmentId: user.departmentId, email: user.email, phone: user.phone };
+            caresId = user.icCard || null;
+          }
         }
         const bedHistory = await this.historyRepo.find({ where: { roomId: room.id, bedNumber: bed.bedNumber, action: 'assigned' }, order: { createdAt: 'DESC' } });
-        return { bedNumber: bed.bedNumber, status: bed.assignedUserId ? 'occupied' : (bed.status || 'vacant'), assignedUserId: bed.assignedUserId || null, assignedClientName: bed.assignedClientName || null, assignedUser, assignmentHistory: bedHistory.map(h => ({ enrollId: h.enrollId, clientName: h.clientName || null, assignedAt: h.createdAt })) };
+        return { bedNumber: bed.bedNumber, status: bed.assignedUserId ? 'occupied' : (bed.status || 'vacant'), assignedUserId: bed.assignedUserId || null, assignedClientName: bed.assignedClientName || null, caresId, assignedUser, assignmentHistory: bedHistory.map(h => ({ enrollId: h.enrollId, clientName: h.clientName || null, assignedAt: h.createdAt })) };
       }));
       return { roomId: room.id, roomNumber: room.roomNumber, floor: room.floor, totalBeds: (room.beds || []).length, activeBeds: (room.beds || []).filter((b: any) => b.status !== 'out of order').length, occupiedBeds: (room.beds || []).filter((b: any) => b.assignedUserId).length, availableBeds: (room.beds || []).filter((b: any) => !b.assignedUserId && b.status === 'vacant').length, beds: bedsWithData };
     }));
@@ -485,9 +494,27 @@ export class RoomsService {
     if (shelterId) qb.andWhere('r.shelterId = :shelterId', { shelterId });
     const rooms = await qb.getMany();
     const allBedrooms: any[] = [];
+    const enrollIds = [...new Set(
+      rooms.flatMap((room) =>
+        (room.beds || [])
+          .map((bed: any) => bed.assignedUserId)
+          .filter(Boolean)
+          .map(String),
+      ),
+    )];
+    const userMap = new Map<string, StaffUser>();
+    if (enrollIds.length > 0) {
+      const users = await this.userRepo.find({ where: { enrollId: In(enrollIds) } });
+      users.forEach((user) => userMap.set(String(user.enrollId), user));
+    }
     for (const room of rooms) {
       for (const bed of (room.beds || [])) {
-        allBedrooms.push({ bedId: `${room.id}_${bed.bedNumber}`, roomId: room.id, roomNumber: room.roomNumber, floor: room.floor, bedNumber: bed.bedNumber, status: bed.assignedUserId ? 'occupied' : (bed.status || 'vacant'), assignedUserId: bed.assignedUserId || null });
+        let caresId: string | null = null;
+        if (bed.assignedUserId) {
+          const user = userMap.get(String(bed.assignedUserId));
+          if (user) caresId = user.icCard || null;
+        }
+        allBedrooms.push({ bedId: `${room.id}_${bed.bedNumber}`, roomId: room.id, roomNumber: room.roomNumber, floor: room.floor, bedNumber: bed.bedNumber, status: bed.assignedUserId ? 'occupied' : (bed.status || 'vacant'), assignedUserId: bed.assignedUserId || null, caresId });
       }
     }
     allBedrooms.sort((a, b) => a.roomNumber.localeCompare(b.roomNumber) || a.floor - b.floor || a.bedNumber.localeCompare(b.bedNumber));
@@ -527,11 +554,15 @@ export class RoomsService {
     if (!room) return null;
     const beds = await Promise.all((room.beds || []).map(async (bed: any) => {
       let assignedUser: any = null;
+      let caresId: string | null = null;
       if (bed.assignedUserId) {
         const user = await this.userRepo.findOne({ where: { enrollId: String(bed.assignedUserId) } });
-        if (user) assignedUser = { enrollId: user.enrollId, staffNumber: user.staffNumber, name: user.name };
+        if (user) {
+          assignedUser = { enrollId: user.enrollId, staffNumber: user.staffNumber, name: user.name };
+          caresId = user.icCard || null;
+        }
       }
-      return { bedNumber: bed.bedNumber, status: bed.status || 'vacant', assignedUserId: bed.assignedUserId || null, assignedClientName: bed.assignedClientName || null, assignedUser };
+      return { bedNumber: bed.bedNumber, status: bed.status || 'vacant', assignedUserId: bed.assignedUserId || null, assignedClientName: bed.assignedClientName || null, caresId, assignedUser };
     }));
     return { id: room.id, roomNumber: room.roomNumber, floor: room.floor, beds };
   }

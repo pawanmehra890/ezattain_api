@@ -9,6 +9,7 @@ import { UpdateShelterProfileDto } from './dto/update-shelter-profile.dto';
 import { AuthUser } from '../auth/entities/auth-user.entity';
 import { EmailService } from '../email/email.service';
 import { PlanLimitsService } from '../member-plans/plan-limits.service';
+import { AdminNotificationsService } from '../admin-notifications/admin-notifications.service';
 
 @Injectable()
 export class SheltersService {
@@ -19,6 +20,7 @@ export class SheltersService {
     @InjectRepository(AuthUser) private authUserRepo: Repository<AuthUser>,
     private readonly emailService: EmailService,
     private readonly planLimitsService: PlanLimitsService,
+    private readonly adminNotificationsService: AdminNotificationsService,
   ) { }
 
   private normalizeCountryCode(countryCode?: string): string {
@@ -82,7 +84,7 @@ export class SheltersService {
     this.logger.log(`[ASSIGN CODE] Shelter ${shelter.id} assigned code ${shelter.code}`);
   }
 
-  async create(createShelterDto: CreateShelterDto) {
+  async create(createShelterDto: CreateShelterDto, options?: { actorRole?: string }) {
     try {
       this.logger.log(`[CREATE SHELTER] Starting - Request data: ${JSON.stringify(createShelterDto)}`);
 
@@ -161,6 +163,11 @@ export class SheltersService {
       await this.assignShelterCodeIfNeeded(shelter);
       const saved = await this.shelterRepo.save(shelter);
       this.logger.log(`[CREATE SHELTER] Created: ${saved.name}${saved.code ? ` (${saved.code})` : ''} - ID: ${saved.id}`);
+
+      if (options?.actorRole === 'company' && saved.companyId) {
+        await this.adminNotificationsService.notifyFacilityCreated(saved);
+      }
+
       return { message: 'Facility has been created successfully. Use the update credentials API to set email and password.', shelter: saved };
     } catch (error: any) {
       this.logger.error(`[CREATE SHELTER] ERROR: ${error.message}`, error.stack);

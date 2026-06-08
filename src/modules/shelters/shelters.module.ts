@@ -7,6 +7,7 @@ import { AuthUser } from '../auth/entities/auth-user.entity';
 import { AuthModule } from '../auth/auth.module';
 import { EmailModule } from '../email/email.module';
 import { MemberPlansModule } from '../member-plans/member-plans.module';
+import { AdminNotificationsModule } from '../admin-notifications/admin-notifications.module';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { MemberPlansModule } from '../member-plans/member-plans.module';
     AuthModule,
     EmailModule,
     MemberPlansModule,
+    AdminNotificationsModule,
   ],
   controllers: [SheltersController],
   providers: [SheltersService],

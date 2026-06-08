@@ -44,7 +44,7 @@ export class SheltersController {
       if (req.user?.role === 'company' && req.user?.userId && !createShelterDto.companyId) {
         createShelterDto.companyId = req.user.userId;
       }
-      const result = await this.sheltersService.create(createShelterDto);
+      const result = await this.sheltersService.create(createShelterDto, { actorRole: req.user?.role });
       this.logger.log(`[POST /api/shelters] Success: ${JSON.stringify(result)}`);
       return result;
     } catch (error) {

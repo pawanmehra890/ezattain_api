@@ -11,6 +11,7 @@ import { CompanyCreateDepartmentDto } from './dto/company-create-department.dto'
 import { UpdateDepartmentDto } from './dto/update-department.dto';
 import { Not, IsNull } from 'typeorm';
 import { JwtUserLike, resolveCompanyIdForInsert, withCompanyId } from '../../common/utils/company-scope.utils';
+import { AdminNotificationsService } from '../admin-notifications/admin-notifications.service';
 
 @Injectable()
 export class DepartmentsService {
@@ -19,6 +20,7 @@ export class DepartmentsService {
         @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
         @InjectRepository(Room) private roomRepo: Repository<Room>,
         @InjectRepository(WorkOrderCategory) private categoryRepo: Repository<WorkOrderCategory>,
+        private readonly adminNotificationsService: AdminNotificationsService,
     ) { }
 
     async create(createDepartmentDto: CreateDepartmentDto, shelterId?: string, user?: JwtUserLike) {
@@ -312,6 +314,13 @@ export class DepartmentsService {
             const saved = await this.departmentRepo.save(dept);
             created.push(saved as Department);
         }
+
+        await this.adminNotificationsService.notifyDepartmentsCreated({
+            companyId,
+            shelterId: dto.facilityId,
+            departmentNames: created.map((dept) => dept.name),
+            referenceIds: created.map((dept) => dept.id),
+        });
 
         return {
             statusCode: 201,

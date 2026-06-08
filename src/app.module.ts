@@ -34,6 +34,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { NightRostersModule } from './modules/night-rosters/night-rosters.module';
 import { DepartmentMasterModule } from './modules/department-master/department-master.module';
+import { AdminNotificationsModule } from './modules/admin-notifications/admin-notifications.module';
 
 @Module({
   imports: [
@@ -88,6 +89,7 @@ import { DepartmentMasterModule } from './modules/department-master/department-m
     GeoModule,
     NightRostersModule,
     DepartmentMasterModule,
+    AdminNotificationsModule,
   ],
 
   controllers: [AppController],

@@ -1,104 +1,147 @@
-import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { WorkOrderCategory } from './entities/work-order-category.entity';
-import { CreateWorkOrderCategoryDto } from './dto/create-work-order-category.dto';
-import { UpdateWorkOrderCategoryDto } from './dto/update-work-order-category.dto';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  BadRequestException,
+} from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository } from "typeorm";
+import { WorkOrderCategory } from "./entities/work-order-category.entity";
+import { CreateWorkOrderCategoryDto } from "./dto/create-work-order-category.dto";
+import { UpdateWorkOrderCategoryDto } from "./dto/update-work-order-category.dto";
 import {
   CompanyListScope,
   mergeCompanyScopeWhere,
-} from '../../common/utils/company-scope.utils';
+} from "../../common/utils/company-scope.utils";
 
 @Injectable()
 export class WorkOrderCategoryService {
-    private readonly logger = new Logger(WorkOrderCategoryService.name);
+  private readonly logger = new Logger(WorkOrderCategoryService.name);
 
-    constructor(
-        @InjectRepository(WorkOrderCategory)
-        private categoryRepo: Repository<WorkOrderCategory>,
-    ) { }
+  constructor(
+    @InjectRepository(WorkOrderCategory)
+    private categoryRepo: Repository<WorkOrderCategory>,
+  ) {}
 
-    async create(createCategoryDto: CreateWorkOrderCategoryDto, shelterId: string, companyId?: string) {
-        if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
-        const category = this.categoryRepo.create({
-            name: createCategoryDto.name,
-            description: createCategoryDto.description,
-            isActive: createCategoryDto.isActive ?? true,
-            shelterId,
-            ...(companyId ? { companyId } : {}),
+  async create(
+    createCategoryDto: CreateWorkOrderCategoryDto,
+    shelterId: string,
+    companyId?: string,
+  ) {
+    if (!shelterId)
+      throw new BadRequestException("Valid shelter ID is required");
+    const category = this.categoryRepo.create({
+      name: createCategoryDto.name,
+      description: createCategoryDto.description,
+      isActive: createCategoryDto.isActive ?? true,
+      shelterId,
+      ...(companyId ? { companyId } : {}),
+    });
+    const saved = await this.categoryRepo.save(category);
+    this.logger.log(
+      `Work order category created: ${saved.id} for shelter ${shelterId}`,
+    );
+    return saved;
+  }
+
+  async findAll(scope: CompanyListScope = {}) {
+    if (scope.companyId) {
+      const qb = this.categoryRepo.createQueryBuilder("c");
+      qb.where(
+        '(c.company_id = :companyId OR c."shelterId" IN (SELECT s.id::text FROM shelters s WHERE s.company_id::text = :companyId AND s."isDeleted" = false))',
+        { companyId: scope.companyId },
+      );
+      if (scope.shelterId) {
+        qb.andWhere('c."shelterId" = :shelterId', {
+          shelterId: scope.shelterId,
         });
-        const saved = await this.categoryRepo.save(category);
-        this.logger.log(`Work order category created: ${saved.id} for shelter ${shelterId}`);
-        return saved;
+      }
+      qb.orderBy("c.createdAt", "DESC");
+      const data = await qb.getMany();
+      const total = data.length;
+      const active = data.filter((c) => c.isActive).length;
+      return { data, total, active, inactive: total - active };
     }
 
-    async findAll(scope: CompanyListScope = {}) {
-        if (scope.companyId) {
-            const qb = this.categoryRepo.createQueryBuilder('c');
-            qb.where(
-                '(c.company_id = :companyId OR c."shelterId" IN (SELECT s.id::text FROM shelters s WHERE s.company_id::text = :companyId AND s."isDeleted" = false))',
-                { companyId: scope.companyId },
-            );
-            if (scope.shelterId) {
-                qb.andWhere('c."shelterId" = :shelterId', { shelterId: scope.shelterId });
-            }
-            qb.orderBy('c.createdAt', 'DESC');
-            const data = await qb.getMany();
-            const total = data.length;
-            const active = data.filter(c => c.isActive).length;
-            return { data, total, active, inactive: total - active };
-        }
+    const where = scope.shelterId ? { shelterId: scope.shelterId } : {};
+    const [data, total] = await this.categoryRepo.findAndCount({
+      where,
+      order: { createdAt: "DESC" },
+    });
+    const active = data.filter((c) => c.isActive).length;
+    return { data, total, active, inactive: total - active };
+  }
 
-        const where = scope.shelterId ? { shelterId: scope.shelterId } : {};
-        const [data, total] = await this.categoryRepo.findAndCount({ where, order: { createdAt: 'DESC' } });
-        const active = data.filter(c => c.isActive).length;
-        return { data, total, active, inactive: total - active };
+  async findActiveCategories(
+    scope: CompanyListScope = {},
+  ): Promise<WorkOrderCategory[]> {
+    if (scope.companyId) {
+      const qb = this.categoryRepo.createQueryBuilder("c");
+      qb.where('c."isActive" = :active', { active: true });
+      qb.andWhere(
+        '(c.company_id = :companyId OR c."shelterId" IN (SELECT s.id::text FROM shelters s WHERE s.company_id::text = :companyId AND s."isDeleted" = false))',
+        { companyId: scope.companyId },
+      );
+      if (scope.shelterId) {
+        qb.andWhere('c."shelterId" = :shelterId', {
+          shelterId: scope.shelterId,
+        });
+      }
+      qb.orderBy("c.name", "ASC");
+      return qb.getMany();
     }
 
-    async findActiveCategories(scope: CompanyListScope = {}): Promise<WorkOrderCategory[]> {
-        if (scope.companyId) {
-            const qb = this.categoryRepo.createQueryBuilder('c');
-            qb.where('c."isActive" = :active', { active: true });
-            qb.andWhere(
-                '(c.company_id = :companyId OR c."shelterId" IN (SELECT s.id::text FROM shelters s WHERE s.company_id::text = :companyId AND s."isDeleted" = false))',
-                { companyId: scope.companyId },
-            );
-            if (scope.shelterId) {
-                qb.andWhere('c."shelterId" = :shelterId', { shelterId: scope.shelterId });
-            }
-            qb.orderBy('c.name', 'ASC');
-            return qb.getMany();
-        }
+    const where = mergeCompanyScopeWhere({ isActive: true }, scope);
+    return this.categoryRepo.find({
+      where: where as any,
+      order: { name: "ASC" },
+    });
+  }
 
-        const where = mergeCompanyScopeWhere({ isActive: true }, scope);
-        return this.categoryRepo.find({ where: where as any, order: { name: 'ASC' } });
-    }
+  async findOne(id: string, shelterId: string) {
+    if (!shelterId)
+      throw new BadRequestException("Valid shelter ID is required");
+    const category = await this.categoryRepo.findOne({
+      where: { id, shelterId },
+    });
+    if (!category)
+      throw new NotFoundException(`Category with ID ${id} not found`);
+    return category;
+  }
 
-    async findOne(id: string, shelterId: string) {
-        if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
-        const category = await this.categoryRepo.findOne({ where: { id, shelterId } });
-        if (!category) throw new NotFoundException(`Category with ID ${id} not found`);
-        return category;
-    }
+  async update(
+    id: string,
+    updateCategoryDto: UpdateWorkOrderCategoryDto,
+    shelterId: string,
+  ) {
+    if (!shelterId)
+      throw new BadRequestException("Valid shelter ID is required");
+    const category = await this.categoryRepo.findOne({
+      where: { id, shelterId },
+    });
+    if (!category)
+      throw new NotFoundException(`Category with ID ${id} not found`);
+    if (updateCategoryDto.name !== undefined)
+      category.name = updateCategoryDto.name;
+    if (updateCategoryDto.description !== undefined)
+      category.description = updateCategoryDto.description;
+    if (updateCategoryDto.isActive !== undefined)
+      category.isActive = updateCategoryDto.isActive;
+    const updated = await this.categoryRepo.save(category);
+    this.logger.log(`Work order category updated: ${id}`);
+    return updated;
+  }
 
-    async update(id: string, updateCategoryDto: UpdateWorkOrderCategoryDto, shelterId: string) {
-        if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
-        const category = await this.categoryRepo.findOne({ where: { id, shelterId } });
-        if (!category) throw new NotFoundException(`Category with ID ${id} not found`);
-        if (updateCategoryDto.name !== undefined) category.name = updateCategoryDto.name;
-        if (updateCategoryDto.description !== undefined) category.description = updateCategoryDto.description;
-        if (updateCategoryDto.isActive !== undefined) category.isActive = updateCategoryDto.isActive;
-        const updated = await this.categoryRepo.save(category);
-        this.logger.log(`Work order category updated: ${id}`);
-        return updated;
-    }
-
-    async remove(id: string, shelterId: string) {
-        if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
-        const category = await this.categoryRepo.findOne({ where: { id, shelterId } });
-        if (!category) throw new NotFoundException(`Category with ID ${id} not found`);
-        await this.categoryRepo.remove(category);
-        this.logger.log(`Work order category deleted: ${id}`);
-        return { message: 'Category deleted successfully', id };
-    }
+  async remove(id: string, shelterId: string) {
+    if (!shelterId)
+      throw new BadRequestException("Valid shelter ID is required");
+    const category = await this.categoryRepo.findOne({
+      where: { id, shelterId },
+    });
+    if (!category)
+      throw new NotFoundException(`Category with ID ${id} not found`);
+    await this.categoryRepo.remove(category);
+    this.logger.log(`Work order category deleted: ${id}`);
+    return { message: "Category deleted successfully", id };
+  }
 }

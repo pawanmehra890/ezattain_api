@@ -11,8 +11,8 @@ import {
   BadRequestException,
   HttpCode,
   HttpStatus,
-} from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+} from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
 import {
   ApiTags,
   ApiOperation,
@@ -20,53 +20,60 @@ import {
   ApiBearerAuth,
   ApiConsumes,
   ApiBody,
-} from '@nestjs/swagger';
-import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-import { NightRostersService } from './night-rosters.service';
-import { UploadNightRosterDto } from './dto/upload-night-roster.dto';
+} from "@nestjs/swagger";
+import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
+import { NightRostersService } from "./night-rosters.service";
+import { UploadNightRosterDto } from "./dto/upload-night-roster.dto";
 
-@ApiTags('Night Rosters')
+@ApiTags("Night Rosters")
 @ApiBearerAuth()
-@Controller('night-rosters')
+@Controller("night-rosters")
 @UseGuards(JwtAuthGuard)
 export class NightRostersController {
   constructor(private readonly nightRostersService: NightRostersService) {}
 
-  @Post('upload')
+  @Post("upload")
   @HttpCode(HttpStatus.CREATED)
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(FileInterceptor("file"))
   @ApiOperation({
-    summary: 'Upload a night roster PDF (supports multipart/form-data or base64 JSON payload)',
+    summary:
+      "Upload a night roster PDF (supports multipart/form-data or base64 JSON payload)",
   })
-  @ApiConsumes('multipart/form-data', 'application/json')
+  @ApiConsumes("multipart/form-data", "application/json")
   @ApiBody({
-    description: 'Upload PDF file or base64 string',
+    description: "Upload PDF file or base64 string",
     required: true,
     schema: {
-      type: 'object',
+      type: "object",
       properties: {
         file: {
-          type: 'string',
-          format: 'binary',
+          type: "string",
+          format: "binary",
           description:
-            'PDF file to upload (for multipart/form-data) OR base64 string (for JSON)',
+            "PDF file to upload (for multipart/form-data) OR base64 string (for JSON)",
         },
         fileName: {
-          type: 'string',
+          type: "string",
           description:
-            'Original name of the file (required if uploading via base64 JSON)',
+            "Original name of the file (required if uploading via base64 JSON)",
         },
         shelterId: {
-          type: 'string',
-          format: 'uuid',
-          description: 'Optional Shelter ID to associate the roster with',
+          type: "string",
+          format: "uuid",
+          description: "Optional Shelter ID to associate the roster with",
         },
       },
     },
   })
-  @ApiResponse({ status: 201, description: 'Night roster uploaded successfully' })
-  @ApiResponse({ status: 400, description: 'Invalid upload payload or file type' })
-  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({
+    status: 201,
+    description: "Night roster uploaded successfully",
+  })
+  @ApiResponse({
+    status: 400,
+    description: "Invalid upload payload or file type",
+  })
+  @ApiResponse({ status: 401, description: "Unauthorized" })
   async uploadRoster(
     @Req() req: any,
     @UploadedFile() file?: any,
@@ -74,10 +81,10 @@ export class NightRostersController {
   ) {
     const userId = req.user?.userId;
     const companyId =
-      req.user?.role === 'company' ? userId : req.user?.companyId;
+      req.user?.role === "company" ? userId : req.user?.companyId;
 
     if (!companyId) {
-      throw new BadRequestException('Company ID not found in token');
+      throw new BadRequestException("Company ID not found in token");
     }
 
     // 1. Multipart/form-data Multer file upload
@@ -100,25 +107,23 @@ export class NightRostersController {
       );
     }
 
-    throw new BadRequestException('Roster file or base64 data is required');
+    throw new BadRequestException("Roster file or base64 data is required");
   }
 
   @Get()
   @ApiOperation({
-    summary: 'Get all night rosters for the user\'s company (supports optional shelter filter)',
+    summary:
+      "Get all night rosters for the user's company (supports optional shelter filter)",
   })
-  @ApiResponse({ status: 200, description: 'List of night rosters' })
-  @ApiResponse({ status: 401, description: 'Unauthorized' })
-  async getRosters(
-    @Req() req: any,
-    @Query('shelterId') shelterId?: string,
-  ) {
+  @ApiResponse({ status: 200, description: "List of night rosters" })
+  @ApiResponse({ status: 401, description: "Unauthorized" })
+  async getRosters(@Req() req: any, @Query("shelterId") shelterId?: string) {
     const userId = req.user?.userId;
     const companyId =
-      req.user?.role === 'company' ? userId : req.user?.companyId;
+      req.user?.role === "company" ? userId : req.user?.companyId;
 
     if (!companyId) {
-      throw new BadRequestException('Company ID not found in token');
+      throw new BadRequestException("Company ID not found in token");
     }
 
     return this.nightRostersService.getRosters(companyId, shelterId);

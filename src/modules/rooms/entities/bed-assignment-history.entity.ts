@@ -5,14 +5,14 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   Index,
-} from 'typeorm';
+} from "typeorm";
 
-@Entity('bed_assignment_history')
-@Index(['roomId', 'bedNumber'])
-@Index(['enrollId'])
-@Index(['shelterId'])
+@Entity("bed_assignment_history")
+@Index(["roomId", "bedNumber"])
+@Index(["enrollId"])
+@Index(["shelterId"])
 export class BedAssignmentHistory {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Column()
@@ -24,7 +24,7 @@ export class BedAssignmentHistory {
   @Column()
   bedNumber: string;
 
-  @Column({ type: 'int' })
+  @Column({ type: "int" })
   enrollId: number;
 
   @Column({ nullable: true })
@@ -39,7 +39,7 @@ export class BedAssignmentHistory {
   @Column({ nullable: true })
   assignedBy?: string;
 
-  @Column({ nullable: true, type: 'text' })
+  @Column({ nullable: true, type: "text" })
   notes?: string;
 
   @CreateDateColumn()

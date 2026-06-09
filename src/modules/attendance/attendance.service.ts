@@ -448,11 +448,14 @@ export class AttendanceService {
       });
     } else if (filters.meals) {
       qb.andWhere(
-        `(LOWER(a.remark) LIKE '%breakfast%' OR LOWER(a.remark) LIKE '%lunch%' OR LOWER(a.remark) LIKE '%dinner%')`,
+        `(LOWER(a.remark) LIKE '%breakfast%' OR LOWER(a.remark) LIKE '%lunch%' OR LOWER(a.remark) LIKE '%dinner%' OR LOWER(d.machineFor) = 'meals' OR LOWER(d.machineFor) = 'meal')`,
       );
     } else if (filters.atten) {
       qb.andWhere(
         `(a.remark IS NULL OR TRIM(a.remark) = '' OR (LOWER(a.remark) NOT LIKE '%breakfast%' AND LOWER(a.remark) NOT LIKE '%lunch%' AND LOWER(a.remark) NOT LIKE '%dinner%'))`,
+      );
+      qb.andWhere(
+        `(d.machineFor IS NULL OR (LOWER(d.machineFor) != 'meals' AND LOWER(d.machineFor) != 'meal'))`,
       );
     }
   }
@@ -532,6 +535,7 @@ export class AttendanceService {
     const page = filters.page || 1;
     const limit = filters.limit || 10;
     const qb = this.attendanceRepo.createQueryBuilder("a");
+    qb.leftJoin(Device, "d", "d.series = a.series");
 
     const effectiveShelterId = filters.shelterId;
     const effectiveShelterIds = filters.shelterIds;

@@ -1,4 +1,4 @@
-import { IsNumber, IsString, IsOptional, IsNotEmpty } from 'class-validator';
+import { IsNumber, IsString, IsOptional, IsNotEmpty } from "class-validator";
 
 export class CreateMonthReportDto {
   @IsNumber()
@@ -117,4 +117,3 @@ export class CreateMonthReportDto {
   @IsOptional()
   remark?: string;
 }
-

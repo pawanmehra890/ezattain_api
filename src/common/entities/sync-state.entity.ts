@@ -4,18 +4,18 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-} from 'typeorm';
+} from "typeorm";
 
-@Entity('sync_states')
+@Entity("sync_states")
 export class SyncState {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   /** e.g. 'attendance' */
   @Column({ unique: true })
   syncType: string;
 
-  @Column({ type: 'timestamptz' })
+  @Column({ type: "timestamptz" })
   lastSyncTime: Date;
 
   @CreateDateColumn()

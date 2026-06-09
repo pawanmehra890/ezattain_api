@@ -1,15 +1,17 @@
-import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { Country } from './entities/country.entity';
-import { State } from './entities/state.entity';
+import { Injectable } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository } from "typeorm";
+import { Country } from "./entities/country.entity";
+import { State } from "./entities/state.entity";
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class GeoService {
   constructor(
-    @InjectRepository(Country) private readonly countryRepo: Repository<Country>,
+    @InjectRepository(Country)
+    private readonly countryRepo: Repository<Country>,
     @InjectRepository(State) private readonly stateRepo: Repository<State>,
   ) {}
 
@@ -17,7 +19,7 @@ export class GeoService {
   async getCountries(): Promise<Country[]> {
     return this.countryRepo.find({
       where: { isActive: true },
-      order: { name: 'ASC' },
+      order: { name: "ASC" },
     });
   }
 
@@ -27,13 +29,15 @@ export class GeoService {
 
     const country = isUuid
       ? await this.countryRepo.findOne({ where: { id: identifier } })
-      : await this.countryRepo.findOne({ where: { code: identifier.toUpperCase() } });
+      : await this.countryRepo.findOne({
+          where: { code: identifier.toUpperCase() },
+        });
 
     if (!country) return [];
 
     return this.stateRepo.find({
       where: { countryId: country.id, isActive: true },
-      order: { name: 'ASC' },
+      order: { name: "ASC" },
     });
   }
 
@@ -41,8 +45,8 @@ export class GeoService {
   async getAllStates(): Promise<State[]> {
     return this.stateRepo.find({
       where: { isActive: true },
-      order: { name: 'ASC' },
-      relations: ['country'],
+      order: { name: "ASC" },
+      relations: ["country"],
     });
   }
 }

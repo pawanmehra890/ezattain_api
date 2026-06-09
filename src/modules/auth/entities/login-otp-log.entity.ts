@@ -4,11 +4,11 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-} from 'typeorm';
+} from "typeorm";
 
-@Entity('login_otp_logs')
+@Entity("login_otp_logs")
 export class LoginOtpLog {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Column({ nullable: true })
@@ -44,7 +44,7 @@ export class LoginOtpLog {
   @Column({ nullable: true })
   profilePicture?: string;
 
-  @Column({ type: 'timestamptz', default: () => 'CURRENT_TIMESTAMP' })
+  @Column({ type: "timestamptz", default: () => "CURRENT_TIMESTAMP" })
   verifiedAt: Date;
 
   @CreateDateColumn()

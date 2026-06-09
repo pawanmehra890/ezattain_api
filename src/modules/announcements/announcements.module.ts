@@ -1,12 +1,12 @@
-import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { AnnouncementsController } from './announcements.controller';
-import { AnnouncementsService } from './announcements.service';
-import { Announcement } from './entities/announcement.entity';
-import { Shelter } from '../shelters/entities/shelter.entity';
-import { StaffUser } from '../users/entities/user.entity';
-import { EmailModule } from '../email/email.module';
-import { SmsModule } from '../sms/sms.module';
+import { Module } from "@nestjs/common";
+import { TypeOrmModule } from "@nestjs/typeorm";
+import { AnnouncementsController } from "./announcements.controller";
+import { AnnouncementsService } from "./announcements.service";
+import { Announcement } from "./entities/announcement.entity";
+import { Shelter } from "../shelters/entities/shelter.entity";
+import { StaffUser } from "../users/entities/user.entity";
+import { EmailModule } from "../email/email.module";
+import { SmsModule } from "../sms/sms.module";
 
 @Module({
   imports: [
@@ -18,4 +18,4 @@ import { SmsModule } from '../sms/sms.module';
   providers: [AnnouncementsService],
   exports: [AnnouncementsService],
 })
-export class AnnouncementsModule { }
+export class AnnouncementsModule {}

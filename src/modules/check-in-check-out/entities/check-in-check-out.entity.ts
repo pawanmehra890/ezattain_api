@@ -4,11 +4,11 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-} from 'typeorm';
+} from "typeorm";
 
-@Entity('check_in_check_out')
+@Entity("check_in_check_out")
 export class CheckInCheckOut {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Column()
@@ -20,7 +20,7 @@ export class CheckInCheckOut {
   @Column()
   bedNumber: string;
 
-  @Column({ type: 'int' })
+  @Column({ type: "int" })
   enrollId: number;
 
   @Column({ nullable: true })
@@ -29,7 +29,7 @@ export class CheckInCheckOut {
   @Column()
   userName: string;
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   departmentId?: number;
 
   @Column({ nullable: true })
@@ -41,13 +41,13 @@ export class CheckInCheckOut {
   @Column()
   action: string; // 'check-in' | 'check-out'
 
-  @Column({ type: 'timestamptz' })
+  @Column({ type: "timestamptz" })
   attendanceTime: Date;
 
   @Column()
   shelterId: string;
 
-  @Column({ nullable: true, name: 'company_id' })
+  @Column({ nullable: true, name: "company_id" })
   companyId?: string;
 
   @CreateDateColumn()

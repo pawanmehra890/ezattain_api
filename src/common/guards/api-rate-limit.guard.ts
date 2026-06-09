@@ -1,14 +1,24 @@
-import { Injectable, CanActivate, ExecutionContext, HttpException, HttpStatus } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { ApiSyncLog } from '../entities/api-sync-log.entity';
-import { Reflector } from '@nestjs/core';
+import {
+  Injectable,
+  CanActivate,
+  ExecutionContext,
+  HttpException,
+  HttpStatus,
+} from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository } from "typeorm";
+import { ApiSyncLog } from "../entities/api-sync-log.entity";
+import { Reflector } from "@nestjs/core";
 
 // Decorator to mark routes that need rate limiting
-export const API_RATE_LIMIT_KEY = 'apiRateLimit';
+export const API_RATE_LIMIT_KEY = "apiRateLimit";
 export const ApiRateLimit = (module: string) => {
   return (target: any, key?: string, descriptor?: PropertyDescriptor) => {
-    Reflect.defineMetadata(API_RATE_LIMIT_KEY, module, descriptor?.value || target);
+    Reflect.defineMetadata(
+      API_RATE_LIMIT_KEY,
+      module,
+      descriptor?.value || target,
+    );
     return descriptor || target;
   };
 };
@@ -18,12 +28,12 @@ export class ApiRateLimitGuard implements CanActivate {
   private readonly RATE_LIMIT_MS = 5 * 60 * 1000; // 5 minutes
 
   constructor(
-    @InjectRepository(ApiSyncLog) private apiSyncLogRepo: Repository<ApiSyncLog>,
+    @InjectRepository(ApiSyncLog)
+    private apiSyncLogRepo: Repository<ApiSyncLog>,
     private reflector: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    
     // const module = this.reflector.get<string>(API_RATE_LIMIT_KEY, context.getHandler());
 
     // if (!module) {

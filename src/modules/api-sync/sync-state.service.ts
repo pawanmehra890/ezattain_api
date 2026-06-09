@@ -1,14 +1,15 @@
-import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { SyncState } from '../../common/entities/sync-state.entity';
+import { Injectable } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository } from "typeorm";
+import { SyncState } from "../../common/entities/sync-state.entity";
 
-export const SYNC_TYPE_ATTENDANCE = 'attendance';
+export const SYNC_TYPE_ATTENDANCE = "attendance";
 
 @Injectable()
 export class SyncStateService {
   constructor(
-    @InjectRepository(SyncState) private readonly syncStateRepo: Repository<SyncState>,
+    @InjectRepository(SyncState)
+    private readonly syncStateRepo: Repository<SyncState>,
   ) {}
 
   async getLastSyncTime(syncType: string): Promise<Date | null> {
@@ -16,7 +17,12 @@ export class SyncStateService {
     return row?.lastSyncTime ?? null;
   }
 
-  async resolveSyncRange(syncType: string): Promise<{ startdate: string; enddate: string; startAt: Date; endAt: Date }> {
+  async resolveSyncRange(syncType: string): Promise<{
+    startdate: string;
+    enddate: string;
+    startAt: Date;
+    endAt: Date;
+  }> {
     const endAt = new Date();
     const last = await this.getLastSyncTime(syncType);
     const startAt = last ?? new Date(endAt.getTime() - 24 * 60 * 60 * 1000);
@@ -38,11 +44,13 @@ export class SyncStateService {
       await this.syncStateRepo.save(existing);
       return;
     }
-    await this.syncStateRepo.save(this.syncStateRepo.create({ syncType, lastSyncTime: time }));
+    await this.syncStateRepo.save(
+      this.syncStateRepo.create({ syncType, lastSyncTime: time }),
+    );
   }
 
   formatDate(d: Date): string {
-    const pad = (n: number) => String(n).padStart(2, '0');
+    const pad = (n: number) => String(n).padStart(2, "0");
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   }
 

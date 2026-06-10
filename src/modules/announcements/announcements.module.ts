@@ -5,12 +5,13 @@ import { AnnouncementsService } from "./announcements.service";
 import { Announcement } from "./entities/announcement.entity";
 import { Shelter } from "../shelters/entities/shelter.entity";
 import { StaffUser } from "../users/entities/user.entity";
+import { AuthUser } from "../auth/entities/auth-user.entity";
 import { EmailModule } from "../email/email.module";
 import { SmsModule } from "../sms/sms.module";
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Announcement, Shelter, StaffUser]),
+    TypeOrmModule.forFeature([Announcement, Shelter, StaffUser, AuthUser]),
     EmailModule,
     SmsModule,
   ],

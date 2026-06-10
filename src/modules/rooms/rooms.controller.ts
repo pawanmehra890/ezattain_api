@@ -567,6 +567,29 @@ export class RoomsController {
     return this.roomsService.deleteBed(roomId, bedNumber, shelterId);
   }
 
+  @Patch(":roomId/beds/:bedNumber/restore")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Restore a previously soft-deleted bed back to vacant",
+  })
+  @ApiParam({ name: "roomId", description: "Room UUID" })
+  @ApiParam({
+    name: "bedNumber",
+    description: "Bed number to restore",
+    example: "A1",
+  })
+  @ApiResponse({ status: 200, description: "Bed restored successfully" })
+  @ApiResponse({ status: 400, description: "Bed is not deleted" })
+  @ApiResponse({ status: 401, description: "Unauthorized" })
+  async restoreBed(
+    @Param("roomId") roomId: string,
+    @Param("bedNumber") bedNumber: string,
+    @Request() req: any,
+  ) {
+    const shelterId = req.user?.shelterId;
+    return this.roomsService.restoreBed(roomId, bedNumber, shelterId);
+  }
+
   @Delete(":roomId/room")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

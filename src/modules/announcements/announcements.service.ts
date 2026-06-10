@@ -8,6 +8,7 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { Repository, Between, MoreThanOrEqual, LessThanOrEqual } from "typeorm";
 import { Announcement } from "./entities/announcement.entity";
 import { Shelter } from "../shelters/entities/shelter.entity";
+import { AuthUser } from "../auth/entities/auth-user.entity";
 import { CreateAnnouncementDto } from "./dto/create-announcement.dto";
 import { WhatsappAnnouncementRecipientDto } from "./dto/whatsapp-announcement-recipient.dto";
 import { UpdateAnnouncementDto } from "./dto/update-announcement.dto";
@@ -30,6 +31,8 @@ export class AnnouncementsService {
     private announcementRepo: Repository<Announcement>,
     @InjectRepository(Shelter)
     private shelterRepo: Repository<Shelter>,
+    @InjectRepository(AuthUser)
+    private authUserRepo: Repository<AuthUser>,
     private emailService: EmailService,
     private smsService: SmsService,
   ) {}
@@ -223,12 +226,30 @@ export class AnnouncementsService {
         shelters.map((s) => [s.id, { name: s.name, code: s.code }]),
       );
 
+      // Fetch creator names from auth_users in batch (createdBy = auth_users.id)
+      const createdByIds = [
+        ...new Set(announcements.map((a) => a.createdBy).filter(Boolean)),
+      ] as string[];
+      const creators = createdByIds.length
+        ? await this.authUserRepo.find({
+            where: createdByIds.map((id) => ({ id })),
+            select: ["id", "firstName", "lastName", "email"],
+          })
+        : [];
+      const creatorMap = Object.fromEntries(
+        creators.map((u) => [
+          u.id,
+          `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() || u.email || null,
+        ]),
+      );
+
       const data = announcements.map((a) => {
         const shelter = a.shelterId ? shelterMap[a.shelterId] : null;
         return {
           ...a,
           shelterName: shelter?.name ?? null,
           shelterCode: shelter?.code ?? null,
+          createdByName: a.createdBy ? (creatorMap[a.createdBy] ?? null) : null,
         };
       });
 
@@ -262,7 +283,24 @@ export class AnnouncementsService {
         });
         shelterName = shelter?.name ?? null;
       }
-      return { success: true, data: { ...announcement, shelterName } };
+
+      let createdByName: string | null = null;
+      if (announcement.createdBy) {
+        const creator = await this.authUserRepo.findOne({
+          where: { id: announcement.createdBy },
+          select: ["firstName", "lastName", "email"],
+        });
+        if (creator) {
+          createdByName =
+            `${creator.firstName ?? ""} ${creator.lastName ?? ""}`.trim() ||
+            creator.email ||
+            null;
+        }
+      }
+      return {
+        success: true,
+        data: { ...announcement, shelterName, createdByName },
+      };
     } catch (error) {
       this.logger.error(`Error fetching announcement: ${error.message}`);
       throw error;

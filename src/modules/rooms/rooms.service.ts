@@ -302,6 +302,26 @@ export class RoomsService {
     return { status: 'success', message: `Bed ${bedNumber} marked as deleted`, room };
   }
 
+  async restoreBed(roomId: string, bedNumber: string, shelterId?: string) {
+    const where: any = { id: roomId, deletedAt: IsNull() };
+    if (shelterId) where.shelterId = shelterId;
+    const room = await this.roomRepo.findOne({ where });
+    if (!room) throw new NotFoundException(`Room with ID ${roomId} not found`);
+
+    const bed = (room.beds || []).find((b: any) => b.bedNumber === bedNumber);
+    if (!bed) throw new NotFoundException(`Bed ${bedNumber} not found`);
+    if (bed.status !== 'deleted') throw new BadRequestException({ message: `Bed ${bedNumber} is not deleted.` });
+
+    // Restore the soft-deleted bed back to vacant.
+    room.beds = (room.beds || []).map((b: any) =>
+      b.bedNumber === bedNumber
+        ? { ...b, status: 'vacant', assignedUserId: null, assignedClientName: null }
+        : b,
+    );
+    await this.roomRepo.save(room);
+    return { status: 'success', message: `Bed ${bedNumber} restored`, room };
+  }
+
   async deleteRoom(roomId: string, shelterId?: string) {
     const where: any = { id: roomId, deletedAt: IsNull() };
     if (shelterId) where.shelterId = shelterId;

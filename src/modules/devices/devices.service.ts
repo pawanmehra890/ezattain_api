@@ -25,6 +25,7 @@ import {
   CompanyListScope,
   applyShelterLinkedCompanyScopeToQueryBuilder,
 } from "../../common/utils/company-scope.utils";
+import { AdminNotificationsService } from "../admin-notifications/admin-notifications.service";
 
 @Injectable()
 export class DevicesService {
@@ -42,7 +43,8 @@ export class DevicesService {
     private readonly configService: ConfigService,
     private readonly emailService: EmailService,
     private readonly planLimitsService: PlanLimitsService,
-  ) {}
+    private readonly adminNotificationsService: AdminNotificationsService,
+  ) { }
 
   private applyDeleteRequestFilter(
     qb: ReturnType<typeof this.deviceRepo.createQueryBuilder>,
@@ -633,16 +635,16 @@ export class DevicesService {
       );
     }
 
-    return {
-      message: "Device deletion request submitted successfully.",
-      requestDetails: {
-        deviceSeries: device.series,
-        deviceName: device.name,
-        shelterName: shelter.name,
-        customerId: shelter.customerId,
-        requestedAt: new Date().toISOString(),
-      },
-    };
+    await this.adminNotificationsService.notifyDeviceDeleteRequested({
+      companyId: device.companyId || shelter.companyId,
+      shelterId: device.shelterId,
+      shelterName: shelter.name,
+      deviceId: device.id,
+      deviceName: device.name,
+      deviceSeries: device.series,
+    });
+
+    return { message: 'Device deletion request submitted successfully.', requestDetails: { deviceSeries: device.series, deviceName: device.name, shelterName: shelter.name, customerId: shelter.customerId, requestedAt: new Date().toISOString() } };
   }
 
   async findDeleteRequests(

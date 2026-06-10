@@ -66,7 +66,7 @@ export class WorkOrdersService {
             workOrder.categoryId,
             shelterId,
           );
-          categoryName = (cat as any).name || null;
+          categoryName = cat.name || null;
         } catch {}
       }
 
@@ -393,7 +393,7 @@ export class WorkOrdersService {
                 updated.categoryId,
                 updated.shelterId,
               );
-              categoryName = (cat as any).name || undefined;
+              categoryName = cat.name || undefined;
             } catch {}
           }
           const woData = {
@@ -517,7 +517,7 @@ export class WorkOrdersService {
           workOrder.categoryId,
           workOrder.shelterId,
         );
-        categoryName = (cat as any).name || null;
+        categoryName = cat.name || null;
       } catch {}
     }
 

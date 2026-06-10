@@ -5,10 +5,11 @@ import {
   BadRequestException,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { Repository, IsNull, Or } from "typeorm";
+import { Repository, IsNull, In } from "typeorm";
 import { WorkOrderEmail } from "./entities/work-order-email-template.entity";
 import { CreateWorkOrderEmailDto } from "./dto/create-email-template.dto";
 import { UpdateWorkOrderEmailDto } from "./dto/update-email-template.dto";
+import { Shelter } from "../shelters/entities/shelter.entity";
 
 @Injectable()
 export class WorkOrderEmailService {
@@ -17,13 +18,15 @@ export class WorkOrderEmailService {
   constructor(
     @InjectRepository(WorkOrderEmail)
     private emailRepo: Repository<WorkOrderEmail>,
-  ) {}
+    @InjectRepository(Shelter)
+    private shelterRepo: Repository<Shelter>,
+  ) { }
 
   async create(
     createEmailDto: CreateWorkOrderEmailDto,
     shelterId: string,
     companyId?: string,
-  ) {
+  ): Promise<any> {
     if (!shelterId)
       throw new BadRequestException("Valid shelter ID is required");
     const record = this.emailRepo.create({
@@ -38,10 +41,19 @@ export class WorkOrderEmailService {
     this.logger.log(
       `Work order email created: ${saved.id} for shelter ${shelterId}`,
     );
-    return saved;
+    const shelter = await this.shelterRepo.findOne({
+      where: { id: shelterId },
+      select: ["code", "name"],
+    });
+    return {
+      ...saved,
+      shelterCode: shelter?.code ?? null,
+      facilityName: shelter?.name ?? null,
+      shelterName: shelter?.name ?? null,
+    };
   }
 
-  async findAll(userId: string, shelterId?: string) {
+  async findAll(userId: string, shelterId?: string): Promise<any> {
     //if (!shelterId) throw new BadRequestException('Valid shelter ID is required');
     let data: WorkOrderEmail[];
     let total: number;
@@ -57,10 +69,34 @@ export class WorkOrderEmailService {
       });
     }
     const active = data.filter((e) => e.isActive).length;
-    return { data, total, active, inactive: total - active };
+
+    const shelterIds = [
+      ...new Set(data.map((e) => e.shelterId).filter(Boolean)),
+    ];
+    const shelters = shelterIds.length
+      ? await this.shelterRepo.find({
+        where: { id: In(shelterIds) },
+        select: ["id", "name", "code"],
+      })
+      : [];
+    const shelterMap = new Map(
+      shelters.map((s) => [s.id, { name: s.name, code: s.code }]),
+    );
+
+    const enrichedData = data.map((e) => {
+      const shelter = e.shelterId ? shelterMap.get(e.shelterId) : null;
+      return {
+        ...e,
+        shelterCode: shelter?.code ?? null,
+        facilityName: shelter?.name ?? null,
+        shelterName: shelter?.name ?? null,
+      };
+    });
+
+    return { data: enrichedData, total, active, inactive: total - active };
   }
 
-  async findByCategoryId(shelterId: string, categoryId: string) {
+  async findByCategoryId(shelterId: string, categoryId: string): Promise<any> {
     if (!shelterId)
       throw new BadRequestException("Valid shelter ID is required");
     if (!categoryId)
@@ -70,7 +106,20 @@ export class WorkOrderEmailService {
       order: { createdAt: "DESC" },
     });
     const active = data.filter((e) => e.isActive).length;
-    return { data, total, active, inactive: total - active };
+
+    const shelter = await this.shelterRepo.findOne({
+      where: { id: shelterId },
+      select: ["code", "name"],
+    });
+
+    const enrichedData = data.map((e) => ({
+      ...e,
+      shelterCode: shelter?.code ?? null,
+      facilityName: shelter?.name ?? null,
+      shelterName: shelter?.name ?? null,
+    }));
+
+    return { data: enrichedData, total, active, inactive: total - active };
   }
 
   async findActiveEmails(shelterId: string): Promise<string[]> {
@@ -108,19 +157,30 @@ export class WorkOrderEmailService {
     return records.map((r) => r.email);
   }
 
-  async findOne(id: string, shelterId: string) {
+  async findOne(id: string, shelterId: string): Promise<any> {
     if (!shelterId)
       throw new BadRequestException("Valid shelter ID is required");
     const record = await this.emailRepo.findOne({ where: { id, shelterId } });
     if (!record) throw new NotFoundException(`Email with ID ${id} not found`);
-    return record;
+
+    const shelter = await this.shelterRepo.findOne({
+      where: { id: shelterId },
+      select: ["code", "name"],
+    });
+
+    return {
+      ...record,
+      shelterCode: shelter?.code ?? null,
+      facilityName: shelter?.name ?? null,
+      shelterName: shelter?.name ?? null,
+    };
   }
 
   async update(
     id: string,
     updateEmailDto: UpdateWorkOrderEmailDto,
     shelterId: string,
-  ) {
+  ): Promise<any> {
     if (!shelterId)
       throw new BadRequestException("Valid shelter ID is required");
     const record = await this.emailRepo.findOne({ where: { id, shelterId } });
@@ -137,7 +197,16 @@ export class WorkOrderEmailService {
     }
     const updated = await this.emailRepo.save(record);
     this.logger.log(`Work order email updated: ${id}`);
-    return updated;
+    const shelter = await this.shelterRepo.findOne({
+      where: { id: shelterId },
+      select: ["code", "name"],
+    });
+    return {
+      ...updated,
+      shelterCode: shelter?.code ?? null,
+      facilityName: shelter?.name ?? null,
+      shelterName: shelter?.name ?? null,
+    };
   }
 
   async remove(id: string, shelterId: string) {

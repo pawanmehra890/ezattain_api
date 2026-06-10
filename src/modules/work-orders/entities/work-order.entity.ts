@@ -4,11 +4,11 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-} from 'typeorm';
+} from "typeorm";
 
-@Entity('work_orders')
+@Entity("work_orders")
 export class WorkOrder {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Column({ nullable: true, unique: true })
@@ -26,7 +26,7 @@ export class WorkOrder {
   @Column()
   title: string;
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   floor?: number;
 
   @Column({ nullable: true })
@@ -41,31 +41,31 @@ export class WorkOrder {
   @Column({ nullable: true })
   categoryId?: string;
 
-  @Column({ type: 'timestamptz' })
+  @Column({ type: "timestamptz" })
   requestDate: Date;
 
-  @Column({ nullable: true, type: 'text' })
+  @Column({ nullable: true, type: "text" })
   description?: string;
 
   @Column({ nullable: true })
   workCompletedBy?: string;
 
-  @Column({ nullable: true, type: 'timestamptz' })
+  @Column({ nullable: true, type: "timestamptz" })
   completedDate?: Date;
 
   @Column({ default: false })
   completedWorkInspected: boolean;
 
-  @Column({ nullable: true, type: 'timestamptz' })
+  @Column({ nullable: true, type: "timestamptz" })
   completedWorkInspectedDate?: Date;
 
   @Column()
   shelterId: string;
 
-  @Column({ nullable: true, name: 'company_id' })
+  @Column({ nullable: true, name: "company_id" })
   companyId?: string;
 
-  @Column({ default: 'pending' })
+  @Column({ default: "pending" })
   status: string;
 
   @Column({ nullable: true })

@@ -1,9 +1,9 @@
-import { Module } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
+import { Module } from "@nestjs/common";
+import { ConfigModule, ConfigService } from "@nestjs/config";
 // import { MongooseModule } from '@nestjs/mongoose';
-import { APP_GUARD } from '@nestjs/core';
-import { AppController } from './app.controller';
-import { AppService } from './app.service';
+import { APP_GUARD } from "@nestjs/core";
+import { AppController } from "./app.controller";
+import { AppService } from "./app.service";
 // import { getDatabaseConfig } from './config/database.config';
 import { AuthModule } from './modules/auth/auth.module';
 import { RoomsModule } from './modules/rooms/rooms.module';
@@ -40,7 +40,7 @@ import { AdminNotificationsModule } from './modules/admin-notifications/admin-no
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: '.env',
+      envFilePath: ".env",
     }),
     // MongooseModule.forRootAsync({
     //   useFactory: getDatabaseConfig,
@@ -48,17 +48,17 @@ import { AdminNotificationsModule } from './modules/admin-notifications/admin-no
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       useFactory: (config: ConfigService) => ({
-        type: 'postgres',
-        host: config.get<string>('DB_HOST'),
-        port: parseInt(config.get<string>('DB_PORT') || '5432', 10),
-        username: config.get<string>('DB_USERNAME'),
-        password: config.get<string>('DB_PASSWORD'),
-        database: config.get<string>('DB_NAME'),
-        entities: [__dirname + '/**/*.entity.{js,ts}'],
+        type: "postgres",
+        host: config.get<string>("DB_HOST"),
+        port: parseInt(config.get<string>("DB_PORT") || "5432", 10),
+        username: config.get<string>("DB_USERNAME"),
+        password: config.get<string>("DB_PASSWORD"),
+        database: config.get<string>("DB_NAME"),
+        entities: [__dirname + "/**/*.entity.{js,ts}"],
         // DB_SYNC=true runs ALTER on all tables — requires DB user to OWN every table (e.g. shelters).
         // Use scripts/*.sql for schema changes when the app user is not the table owner (common on MAMP).
-        synchronize: config.get('DB_SYNC') === 'true',
-        uuidExtension: 'pgcrypto',
+        synchronize: config.get("DB_SYNC") === "true",
+        uuidExtension: "pgcrypto",
       }),
       inject: [ConfigService],
     }),
@@ -101,4 +101,4 @@ import { AdminNotificationsModule } from './modules/admin-notifications/admin-no
     },
   ],
 })
-export class AppModule { }
+export class AppModule {}

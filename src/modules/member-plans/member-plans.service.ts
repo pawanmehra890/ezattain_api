@@ -1,15 +1,20 @@
-import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
-import { MemberPlan } from './entities/member-plan.entity';
-import { PlanSubscription } from './entities/plan-subscription.entity';
-import { PlanFeature } from './entities/plan-feature.entity';
-import { AuthUser } from '../auth/entities/auth-user.entity';
-import { Shelter } from '../shelters/entities/shelter.entity';
-import { CreateMemberPlanDto } from './dto/create-member-plan.dto';
-import { UpdateMemberPlanDto } from './dto/update-member-plan.dto';
-import { CreateSubscriptionDto } from './dto/create-subscription.dto';
-import { CreatePlanFeatureDto } from './dto/create-plan-feature.dto';
+import {
+  Injectable,
+  NotFoundException,
+  ConflictException,
+  ForbiddenException,
+} from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { In, Repository } from "typeorm";
+import { MemberPlan } from "./entities/member-plan.entity";
+import { PlanSubscription } from "./entities/plan-subscription.entity";
+import { PlanFeature } from "./entities/plan-feature.entity";
+import { AuthUser } from "../auth/entities/auth-user.entity";
+import { Shelter } from "../shelters/entities/shelter.entity";
+import { CreateMemberPlanDto } from "./dto/create-member-plan.dto";
+import { UpdateMemberPlanDto } from "./dto/update-member-plan.dto";
+import { CreateSubscriptionDto } from "./dto/create-subscription.dto";
+import { CreatePlanFeatureDto } from "./dto/create-plan-feature.dto";
 
 @Injectable()
 export class MemberPlansService {
@@ -37,12 +42,14 @@ export class MemberPlansService {
   async findAllPlans() {
     const plans = await this.planRepo.find({
       where: { isDeleted: false },
-      order: { createdAt: 'ASC' },
+      order: { createdAt: "ASC" },
     });
     // attach subscriber count
     const enriched = await Promise.all(
       plans.map(async (p) => {
-        const subscribers = await this.subRepo.count({ where: { planId: p.id, isDeleted: false as boolean } });
+        const subscribers = await this.subRepo.count({
+          where: { planId: p.id, isDeleted: false as boolean },
+        });
         return { ...p, price: Number(p.price), subscribers };
       }),
     );
@@ -52,7 +59,7 @@ export class MemberPlansService {
   async findActivePlansForCompany() {
     const plans = await this.planRepo.find({
       where: { isDeleted: false, isActive: true },
-      order: { price: 'ASC' },
+      order: { price: "ASC" },
     });
     return plans.map((p) => ({ ...p, price: Number(p.price) }));
   }
@@ -61,24 +68,26 @@ export class MemberPlansService {
     const sub = await this.findCompanySubscriptionRecord(companyId);
     if (!sub?.planId) return null;
     if (sub.plan && !sub.plan.isDeleted) return sub.plan;
-    return this.planRepo.findOne({ where: { id: sub.planId, isDeleted: false } });
+    return this.planRepo.findOne({
+      where: { id: sub.planId, isDeleted: false },
+    });
   }
 
   private async findCompanySubscriptionRecord(userId: string) {
     let sub = await this.subRepo.findOne({
       where: { companyId: userId, isDeleted: false },
-      order: { createdAt: 'DESC' },
+      order: { createdAt: "DESC" },
     });
 
     if (!sub) {
       const shelter = await this.shelterRepo.findOne({
         where: { companyId: userId, isDeleted: false },
-        order: { createdAt: 'ASC' },
+        order: { createdAt: "ASC" },
       });
       if (shelter) {
         sub = await this.subRepo.findOne({
           where: { shelterId: shelter.id, isDeleted: false },
-          order: { createdAt: 'DESC' },
+          order: { createdAt: "DESC" },
         });
       }
     }
@@ -87,12 +96,23 @@ export class MemberPlansService {
   }
 
   async getCompanySubscription(userId: string) {
-    const user = await this.userRepo.findOne({ where: { id: userId, role: 'company', isActive: true } });
-    if (!user) throw new ForbiddenException('Only active company accounts can view subscription');
+    const user = await this.userRepo.findOne({
+      where: { id: userId, role: "company", isActive: true },
+    });
+    if (!user)
+      throw new ForbiddenException(
+        "Only active company accounts can view subscription",
+      );
 
     const sub = await this.findCompanySubscriptionRecord(userId);
     if (!sub) {
-      return { hasPlan: user.hasPlan, planId: null, planName: null, status: null, startDate: null };
+      return {
+        hasPlan: user.hasPlan,
+        planId: null,
+        planName: null,
+        status: null,
+        startDate: null,
+      };
     }
 
     return {
@@ -105,13 +125,18 @@ export class MemberPlansService {
   }
 
   async getCompanySubscriptionHistory(userId: string) {
-    const user = await this.userRepo.findOne({ where: { id: userId, role: 'company', isActive: true } });
-    if (!user) throw new ForbiddenException('Only active company accounts can view subscription history');
+    const user = await this.userRepo.findOne({
+      where: { id: userId, role: "company", isActive: true },
+    });
+    if (!user)
+      throw new ForbiddenException(
+        "Only active company accounts can view subscription history",
+      );
 
     let subs = await this.subRepo.find({
       where: { companyId: userId },
-      relations: ['plan'],
-      order: { createdAt: 'DESC' },
+      relations: ["plan"],
+      order: { createdAt: "DESC" },
     });
 
     if (subs.length === 0) {
@@ -122,8 +147,8 @@ export class MemberPlansService {
       if (shelterIds.length > 0) {
         subs = await this.subRepo.find({
           where: shelterIds.map((shelterId) => ({ shelterId })),
-          relations: ['plan'],
-          order: { createdAt: 'DESC' },
+          relations: ["plan"],
+          order: { createdAt: "DESC" },
         });
       }
     }
@@ -144,16 +169,23 @@ export class MemberPlansService {
   }
 
   async subscribeCompany(userId: string, planId: string) {
-    const user = await this.userRepo.findOne({ where: { id: userId, role: 'company', isActive: true } });
-    if (!user) throw new ForbiddenException('Only active company accounts can subscribe to a plan');
+    const user = await this.userRepo.findOne({
+      where: { id: userId, role: "company", isActive: true },
+    });
+    if (!user)
+      throw new ForbiddenException(
+        "Only active company accounts can subscribe to a plan",
+      );
 
-    const plan = await this.planRepo.findOne({ where: { id: planId, isDeleted: false, isActive: true } });
+    const plan = await this.planRepo.findOne({
+      where: { id: planId, isDeleted: false, isActive: true },
+    });
     if (!plan) throw new NotFoundException(`Active plan ${planId} not found`);
 
     if (user.hasPlan) {
       const existing = await this.findCompanySubscriptionRecord(userId);
       return {
-        message: 'Plan already selected',
+        message: "Plan already selected",
         hasPlan: true,
         planId: existing?.planId ?? planId,
         planName: existing?.plan?.name,
@@ -165,21 +197,23 @@ export class MemberPlansService {
 
     const shelter = await this.shelterRepo.findOne({
       where: { companyId: userId, isDeleted: false },
-      order: { createdAt: 'ASC' },
+      order: { createdAt: "ASC" },
     });
 
     const startDate = new Date().toISOString().slice(0, 10);
-    await this.subRepo.save(this.subRepo.create({
-      companyId: userId,
-      shelterId: shelter?.id,
-      shelterName: shelter?.name,
-      planId: plan.id,
-      status: 'trial',
-      startDate,
-    }));
+    await this.subRepo.save(
+      this.subRepo.create({
+        companyId: userId,
+        shelterId: shelter?.id,
+        shelterName: shelter?.name,
+        planId: plan.id,
+        status: "trial",
+        startDate,
+      }),
+    );
 
     return {
-      message: 'Plan subscribed successfully',
+      message: "Plan subscribed successfully",
       hasPlan: true,
       planId: plan.id,
       planName: plan.name,
@@ -187,13 +221,17 @@ export class MemberPlansService {
   }
 
   async findOnePlan(id: string) {
-    const plan = await this.planRepo.findOne({ where: { id, isDeleted: false } });
+    const plan = await this.planRepo.findOne({
+      where: { id, isDeleted: false },
+    });
     if (!plan) throw new NotFoundException(`Plan ${id} not found`);
     return { ...plan, price: Number(plan.price) };
   }
 
   async updatePlan(id: string, dto: UpdateMemberPlanDto) {
-    const plan = await this.planRepo.findOne({ where: { id, isDeleted: false } });
+    const plan = await this.planRepo.findOne({
+      where: { id, isDeleted: false },
+    });
     if (!plan) throw new NotFoundException(`Plan ${id} not found`);
     Object.assign(plan, dto);
     const saved = await this.planRepo.save(plan);
@@ -205,7 +243,7 @@ export class MemberPlansService {
     plan.isDeleted = true;
     plan.isActive = false;
     await this.planRepo.save(plan);
-    return { message: 'Plan deleted' };
+    return { message: "Plan deleted" };
   }
 
   // ── Subscriptions ────────────────────────────────────────────────────────
@@ -216,27 +254,35 @@ export class MemberPlansService {
     // When assigning to a company, enforce same-plan / no-downgrade rules against the current live subscription.
     if (dto.companyId) {
       const current = await this.subRepo.findOne({
-        where: { companyId: dto.companyId, status: In(['active', 'trial']), isDeleted: false },
-        order: { createdAt: 'DESC' },
+        where: {
+          companyId: dto.companyId,
+          status: In(["active", "trial"]),
+          isDeleted: false,
+        },
+        order: { createdAt: "DESC" },
       });
 
       if (current) {
         if (current.planId === dto.planId) {
-          throw new ConflictException('This company already has an active subscription to this plan.');
+          throw new ConflictException(
+            "This company already has an active subscription to this plan.",
+          );
         }
 
-        const currentPlan = current.plan ?? await this.planRepo.findOne({ where: { id: current.planId } });
+        const currentPlan =
+          current.plan ??
+          (await this.planRepo.findOne({ where: { id: current.planId } }));
         const currentPrice = Number(currentPlan?.price ?? 0);
         const newPrice = Number(plan.price ?? 0);
 
         if (newPrice < currentPrice) {
           throw new ConflictException(
-            `Cannot downgrade. The company is already on the "${currentPlan?.name ?? 'current'}" plan ($${currentPrice}). Only upgrades to a higher-priced plan are allowed.`,
+            `Cannot downgrade. The company is already on the "${currentPlan?.name ?? "current"}" plan ($${currentPrice}). Only upgrades to a higher-priced plan are allowed.`,
           );
         }
 
         // Upgrade — cancel the existing live subscription before creating the new one.
-        current.status = 'cancelled';
+        current.status = "cancelled";
         await this.subRepo.save(current);
       }
     }
@@ -248,7 +294,10 @@ export class MemberPlansService {
 
     // Mark the company as having a plan so usage limits apply and it can't double-subscribe.
     if (dto.companyId) {
-      await this.userRepo.update({ id: dto.companyId, role: 'company' }, { hasPlan: true });
+      await this.userRepo.update(
+        { id: dto.companyId, role: "company" },
+        { hasPlan: true },
+      );
     }
 
     return saved;
@@ -257,11 +306,14 @@ export class MemberPlansService {
   async findAllSubscriptions() {
     return this.subRepo.find({
       where: { isDeleted: false },
-      order: { createdAt: 'DESC' },
+      order: { createdAt: "DESC" },
     });
   }
 
-  async updateSubscription(id: string, dto: Partial<CreateSubscriptionDto> & { status?: string }) {
+  async updateSubscription(
+    id: string,
+    dto: Partial<CreateSubscriptionDto> & { status?: string },
+  ) {
     const sub = await this.subRepo.findOne({ where: { id, isDeleted: false } });
     if (!sub) throw new NotFoundException(`Subscription ${id} not found`);
     Object.assign(sub, dto);
@@ -273,7 +325,7 @@ export class MemberPlansService {
     if (!sub) throw new NotFoundException(`Subscription ${id} not found`);
     sub.isDeleted = true;
     await this.subRepo.save(sub);
-    return { message: 'Subscription deleted' };
+    return { message: "Subscription deleted" };
   }
 
   // ── Dashboard stats ──────────────────────────────────────────────────────
@@ -281,18 +333,25 @@ export class MemberPlansService {
   async getStats() {
     const plans = await this.findAllPlans();
     const subs = await this.subRepo.find({ where: { isDeleted: false } });
-    const totalMRR = plans.reduce((sum, p) => sum + Number(p.price) * (p as any).subscribers, 0);
+    const totalMRR = plans.reduce(
+      (sum, p) => sum + Number(p.price) * (p as any).subscribers,
+      0,
+    );
     const totalSubscribers = subs.length;
     const activePlans = plans.filter((p) => p.isActive).length;
-    const avgRevPerUser = totalSubscribers > 0 ? Math.round(totalMRR / totalSubscribers) : 0;
+    const avgRevPerUser =
+      totalSubscribers > 0 ? Math.round(totalMRR / totalSubscribers) : 0;
     return { totalMRR, totalSubscribers, activePlans, avgRevPerUser };
   }
 
   // ── Master Feature CRUD ──────────────────────────────────────────────────
 
   async createFeature(dto: CreatePlanFeatureDto) {
-    const existing = await this.featureRepo.findOne({ where: { name: dto.name, isDeleted: false } });
-    if (existing) throw new ConflictException(`Feature "${dto.name}" already exists`);
+    const existing = await this.featureRepo.findOne({
+      where: { name: dto.name, isDeleted: false },
+    });
+    if (existing)
+      throw new ConflictException(`Feature "${dto.name}" already exists`);
     const feature = this.featureRepo.create(dto);
     return this.featureRepo.save(feature);
   }
@@ -300,23 +359,27 @@ export class MemberPlansService {
   async findAllFeatures() {
     return this.featureRepo.find({
       where: { isDeleted: false },
-      order: { createdAt: 'ASC' },
+      order: { createdAt: "ASC" },
     });
   }
 
   async updateFeature(id: string, dto: Partial<CreatePlanFeatureDto>) {
-    const feature = await this.featureRepo.findOne({ where: { id, isDeleted: false } });
+    const feature = await this.featureRepo.findOne({
+      where: { id, isDeleted: false },
+    });
     if (!feature) throw new NotFoundException(`Feature ${id} not found`);
     Object.assign(feature, dto);
     return this.featureRepo.save(feature);
   }
 
   async deleteFeature(id: string) {
-    const feature = await this.featureRepo.findOne({ where: { id, isDeleted: false } });
+    const feature = await this.featureRepo.findOne({
+      where: { id, isDeleted: false },
+    });
     if (!feature) throw new NotFoundException(`Feature ${id} not found`);
     feature.isDeleted = true;
     feature.isActive = false;
     await this.featureRepo.save(feature);
-    return { message: 'Feature deleted' };
+    return { message: "Feature deleted" };
   }
 }

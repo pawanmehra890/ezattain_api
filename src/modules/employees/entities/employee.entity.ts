@@ -5,12 +5,12 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   Index,
-} from 'typeorm';
+} from "typeorm";
 
-@Entity('employees')
-@Index(['phone', 'countryCode', 'shelterId'], { unique: true })
+@Entity("employees")
+@Index(["phone", "countryCode", "shelterId"], { unique: true })
 export class Employee {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Column()
@@ -23,32 +23,32 @@ export class Employee {
   @Column()
   phone: string;
 
-  @Column({ nullable: true, name: 'country_code', default: '+1' })
+  @Column({ nullable: true, name: "country_code", default: "+1" })
   countryCode?: string;
 
   @Column({ nullable: true })
   department?: string;
 
-  @Column({ nullable: true, type: 'text' })
+  @Column({ nullable: true, type: "text" })
   profilePicture?: string;
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   sex?: number;
 
   @Column({ nullable: true })
   shelterId: string;
 
   /** Company that owns this employee's shelter (denormalised for fast company-scoped queries) */
-  @Column({ nullable: true, name: 'company_id' })
+  @Column({ nullable: true, name: "company_id" })
   companyId?: string;
 
-  @Column({ default: 'active' })
+  @Column({ default: "active" })
   status: string;
 
   @Column({ nullable: true })
   password?: string;
 
-  @Column({ default: 'staff' })
+  @Column({ default: "staff" })
   role: string;
 
   @Column({ default: true })
@@ -70,7 +70,7 @@ export class Employee {
   @Column({ nullable: true })
   mobileNumber?: string;
 
-  @Column({ nullable: true, name: 'mobile_country_code', default: '+1' })
+  @Column({ nullable: true, name: "mobile_country_code", default: "+1" })
   mobileCountryCode?: string;
 
   @CreateDateColumn()

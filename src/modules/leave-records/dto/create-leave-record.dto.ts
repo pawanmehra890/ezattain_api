@@ -1,4 +1,11 @@
-import { IsNumber, IsString, IsOptional, IsNotEmpty, IsBoolean, IsArray } from 'class-validator';
+import {
+  IsNumber,
+  IsString,
+  IsOptional,
+  IsNotEmpty,
+  IsBoolean,
+  IsArray,
+} from "class-validator";
 
 export class CreateLeaveRecordDto {
   @IsNumber()
@@ -141,4 +148,3 @@ export class CreateLeaveRecordDto {
   @IsOptional()
   rightTime?: boolean;
 }
-

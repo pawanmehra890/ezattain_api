@@ -4,17 +4,17 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-} from 'typeorm';
+} from "typeorm";
 
-@Entity('work_order_categories')
+@Entity("work_order_categories")
 export class WorkOrderCategory {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Column()
   name: string;
 
-  @Column({ nullable: true, type: 'text' })
+  @Column({ nullable: true, type: "text" })
   description?: string;
 
   @Column({ default: true })
@@ -23,7 +23,7 @@ export class WorkOrderCategory {
   @Column()
   shelterId: string;
 
-  @Column({ nullable: true, name: 'company_id' })
+  @Column({ nullable: true, name: "company_id" })
   companyId?: string;
 
   @CreateDateColumn()

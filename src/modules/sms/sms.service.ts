@@ -1,6 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import Zavudev from '@zavudev/sdk';
+import { Injectable, Logger } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import Zavudev from "@zavudev/sdk";
 
 @Injectable()
 export class SmsService {
@@ -8,22 +8,22 @@ export class SmsService {
   private readonly zavu: Zavudev | null;
 
   constructor(private readonly configService: ConfigService) {
-    const apiKey = this.configService.get<string>('ZAVU_API_KEY');
+    const apiKey = this.configService.get<string>("ZAVU_API_KEY");
     this.zavu = apiKey ? new Zavudev({ apiKey }) : null;
     if (!this.zavu) {
-      this.logger.warn('ZAVU_API_KEY not set — SMS will log to console only');
+      this.logger.warn("ZAVU_API_KEY not set — SMS will log to console only");
     }
   }
 
   private toE164(phone: string): string {
     const trimmed = phone.trim();
-    if (trimmed.startsWith('+')) {
-      const digits = trimmed.replace(/\D/g, '');
+    if (trimmed.startsWith("+")) {
+      const digits = trimmed.replace(/\D/g, "");
       return digits ? `+${digits}` : trimmed;
     }
-    const digits = trimmed.replace(/\D/g, '');
+    const digits = trimmed.replace(/\D/g, "");
     if (!digits) return trimmed;
-    if (digits.length === 11 && digits.startsWith('1')) {
+    if (digits.length === 11 && digits.startsWith("1")) {
       return `+${digits}`;
     }
     if (digits.length === 10) {
@@ -45,26 +45,39 @@ export class SmsService {
   private buildLoginOtpMessage(otp: string): string {
     return [
       `Your EzAttain Verification Code is: ${otp}`,
-      '',
-      'This code will expire in 2 minutes for your security purposes.',
-      'Please do not share this code with anyone.',
-    ].join('\n');
+      "",
+      "This code will expire in 2 minutes for your security purposes.",
+      "Please do not share this code with anyone.",
+    ].join("\n");
   }
 
-  async sendLoginOtp(to: string, otp: string): Promise<{ success: boolean; error?: string }> {
+  async sendLoginOtp(
+    to: string,
+    otp: string,
+  ): Promise<{ success: boolean; error?: string }> {
     const text = this.buildLoginOtpMessage(otp);
-    return this.sendSms(to, text, { skipIndian: true, logPrefix: 'Login OTP SMS' });
+    return this.sendSms(to, text, {
+      skipIndian: true,
+      logPrefix: "Login OTP SMS",
+    });
   }
 
-  async sendAnnouncement(to: string, text: string): Promise<{ success: boolean; error?: string }> {
-    return this.sendSms(to, text, { skipIndian: false, logPrefix: 'Announcement SMS', channel: 'sms' });
+  async sendAnnouncement(
+    to: string,
+    text: string,
+  ): Promise<{ success: boolean; error?: string }> {
+    return this.sendSms(to, text, {
+      skipIndian: false,
+      logPrefix: "Announcement SMS",
+      channel: "sms",
+    });
   }
 
   /** WhatsApp template body variables must be single-line and within Meta limits. */
   private sanitizeWhatsappTemplateVar(value: string, maxLen = 1024): string {
-    return (value || '')
-      .replace(/[\r\n\t]+/g, ' ')
-      .replace(/\s{2,}/g, ' ')
+    return (value || "")
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/\s{2,}/g, " ")
       .trim()
       .slice(0, maxLen);
   }
@@ -74,19 +87,26 @@ export class SmsService {
     maxAttempts = 6,
     delayMs = 2000,
   ): Promise<string> {
-    if (!this.zavu) return 'delivered';
+    if (!this.zavu) return "delivered";
 
-    let status = 'queued';
+    let status = "queued";
     for (let i = 0; i < maxAttempts; i++) {
       await new Promise((resolve) => setTimeout(resolve, delayMs));
       try {
         const check = await this.zavu.messages.retrieve(messageId);
         status = check?.message?.status || status;
-        if (status === 'delivered' || status === 'read' || status === 'failed' || status === 'undelivered') {
+        if (
+          status === "delivered" ||
+          status === "read" ||
+          status === "failed" ||
+          status === "undelivered"
+        ) {
           return status;
         }
       } catch (err) {
-        this.logger.warn(`Could not poll WhatsApp message ${messageId}: ${err?.message || err}`);
+        this.logger.warn(
+          `Could not poll WhatsApp message ${messageId}: ${err?.message || err}`,
+        );
         return status;
       }
     }
@@ -100,71 +120,95 @@ export class SmsService {
    */
   async sendWhatsappAnnouncement(
     to: string,
-    params: { recipientName: string; facilityName: string; message: string; companyName: string },
-  ): Promise<{ success: boolean; status?: string; messageId?: string; error?: string }> {
-    const sender = this.configService.get<string>('ZAVU_SENDER') || 'kd75n4bn3yntmjxwftgvxwz5nh873shv';
+    params: {
+      recipientName: string;
+      facilityName: string;
+      message: string;
+      companyName: string;
+    },
+  ): Promise<{
+    success: boolean;
+    status?: string;
+    messageId?: string;
+    error?: string;
+  }> {
+    const sender =
+      this.configService.get<string>("ZAVU_SENDER") ||
+      "kd75n4bn3yntmjxwftgvxwz5nh873shv";
     const utilityTemplateId = this.configService.get<string>(
-      'ZAVU_WHATSAPP_ANNOUNCEMENT_UTILITY_TEMPLATE_ID',
+      "ZAVU_WHATSAPP_ANNOUNCEMENT_UTILITY_TEMPLATE_ID",
     );
     const marketingTemplateId =
-      this.configService.get<string>('ZAVU_WHATSAPP_ANNOUNCEMENT_TEMPLATE_ID') ||
-      'ks742yv682nm1s7ggwehk8wjb5880a5t';
+      this.configService.get<string>(
+        "ZAVU_WHATSAPP_ANNOUNCEMENT_TEMPLATE_ID",
+      ) || "ks742yv682nm1s7ggwehk8wjb5880a5t";
     const templateId = utilityTemplateId || marketingTemplateId;
     const recipient = this.toE164(to);
     const templateVariables = {
-      '1': this.sanitizeWhatsappTemplateVar(params.recipientName, 100),
-      '2': this.sanitizeWhatsappTemplateVar(params.facilityName, 200),
-      '3': this.sanitizeWhatsappTemplateVar(params.message, 1024),
-      '4': this.sanitizeWhatsappTemplateVar(params.companyName, 100),
+      "1": this.sanitizeWhatsappTemplateVar(params.recipientName, 100),
+      "2": this.sanitizeWhatsappTemplateVar(params.facilityName, 200),
+      "3": this.sanitizeWhatsappTemplateVar(params.message, 1024),
+      "4": this.sanitizeWhatsappTemplateVar(params.companyName, 100),
     };
 
     if (!this.zavu) {
       this.logger.log(
-        `📱 DEMO WhatsApp announcement to ${recipient}: ${templateVariables['1']} @ ${templateVariables['2']}`,
+        `📱 DEMO WhatsApp announcement to ${recipient}: ${templateVariables["1"]} @ ${templateVariables["2"]}`,
       );
-      return { success: true, status: 'delivered' };
+      return { success: true, status: "delivered" };
     }
 
     try {
       const { message } = await this.zavu.messages.send(
         {
           to: recipient,
-          channel: 'whatsapp',
-          messageType: 'template',
+          channel: "whatsapp",
+          messageType: "template",
           content: {
             templateId,
             templateVariables,
           } as any,
         },
         {
-          headers: { 'Zavu-Sender': sender },
+          headers: { "Zavu-Sender": sender },
         },
       );
 
       const messageId = message?.id;
       if (!messageId) {
-        return { success: false, error: 'No message id returned from WhatsApp provider' };
+        return {
+          success: false,
+          error: "No message id returned from WhatsApp provider",
+        };
       }
 
       const finalStatus = await this.waitForMessageDelivery(messageId);
-      if (finalStatus === 'delivered' || finalStatus === 'read') {
-        this.logger.log(`Announcement WhatsApp delivered to ${recipient} (${finalStatus})`);
+      if (finalStatus === "delivered" || finalStatus === "read") {
+        this.logger.log(
+          `Announcement WhatsApp delivered to ${recipient} (${finalStatus})`,
+        );
         return { success: true, status: finalStatus, messageId };
       }
 
-      if (finalStatus === 'failed' || finalStatus === 'undelivered') {
+      if (finalStatus === "failed" || finalStatus === "undelivered") {
         const err = utilityTemplateId
-          ? 'WhatsApp delivery failed. Check that the UTILITY announcement template is approved in Zavu/Meta.'
-          : 'WhatsApp delivery failed. The announcement template is MARKETING — recipients need marketing opt-in on WhatsApp. Set ZAVU_WHATSAPP_ANNOUNCEMENT_UTILITY_TEMPLATE_ID to an approved UTILITY template, or enable SMS as well.';
-        this.logger.warn(`WhatsApp announcement not delivered to ${recipient}: ${finalStatus}`);
+          ? "WhatsApp delivery failed. Check that the UTILITY announcement template is approved in Zavu/Meta."
+          : "WhatsApp delivery failed. The announcement template is MARKETING — recipients need marketing opt-in on WhatsApp. Set ZAVU_WHATSAPP_ANNOUNCEMENT_UTILITY_TEMPLATE_ID to an approved UTILITY template, or enable SMS as well.";
+        this.logger.warn(
+          `WhatsApp announcement not delivered to ${recipient}: ${finalStatus}`,
+        );
         return { success: false, status: finalStatus, messageId, error: err };
       }
 
       // Still queued after polling — treat as accepted by provider
-      this.logger.log(`Announcement WhatsApp queued for ${recipient} (status: ${finalStatus})`);
+      this.logger.log(
+        `Announcement WhatsApp queued for ${recipient} (status: ${finalStatus})`,
+      );
       return { success: true, status: finalStatus, messageId };
     } catch (error) {
-      this.logger.error(`❌ WhatsApp announcement send failed: ${error.message}`);
+      this.logger.error(
+        `❌ WhatsApp announcement send failed: ${error.message}`,
+      );
       return { success: false, error: error.message };
     }
   }
@@ -173,10 +217,16 @@ export class SmsService {
    * Send a one-time code over WhatsApp using the configured OTP template.
    * The OTP is passed as template variable {{1}}.
    */
-  async sendWhatsappOtp(to: string, otp: string): Promise<{ success: boolean; error?: string }> {
-    const sender = this.configService.get<string>('ZAVU_SENDER') || 'kd75n4bn3yntmjxwftgvxwz5nh873shv';
+  async sendWhatsappOtp(
+    to: string,
+    otp: string,
+  ): Promise<{ success: boolean; error?: string }> {
+    const sender =
+      this.configService.get<string>("ZAVU_SENDER") ||
+      "kd75n4bn3yntmjxwftgvxwz5nh873shv";
     const templateId =
-      this.configService.get<string>('ZAVU_WHATSAPP_OTP_TEMPLATE_ID') || 'ks7570m15pt9r4pampe41cz0w987mprc';
+      this.configService.get<string>("ZAVU_WHATSAPP_OTP_TEMPLATE_ID") ||
+      "ks7570m15pt9r4pampe41cz0w987mprc";
     const recipient = this.toE164(to);
 
     if (!this.zavu) {
@@ -188,18 +238,18 @@ export class SmsService {
       await this.zavu.messages.send(
         {
           to: recipient,
-          channel: 'whatsapp',
-          messageType: 'template',
+          channel: "whatsapp",
+          messageType: "template",
           // Authentication templates carry the OTP in both the body variable {{1}}
           // and the copy-code (URL) button parameter at index 0.
           content: {
             templateId,
-            templateVariables: { '1': otp },
-            templateButtonVariables: { '0': otp },
+            templateVariables: { "1": otp },
+            templateButtonVariables: { "0": otp },
           } as any,
         },
         {
-          headers: { 'Zavu-Sender': sender },
+          headers: { "Zavu-Sender": sender },
         },
       );
       this.logger.log(`WhatsApp OTP sent to ${recipient}`);
@@ -213,16 +263,24 @@ export class SmsService {
   private async sendSms(
     to: string,
     text: string,
-    options: { skipIndian: boolean; logPrefix: string; channel?: 'sms' | 'sms_oneway' },
+    options: {
+      skipIndian: boolean;
+      logPrefix: string;
+      channel?: "sms" | "sms_oneway";
+    },
   ): Promise<{ success: boolean; error?: string }> {
-    const sender = this.configService.get<string>('ZAVU_SENDER') || 'kd75n4bn3yntmjxwftgvxwz5nh873shv';
+    const sender =
+      this.configService.get<string>("ZAVU_SENDER") ||
+      "kd75n4bn3yntmjxwftgvxwz5nh873shv";
     const recipient = this.toE164(to);
 
     if (options.skipIndian) {
       const skipIndian =
-        this.configService.get<string>('ZAVU_SKIP_SMS_FOR_INDIAN') !== 'false';
+        this.configService.get<string>("ZAVU_SKIP_SMS_FOR_INDIAN") !== "false";
       if (skipIndian && this.isIndianPhone(recipient)) {
-        this.logger.log(`📱 SMS skipped for Indian number ${recipient} (temp).`);
+        this.logger.log(
+          `📱 SMS skipped for Indian number ${recipient} (temp).`,
+        );
         return { success: true };
       }
     }
@@ -233,7 +291,8 @@ export class SmsService {
     }
 
     try {
-      const channel = options.channel ?? (this.isUSPhone(recipient) ? 'sms' : 'sms_oneway');
+      const channel =
+        options.channel ?? (this.isUSPhone(recipient) ? "sms" : "sms_oneway");
       await this.zavu.messages.send(
         {
           to: recipient,
@@ -241,10 +300,12 @@ export class SmsService {
           text,
         },
         {
-          headers: { 'Zavu-Sender': sender },
+          headers: { "Zavu-Sender": sender },
         },
       );
-      this.logger.log(`${options.logPrefix} sent to-- ${recipient} via ${channel}`);
+      this.logger.log(
+        `${options.logPrefix} sent to-- ${recipient} via ${channel}`,
+      );
       return { success: true };
     } catch (error) {
       this.logger.error(`❌ SMS send failed: ${error.message}`);

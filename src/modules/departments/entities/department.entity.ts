@@ -7,16 +7,16 @@ import {
   Unique,
   ManyToOne,
   JoinColumn,
-} from 'typeorm';
-import { AuthUser } from '../../auth/entities/auth-user.entity';
+} from "typeorm";
+import { AuthUser } from "../../auth/entities/auth-user.entity";
 
-@Entity('departments')
-@Unique('UQ_department_customer', ['customerId', 'departmentId'])
+@Entity("departments")
+@Unique("UQ_department_customer", ["customerId", "departmentId"])
 export class Department {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   departmentId?: number; // original 'id' from YUNATT
 
   @Column()
@@ -37,20 +37,24 @@ export class Department {
   @Column({ nullable: true })
   remark?: string;
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   parentId?: number;
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   customerId?: number;
 
   @Column({ nullable: true })
   shelterId?: string;
 
-  @Column({ nullable: true, name: 'company_id' })
+  @Column({ nullable: true, name: "company_id" })
   companyId?: string;
 
-  @ManyToOne(() => AuthUser, { nullable: true, onDelete: 'SET NULL', eager: false })
-  @JoinColumn({ name: 'company_id' })
+  @ManyToOne(() => AuthUser, {
+    nullable: true,
+    onDelete: "SET NULL",
+    eager: false,
+  })
+  @JoinColumn({ name: "company_id" })
   company?: AuthUser;
 
   @CreateDateColumn()

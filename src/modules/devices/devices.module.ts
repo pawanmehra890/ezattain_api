@@ -15,7 +15,13 @@ import { AdminNotificationsModule } from '../admin-notifications/admin-notificat
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Device, DeviceModelName, DeviceDeleteLog, Shelter, ApiSyncLog]),
+    TypeOrmModule.forFeature([
+      Device,
+      DeviceModelName,
+      DeviceDeleteLog,
+      Shelter,
+      ApiSyncLog,
+    ]),
     HttpModule.register({ timeout: 5000, maxRedirects: 5 }),
     EmailModule,
     MemberPlansModule,
@@ -25,4 +31,4 @@ import { AdminNotificationsModule } from '../admin-notifications/admin-notificat
   providers: [DevicesService, DeviceModelNamesService],
   exports: [DevicesService, DeviceModelNamesService],
 })
-export class DevicesModule { }
+export class DevicesModule {}

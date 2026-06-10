@@ -6,38 +6,38 @@ import {
   UpdateDateColumn,
   Unique,
   Index,
-} from 'typeorm';
+} from "typeorm";
 
-@Entity('attendance')
-@Unique('uq_attendance_attendance_id', ['attendanceId'])
-@Index('idx_attendance_shelter_id', ['shelterId'])
-@Index('idx_attendance_series', ['series'])
+@Entity("attendance")
+@Unique("uq_attendance_attendance_id", ["attendanceId"])
+@Index("idx_attendance_shelter_id", ["shelterId"])
+@Index("idx_attendance_series", ["series"])
 export class Attendance {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
-  @Column({ type: 'bigint' })
+  @Column({ type: "bigint" })
   attendanceId: number; // renamed from 'id' to avoid PK conflict; uses bigint to accommodate timestamp-based IDs
 
-  @Column({ type: 'int' })
+  @Column({ type: "int" })
   staffId: number;
 
   @Column()
   staffNumber: string;
 
-  @Column({ type: 'int' })
+  @Column({ type: "int" })
   enrollId: number;
 
   @Column()
   staffName: string;
 
-  @Column({ type: 'int', default: 0 })
+  @Column({ type: "int", default: 0 })
   type: number;
 
   @Column({ nullable: true })
   supplementId?: string;
 
-  @Column({ nullable: true, type: 'bigint' })
+  @Column({ nullable: true, type: "bigint" })
   arriveTime?: number;
 
   @Column({ nullable: true })
@@ -46,13 +46,13 @@ export class Attendance {
   @Column({ nullable: true })
   series?: string;
 
-  @Column({ type: 'int', default: 1 })
+  @Column({ type: "int", default: 1 })
   mode: number;
 
-  @Column({ type: 'int', default: 0 })
+  @Column({ type: "int", default: 0 })
   inout: number;
 
-  @Column({ type: 'int', default: 0 })
+  @Column({ type: "int", default: 0 })
   event: number;
 
   @Column({ nullable: true })
@@ -70,19 +70,19 @@ export class Attendance {
   @Column({ nullable: true })
   remark?: string;
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   customerId?: number;
 
-  @Column({ nullable: true, type: 'text' })
+  @Column({ nullable: true, type: "text" })
   logimage?: string;
 
-  @Column({ type: 'float', default: 0 })
+  @Column({ type: "float", default: 0 })
   temperature: number;
 
   @Column({ nullable: true })
   temperatureFah?: string;
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   deptId?: number;
 
   @Column({ nullable: true })
@@ -91,10 +91,10 @@ export class Attendance {
   @Column({ nullable: true })
   shelterId?: string;
 
-  @Column({ nullable: true, name: 'company_id' })
+  @Column({ nullable: true, name: "company_id" })
   companyId?: string;
 
-  @Column({ nullable: true, default: 'automatic' })
+  @Column({ nullable: true, default: "automatic" })
   source?: string;
 
   @Column({ nullable: true })

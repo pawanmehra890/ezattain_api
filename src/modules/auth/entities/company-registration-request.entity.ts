@@ -5,13 +5,17 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   Index,
-} from 'typeorm';
+} from "typeorm";
 
-export type CompanyRegistrationStatus = 'pending' | 'approved' | 'activated' | 'rejected';
+export type CompanyRegistrationStatus =
+  | "pending"
+  | "approved"
+  | "activated"
+  | "rejected";
 
-@Entity('company_registration_requests')
+@Entity("company_registration_requests")
 export class CompanyRegistrationRequest {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Column()
@@ -27,13 +31,13 @@ export class CompanyRegistrationRequest {
   @Column()
   mobileNumber: string;
 
-  @Column({ nullable: true, name: 'country_code', default: '+1' })
+  @Column({ nullable: true, name: "country_code", default: "+1" })
   countryCode?: string;
 
   @Column()
   companyName: string;
 
-  @Column({ type: 'text' })
+  @Column({ type: "text" })
   companyAddress: string;
 
   @Column()
@@ -45,22 +49,22 @@ export class CompanyRegistrationRequest {
   @Column()
   city: string;
 
-  @Column({ default: 'pending' })
+  @Column({ default: "pending" })
   status: CompanyRegistrationStatus;
 
   @Column({ nullable: true })
   activationToken?: string;
 
-  @Column({ type: 'timestamptz', nullable: true })
+  @Column({ type: "timestamptz", nullable: true })
   activationTokenExpiresAt?: Date;
 
-  @Column({ type: 'timestamptz', nullable: true })
+  @Column({ type: "timestamptz", nullable: true })
   approvedAt?: Date;
 
   @Column({ nullable: true })
   approvedBy?: string;
 
-  @Column({ type: 'timestamptz', nullable: true })
+  @Column({ type: "timestamptz", nullable: true })
   activatedAt?: Date;
 
   @Column({ nullable: true })

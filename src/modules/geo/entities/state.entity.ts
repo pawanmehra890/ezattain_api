@@ -7,13 +7,13 @@ import {
   ManyToOne,
   JoinColumn,
   Unique,
-} from 'typeorm';
-import { Country } from './country.entity';
+} from "typeorm";
+import { Country } from "./country.entity";
 
-@Entity('states')
-@Unique(['code', 'countryId'])
+@Entity("states")
+@Unique(["code", "countryId"])
 export class State {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Column()
@@ -25,8 +25,10 @@ export class State {
   @Column()
   countryId: string;
 
-  @ManyToOne(() => Country, (country) => country.states, { onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'countryId' })
+  @ManyToOne(() => Country, (country) => country.states, {
+    onDelete: "CASCADE",
+  })
+  @JoinColumn({ name: "countryId" })
   country: Country;
 
   @Column({ default: true })

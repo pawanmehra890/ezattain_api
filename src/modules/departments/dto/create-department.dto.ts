@@ -1,4 +1,4 @@
-import { IsNumber, IsString, IsOptional, IsNotEmpty } from 'class-validator';
+import { IsNumber, IsString, IsOptional, IsNotEmpty } from "class-validator";
 
 export class CreateDepartmentDto {
   @IsNumber()
@@ -37,4 +37,3 @@ export class CreateDepartmentDto {
   @IsOptional()
   customerId?: number;
 }
-

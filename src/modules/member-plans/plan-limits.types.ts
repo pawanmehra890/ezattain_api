@@ -1,4 +1,4 @@
-export type PlanResourceKey = 'facilities' | 'devices' | 'clients' | 'rooms';
+export type PlanResourceKey = "facilities" | "devices" | "clients" | "rooms";
 
 export type PlanFeatureLike = {
   label?: string;

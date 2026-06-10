@@ -1,7 +1,7 @@
-import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { EmployeeFacility } from '../../modules/employees/entities/employee-facility.entity';
+import { Injectable } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository } from "typeorm";
+import { EmployeeFacility } from "../../modules/employees/entities/employee-facility.entity";
 
 /**
  * Resolves which facility a staff user is allowed to view.

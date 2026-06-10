@@ -4,11 +4,11 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-} from 'typeorm';
+} from "typeorm";
 
-@Entity('device_model_names')
+@Entity("device_model_names")
 export class DeviceModelName {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Column({ unique: true })
@@ -17,7 +17,7 @@ export class DeviceModelName {
   @Column({ default: true })
   isActive: boolean;
 
-  @Column({ type: 'int', default: 0 })
+  @Column({ type: "int", default: 0 })
   sortOrder: number;
 
   @CreateDateColumn()

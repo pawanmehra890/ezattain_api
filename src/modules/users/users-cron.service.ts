@@ -1,37 +1,69 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { HttpService } from '@nestjs/axios';
-import { firstValueFrom } from 'rxjs';
-import { ConfigService } from '@nestjs/config';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { UsersService } from './users.service';
-import { CreateUserDto } from './dto/create-user.dto';
-import { Shelter } from '../shelters/entities/shelter.entity';
-import { RedisLockService } from '../redis/redis-lock.service';
-import { YunattThrottleService } from '../redis/yunatt-throttle.service';
-import { YunattLoggerService, parseRequestPayload, trimResponseBody } from '../../common/services/yunatt-logger.service';
+import { Injectable, Logger } from "@nestjs/common";
+import { HttpService } from "@nestjs/axios";
+import { firstValueFrom } from "rxjs";
+import { ConfigService } from "@nestjs/config";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository } from "typeorm";
+import { UsersService } from "./users.service";
+import { CreateUserDto } from "./dto/create-user.dto";
+import { Shelter } from "../shelters/entities/shelter.entity";
+import { RedisLockService } from "../redis/redis-lock.service";
+import { YunattThrottleService } from "../redis/yunatt-throttle.service";
+import {
+  YunattLoggerService,
+  parseRequestPayload,
+  trimResponseBody,
+} from "../../common/services/yunatt-logger.service";
 
 interface YunattUserApiResponse {
-  result: number; errCode: number; msg: string;
+  result: number;
+  errCode: number;
+  msg: string;
   data: { total: number; rows: YunattUserRecord[] };
 }
 interface YunattUserRecord {
-  id: number; enrollId: string; staffNumber: string; name: string;
-  idNumber: string; icCard: string; mobile: string; punchPwd: string;
-  departmentId: number; staffTypeId: string; staffType: string;
-  staffDate: string; staffDateStr: string; staffStatus: number;
-  sex: string; stationId: string; station: string; address: string;
-  degreeId: string; degree: string; email: string; phone: string;
-  appLogin: boolean; punch: boolean; senior: boolean; admin: boolean;
-  superAdmin: boolean; adminRemark: string; leave: boolean;
-  leaveType: string; leaveDate: string; leaveDateStr: string;
-  leaveReason: string; photo: string; customerId: number; remark: string;
+  id: number;
+  enrollId: string;
+  staffNumber: string;
+  name: string;
+  idNumber: string;
+  icCard: string;
+  mobile: string;
+  punchPwd: string;
+  departmentId: number;
+  staffTypeId: string;
+  staffType: string;
+  staffDate: string;
+  staffDateStr: string;
+  staffStatus: number;
+  sex: string;
+  stationId: string;
+  station: string;
+  address: string;
+  degreeId: string;
+  degree: string;
+  email: string;
+  phone: string;
+  appLogin: boolean;
+  punch: boolean;
+  senior: boolean;
+  admin: boolean;
+  superAdmin: boolean;
+  adminRemark: string;
+  leave: boolean;
+  leaveType: string;
+  leaveDate: string;
+  leaveDateStr: string;
+  leaveReason: string;
+  photo: string;
+  customerId: number;
+  remark: string;
 }
 
 @Injectable()
 export class UsersCronService {
   private readonly logger = new Logger(UsersCronService.name);
-  private readonly MODULE = 'USERS';
+  private readonly MODULE = "USERS";
 
   constructor(
     private readonly httpService: HttpService,
@@ -40,8 +72,9 @@ export class UsersCronService {
     private readonly redisLock: RedisLockService,
     private readonly yunattThrottle: YunattThrottleService,
     private readonly yunattLogger: YunattLoggerService,
-    @InjectRepository(Shelter) private readonly shelterRepo: Repository<Shelter>,
-  ) { }
+    @InjectRepository(Shelter)
+    private readonly shelterRepo: Repository<Shelter>,
+  ) {}
 
   // @Cron('0 4 * * * *', { name: 'sync-users' }) // Disabled — manual sync only
   async syncUserData() {
@@ -52,7 +85,7 @@ export class UsersCronService {
     // ── getUser Yunatt API disabled ──────────────────────────────────────────
     // The getUser endpoint is no longer used. Users are managed directly in our
     // system and do not need to be synced from Yunatt.
-    this.logger.log('[CRON] Users sync skipped — getUser API is disabled.');
+    this.logger.log("[CRON] Users sync skipped — getUser API is disabled.");
     await this.redisLock.releaseLock(this.MODULE);
     return;
     // ────────────────────────────────────────────────────────────────────────
@@ -143,10 +176,17 @@ export class UsersCronService {
     // }
   }
 
-  private async syncUserDataForShelter(apiToken: string, customerId: string, shelterId: string, userId?: string) {
+  private async syncUserDataForShelter(
+    apiToken: string,
+    customerId: string,
+    shelterId: string,
+    userId?: string,
+  ) {
     // ── getUser Yunatt API disabled ──────────────────────────────────────────
     // The getUser endpoint is no longer used.
-    this.logger.log(`[CRON] Shelter-scoped user sync skipped for ${shelterId} — getUser API is disabled.`);
+    this.logger.log(
+      `[CRON] Shelter-scoped user sync skipped for ${shelterId} — getUser API is disabled.`,
+    );
     return;
     // ────────────────────────────────────────────────────────────────────────
 
@@ -220,16 +260,29 @@ export class UsersCronService {
     // Facility-scoped: acquire lock, run for one shelter, release
     const locked = await this.redisLock.acquireLock(this.MODULE, 600);
     if (!locked) {
-      this.logger.warn(`[Manual] Users sync already running — skipping manual trigger.`);
+      this.logger.warn(
+        `[Manual] Users sync already running — skipping manual trigger.`,
+      );
       return;
     }
     try {
-      const shelter = await this.shelterRepo.findOneBy({ id: shelterId, isActive: true, isDeleted: false } as any);
+      const shelter = await this.shelterRepo.findOneBy({
+        id: shelterId,
+        isActive: true,
+        isDeleted: false,
+      } as any);
       if (!shelter || !shelter.token || !shelter.customerId) {
-        this.logger.warn(`triggerSync: shelter ${shelterId} not found or missing credentials — skipping.`);
+        this.logger.warn(
+          `triggerSync: shelter ${shelterId} not found or missing credentials — skipping.`,
+        );
         return;
       }
-      await this.syncUserDataForShelter(shelter.token, shelter.customerId, shelterId, userId);
+      await this.syncUserDataForShelter(
+        shelter.token,
+        shelter.customerId,
+        shelterId,
+        userId,
+      );
     } finally {
       await this.redisLock.releaseLock(this.MODULE);
     }

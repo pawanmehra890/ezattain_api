@@ -4,23 +4,23 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-} from 'typeorm';
+} from "typeorm";
 
-@Entity('leave_records')
+@Entity("leave_records")
 export class LeaveRecord {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
-  @Column({ type: 'int' })
+  @Column({ type: "int" })
   recordId: number; // original 'id' from YUNATT
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   staffId?: number;
 
   @Column({ nullable: true })
   oddNumbers?: string;
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   genre?: number;
 
   @Column({ nullable: true })
@@ -29,25 +29,25 @@ export class LeaveRecord {
   @Column({ nullable: true })
   typeName?: string;
 
-  @Column({ nullable: true, type: 'bigint' })
+  @Column({ nullable: true, type: "bigint" })
   startTime?: number;
 
   @Column({ nullable: true })
   startTimeStr?: string;
 
-  @Column({ nullable: true, type: 'bigint' })
+  @Column({ nullable: true, type: "bigint" })
   endTime?: number;
 
   @Column({ nullable: true })
   endTimeStr?: string;
 
-  @Column({ nullable: true, type: 'float' })
+  @Column({ nullable: true, type: "float" })
   day?: number;
 
-  @Column({ nullable: true, type: 'float' })
+  @Column({ nullable: true, type: "float" })
   hour?: number;
 
-  @Column({ nullable: true, type: 'float' })
+  @Column({ nullable: true, type: "float" })
   minute?: number;
 
   @Column({ nullable: true })
@@ -56,13 +56,13 @@ export class LeaveRecord {
   @Column({ nullable: true })
   remark?: string;
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   passed?: number;
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   approveId?: number;
 
-  @Column({ nullable: true, type: 'bigint' })
+  @Column({ nullable: true, type: "bigint" })
   approveTime?: number;
 
   @Column({ nullable: true })
@@ -83,13 +83,13 @@ export class LeaveRecord {
   @Column({ nullable: true })
   outAddress?: string;
 
-  @Column({ nullable: true, type: 'bigint' })
+  @Column({ nullable: true, type: "bigint" })
   gmtCreate?: number;
 
-  @Column({ nullable: true, type: 'bigint' })
+  @Column({ nullable: true, type: "bigint" })
   gmtModified?: number;
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   customerId?: number;
 
   @Column({ nullable: true })
@@ -107,7 +107,7 @@ export class LeaveRecord {
   @Column({ nullable: true })
   approveTimeStr?: string;
 
-  @Column({ nullable: true, type: 'jsonb' })
+  @Column({ nullable: true, type: "jsonb" })
   processDtos?: any[];
 
   @Column({ nullable: true })
@@ -119,7 +119,7 @@ export class LeaveRecord {
   @Column({ nullable: true })
   shelterId?: string;
 
-  @Column({ nullable: true, name: 'company_id' })
+  @Column({ nullable: true, name: "company_id" })
   companyId?: string;
 
   @CreateDateColumn()

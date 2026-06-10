@@ -5,7 +5,7 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   Index,
-} from 'typeorm';
+} from "typeorm";
 
 export interface PagePermission {
   add: boolean;
@@ -18,9 +18,9 @@ export interface RolePermissions {
   [pageKey: string]: PagePermission;
 }
 
-@Entity('roles')
+@Entity("roles")
 export class Role {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Index()
@@ -28,7 +28,7 @@ export class Role {
   shelterId?: string;
 
   @Index()
-  @Column({ nullable: true, name: 'company_id' })
+  @Column({ nullable: true, name: "company_id" })
   companyId?: string;
 
   @Column()
@@ -38,7 +38,7 @@ export class Role {
   description?: string;
 
   // JSON column storing { pageKey: { add, view, edit, delete } }
-  @Column({ type: 'jsonb', default: '{}' })
+  @Column({ type: "jsonb", default: "{}" })
   permissions: RolePermissions;
 
   @Column({ default: true })

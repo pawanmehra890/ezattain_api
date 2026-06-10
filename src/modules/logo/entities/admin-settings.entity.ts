@@ -5,15 +5,15 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   Index,
-} from 'typeorm';
+} from "typeorm";
 
-@Entity('admin_settings')
+@Entity("admin_settings")
 export class AdminSettings {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Index({ unique: true })
-  @Column({ unique: true, default: 'default' })
+  @Column({ unique: true, default: "default" })
   key: string;
 
   @Column({ nullable: true })

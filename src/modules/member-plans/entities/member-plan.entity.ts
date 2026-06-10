@@ -1,11 +1,14 @@
 import {
-  Entity, PrimaryGeneratedColumn, Column,
-  CreateDateColumn, UpdateDateColumn,
-} from 'typeorm';
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from "typeorm";
 
-@Entity('member_plans')
+@Entity("member_plans")
 export class MemberPlan {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Column()
@@ -14,10 +17,10 @@ export class MemberPlan {
   @Column({ nullable: true })
   description?: string;
 
-  @Column('decimal', { precision: 10, scale: 2, default: 0 })
+  @Column("decimal", { precision: 10, scale: 2, default: 0 })
   price: number;
 
-  @Column({ default: 'monthly' })
+  @Column({ default: "monthly" })
   billingInterval: string;
 
   @Column({ default: false })
@@ -29,7 +32,7 @@ export class MemberPlan {
   @Column({ default: false })
   isDeleted: boolean;
 
-  @Column('jsonb', { default: [] })
+  @Column("jsonb", { default: [] })
   features: { label: string; included: boolean }[];
 
   @CreateDateColumn()

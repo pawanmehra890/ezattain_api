@@ -1,18 +1,21 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { Shelter } from '../shelters/entities/shelter.entity';
-import { Device } from '../devices/entities/device.entity';
-import { Client } from '../clients/entities/client.entity';
-import { Room } from '../rooms/entities/room.entity';
-import { MemberPlansService } from './member-plans.service';
-import { parsePlanResourceLimits, getResourceDisplayName } from './plan-limits.parser';
+import { BadRequestException, Injectable } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository } from "typeorm";
+import { Shelter } from "../shelters/entities/shelter.entity";
+import { Device } from "../devices/entities/device.entity";
+import { Client } from "../clients/entities/client.entity";
+import { Room } from "../rooms/entities/room.entity";
+import { MemberPlansService } from "./member-plans.service";
+import {
+  parsePlanResourceLimits,
+  getResourceDisplayName,
+} from "./plan-limits.parser";
 import {
   CompanyPlanLimitsResponse,
   PlanResourceKey,
   PlanResourceLimits,
   PlanResourceUsage,
-} from './plan-limits.types';
+} from "./plan-limits.types";
 
 @Injectable()
 export class PlanLimitsService {
@@ -32,16 +35,21 @@ export class PlanLimitsService {
     return this.memberPlansService.getCompanyPlan(companyId);
   }
 
-  async getLimitsForCompany(companyId: string): Promise<CompanyPlanLimitsResponse> {
+  async getLimitsForCompany(
+    companyId: string,
+  ): Promise<CompanyPlanLimitsResponse> {
     const plan = await this.getCompanyPlan(companyId);
     const limits = parsePlanResourceLimits(plan?.features as any[]);
     const usage = await this.getUsage(companyId);
 
-    const remaining = (Object.keys(limits) as PlanResourceKey[]).reduce((acc, key) => {
-      const limit = limits[key];
-      acc[key] = limit == null ? null : Math.max(0, limit - usage[key]);
-      return acc;
-    }, {} as Record<PlanResourceKey, number | null>);
+    const remaining = (Object.keys(limits) as PlanResourceKey[]).reduce(
+      (acc, key) => {
+        const limit = limits[key];
+        acc[key] = limit == null ? null : Math.max(0, limit - usage[key]);
+        return acc;
+      },
+      {} as Record<PlanResourceKey, number | null>,
+    );
 
     return {
       planId: plan?.id ?? null,
@@ -56,28 +64,40 @@ export class PlanLimitsService {
     const [facilities, devices, clients, rooms] = await Promise.all([
       this.shelterRepo.count({ where: { companyId, isDeleted: false } }),
       this.deviceRepo
-        .createQueryBuilder('d')
-        .leftJoin(Shelter, 's', 's.id::text = d."shelterId"')
-        .where('(d.company_id = :companyId OR s.company_id = :companyId)', { companyId })
+        .createQueryBuilder("d")
+        .leftJoin(Shelter, "s", 's.id::text = d."shelterId"')
+        .where("(d.company_id = :companyId OR s.company_id = :companyId)", {
+          companyId,
+        })
         .getCount(),
       this.clientRepo
-        .createQueryBuilder('c')
-        .leftJoin(Shelter, 's', 's.id::text = c."shelterId"')
-        .where('c.isActive = :active', { active: true })
-        .andWhere('(c.company_id = :companyId OR s.company_id::text = :companyId)', { companyId })
+        .createQueryBuilder("c")
+        .leftJoin(Shelter, "s", 's.id::text = c."shelterId"')
+        .where("c.isActive = :active", { active: true })
+        .andWhere(
+          "(c.company_id = :companyId OR s.company_id::text = :companyId)",
+          { companyId },
+        )
         .getCount(),
       this.roomRepo
-        .createQueryBuilder('r')
-        .leftJoin(Shelter, 's', 's.id::text = r."shelterId"')
+        .createQueryBuilder("r")
+        .leftJoin(Shelter, "s", 's.id::text = r."shelterId"')
         .where('r."deletedAt" IS NULL')
-        .andWhere('(r.company_id = :companyId OR s.company_id::text = :companyId)', { companyId })
+        .andWhere(
+          "(r.company_id = :companyId OR s.company_id::text = :companyId)",
+          { companyId },
+        )
         .getCount(),
     ]);
 
     return { facilities, devices, clients, rooms };
   }
 
-  async assertCanAdd(companyId: string | undefined, resource: PlanResourceKey, addCount = 1): Promise<void> {
+  async assertCanAdd(
+    companyId: string | undefined,
+    resource: PlanResourceKey,
+    addCount = 1,
+  ): Promise<void> {
     if (!companyId) return;
 
     const plan = await this.getCompanyPlan(companyId);
@@ -97,11 +117,17 @@ export class PlanLimitsService {
     }
   }
 
-  buildRemainingFromLimits(limits: PlanResourceLimits, usage: PlanResourceUsage) {
-    return (Object.keys(limits) as PlanResourceKey[]).reduce((acc, key) => {
-      const limit = limits[key];
-      acc[key] = limit == null ? null : Math.max(0, limit - usage[key]);
-      return acc;
-    }, {} as Record<PlanResourceKey, number | null>);
+  buildRemainingFromLimits(
+    limits: PlanResourceLimits,
+    usage: PlanResourceUsage,
+  ) {
+    return (Object.keys(limits) as PlanResourceKey[]).reduce(
+      (acc, key) => {
+        const limit = limits[key];
+        acc[key] = limit == null ? null : Math.max(0, limit - usage[key]);
+        return acc;
+      },
+      {} as Record<PlanResourceKey, number | null>,
+    );
   }
 }

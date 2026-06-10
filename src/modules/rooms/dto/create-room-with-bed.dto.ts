@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsNumber, IsArray, ValidateNested, IsOptional, IsIn, ArrayMinSize } from 'class-validator';
+import { IsString, IsNotEmpty, IsNumber, IsArray, ValidateNested, IsOptional, IsIn } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -26,12 +26,12 @@ export class CreateRoomWithBedDto {
     @IsNotEmpty()
     floor: number;
 
-    @ApiProperty({ type: [BedDto], description: 'Array of beds to create with the room (min 1 bed required)', minItems: 1 })
+    @ApiPropertyOptional({ type: [BedDto], description: 'Optional beds to create with the room (omit or pass [] for room only)' })
     @IsArray()
-    @ArrayMinSize(1, { message: 'At least one bed is required' })
+    @IsOptional()
     @ValidateNested({ each: true })
     @Type(() => BedDto)
-    beds: BedDto[];
+    beds?: BedDto[];
 
     @ApiPropertyOptional({ example: 'a59fd7fb-7656-495b-85fb-ca5852eea971', description: 'Shelter UUID (taken from JWT if not provided)' })
     @IsString()

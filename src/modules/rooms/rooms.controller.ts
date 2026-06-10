@@ -288,7 +288,7 @@ export class RoomsController {
         @Body() addBedToRoomDto: AddBedToRoomDto,
         @Request() req: any,
     ) {
-        const shelterId = req.user?.shelterId;
+        const shelterId = req.user?.role === 'company' ? undefined : req.user?.shelterId;
         return this.roomsService.addBedToRoom(id, addBedToRoomDto, shelterId);
     }
 

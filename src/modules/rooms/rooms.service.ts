@@ -288,12 +288,18 @@ export class RoomsService {
 
     const bed = (room.beds || []).find((b: any) => b.bedNumber === bedNumber);
     if (!bed) throw new NotFoundException(`Bed ${bedNumber} not found`);
+    if (bed.status === 'deleted') throw new BadRequestException({ message: `Bed ${bedNumber} is already deleted.` });
     if (bed.assignedUserId) throw new BadRequestException({ message: `Cannot delete bed ${bedNumber} because it is currently occupied. Please unassign the user first.` });
     if (bed.status !== 'out of order' && bed.status !== 'vacant') throw new BadRequestException({ message: `Cannot delete bed ${bedNumber}. Bed must be vacant or out of order.` });
 
-    room.beds = (room.beds || []).filter((b: any) => b.bedNumber !== bedNumber);
+    // Soft delete: keep the bed in the room but flag it as deleted so it stays visible in the list.
+    room.beds = (room.beds || []).map((b: any) =>
+      b.bedNumber === bedNumber
+        ? { ...b, status: 'deleted', assignedUserId: null, assignedClientName: null }
+        : b,
+    );
     await this.roomRepo.save(room);
-    return { status: 'success', message: `Bed ${bedNumber} deleted successfully`, room };
+    return { status: 'success', message: `Bed ${bedNumber} marked as deleted`, room };
   }
 
   async deleteRoom(roomId: string, shelterId?: string) {
@@ -302,7 +308,7 @@ export class RoomsService {
     const room = await this.roomRepo.findOne({ where });
     if (!room) throw new NotFoundException(`Room with ID ${roomId} not found`);
 
-    const activeBeds = (room.beds || []).filter((b: any) => b.status !== 'out of order');
+    const activeBeds = (room.beds || []).filter((b: any) => b.status !== 'out of order' && b.status !== 'deleted');
     if (activeBeds.length > 0) {
       throw new BadRequestException({ message: `Cannot delete room ${room.roomNumber} because it has ${activeBeds.length} active bed(s): ${activeBeds.map((b: any) => b.bedNumber).join(', ')}.` });
     }
@@ -315,23 +321,37 @@ export class RoomsService {
   async createRoomWithBed(createRoomWithBedDto: CreateRoomWithBedDto, shelterId: string, user?: JwtUserLike, companyId?: string) {
     if (!shelterId) throw new BadRequestException('Shelter ID is required');
     const resolvedCompanyId = companyId || await resolveCompanyIdForInsert(this.shelterRepo, user, shelterId);
-    if (!createRoomWithBedDto.beds?.length) throw new BadRequestException('At least one bed is required');
-
-    const beds = createRoomWithBedDto.beds.map(bed => ({ bedNumber: bed.bedNumber, status: bed.status || 'vacant' }));
+    const beds = (createRoomWithBedDto.beds || []).map(bed => ({ bedNumber: bed.bedNumber, status: bed.status || 'vacant' }));
     const bedNumbers = beds.map(b => b.bedNumber);
     if (bedNumbers.length !== new Set(bedNumbers).size) throw new BadRequestException('Duplicate bed numbers are not allowed');
 
     const existing = await this.roomRepo.findOne({ where: { roomNumber: createRoomWithBedDto.roomNumber, shelterId } });
     if (existing) {
+      if (!beds.length) {
+        throw new BadRequestException(`Room ${createRoomWithBedDto.roomNumber} already exists. Use Add Bed to add beds to this room.`);
+      }
       const existingBedNumbers = (existing.beds || []).map((b: any) => b.bedNumber);
-      const duplicateBeds = bedNumbers.filter(bn => existingBedNumbers.includes(bn));
-      if (duplicateBeds.length > 0) {
+      // Only active (non-deleted) beds with the same number are real conflicts.
+      const activeDuplicates = bedNumbers.filter(bn => {
+        const ex = (existing.beds || []).find((b: any) => b.bedNumber === bn);
+        return ex && ex.status !== 'deleted';
+      });
+      if (activeDuplicates.length > 0) {
         throw new BadRequestException(
-          `Room ${createRoomWithBedDto.roomNumber} already has the following bed(s): ${duplicateBeds.join(', ')}. Please use different bed numbers.`
+          `Room ${createRoomWithBedDto.roomNumber} already has the following bed(s): ${activeDuplicates.join(', ')}. Please use different bed numbers.`
         );
       }
-      // Room exists but no bed conflicts — add new beds to existing room
-      existing.beds = [...(existing.beds || []), ...beds];
+      // Restore any soft-deleted beds that are being re-added.
+      existing.beds = (existing.beds || []).map((b: any) => {
+        const incoming = beds.find(nb => nb.bedNumber === b.bedNumber);
+        if (incoming && b.status === 'deleted') {
+          return { ...b, status: incoming.status || 'vacant', assignedUserId: null, assignedClientName: null };
+        }
+        return b;
+      });
+      // Append genuinely new beds.
+      const newBeds = beds.filter(nb => !existingBedNumbers.includes(nb.bedNumber));
+      existing.beds = [...existing.beds, ...newBeds];
       existing.floor = createRoomWithBedDto.floor;
       if (resolvedCompanyId) existing.companyId = resolvedCompanyId;
       return this.roomRepo.save(existing);
@@ -353,7 +373,17 @@ export class RoomsService {
     const room = await this.roomRepo.findOne({ where });
     if (!room) throw new NotFoundException(`Room with ID ${roomId} not found`);
 
-    if ((room.beds || []).find((b: any) => b.bedNumber === addBedToRoomDto.bedNumber)) {
+    const existingBed = (room.beds || []).find((b: any) => b.bedNumber === addBedToRoomDto.bedNumber);
+    if (existingBed) {
+      if (existingBed.status === 'deleted') {
+        // Restore a previously soft-deleted bed instead of erroring.
+        room.beds = (room.beds || []).map((b: any) =>
+          b.bedNumber === addBedToRoomDto.bedNumber
+            ? { ...b, status: addBedToRoomDto.status || 'vacant', assignedUserId: null, assignedClientName: null }
+            : b,
+        );
+        return this.roomRepo.save(room);
+      }
       throw new BadRequestException(`Bed ${addBedToRoomDto.bedNumber} already exists in this room`);
     }
     room.beds = [...(room.beds || []), { bedNumber: addBedToRoomDto.bedNumber, status: addBedToRoomDto.status || 'vacant' }];
@@ -368,6 +398,7 @@ export class RoomsService {
 
     const bed = (room.beds || []).find((b: any) => b.bedNumber === updateBedStatusDto.bedNumber);
     if (!bed) throw new NotFoundException(`Bed ${updateBedStatusDto.bedNumber} not found`);
+    if (bed.status === 'deleted') throw new BadRequestException({ message: `Bed ${updateBedStatusDto.bedNumber} is deleted and cannot be updated.` });
     bed.status = updateBedStatusDto.status;
     return this.roomRepo.save(room);
   }
@@ -380,6 +411,7 @@ export class RoomsService {
 
     const bed = (room.beds || []).find((b: any) => b.bedNumber === bedNumber);
     if (!bed) throw new NotFoundException(`Bed ${bedNumber} not found`);
+    if (bed.status === 'deleted') throw new BadRequestException({ message: `Cannot assign user to bed ${bedNumber} because it is deleted.` });
     if (bed.status === 'out of order') throw new BadRequestException({ message: `Cannot assign user to bed ${bedNumber} because it is out of order.` });
 
     const user = await this.userRepo.findOne({ where: { enrollId: String(assignUserToBedDto.enrollId) } });
@@ -445,7 +477,8 @@ export class RoomsService {
     if (shelterId) where.shelterId = shelterId;
     const rooms = await this.roomRepo.find({ where });
     const roomsWithAssignments = await Promise.all(rooms.map(async room => {
-      const bedsWithUsers = await Promise.all((room.beds || []).map(async (bed: any) => {
+      const activeRoomBeds = (room.beds || []).filter((b: any) => b.status !== 'deleted');
+      const bedsWithUsers = await Promise.all(activeRoomBeds.map(async (bed: any) => {
         let assignedUser: any = null;
         let caresId: string | null = null;
         if (bed.assignedUserId) {
@@ -457,7 +490,7 @@ export class RoomsService {
         }
         return { bedNumber: bed.bedNumber, status: bed.assignedUserId ? 'occupied' : (bed.status || 'vacant'), assignedUserId: bed.assignedUserId || null, assignedClientName: bed.assignedClientName || null, caresId, assignedUser };
       }));
-      return { roomId: room.id, roomNumber: room.roomNumber, floor: room.floor, totalBeds: (room.beds || []).length, assignedBeds: (room.beds || []).filter((b: any) => b.assignedUserId).length, beds: bedsWithUsers };
+      return { roomId: room.id, roomNumber: room.roomNumber, floor: room.floor, totalBeds: activeRoomBeds.length, assignedBeds: activeRoomBeds.filter((b: any) => b.assignedUserId).length, beds: bedsWithUsers };
     }));
     return { totalRooms: roomsWithAssignments.length, rooms: roomsWithAssignments };
   }
@@ -468,7 +501,8 @@ export class RoomsService {
     const rooms = await qb.getMany();
 
     const completeData = await Promise.all(rooms.map(async room => {
-      const bedsWithData = await Promise.all((room.beds || []).map(async (bed: any) => {
+      const activeRoomBeds = (room.beds || []).filter((b: any) => b.status !== 'deleted');
+      const bedsWithData = await Promise.all(activeRoomBeds.map(async (bed: any) => {
         let assignedUser: any = null;
         let caresId: string | null = null;
         if (bed.assignedUserId) {
@@ -481,7 +515,7 @@ export class RoomsService {
         const bedHistory = await this.historyRepo.find({ where: { roomId: room.id, bedNumber: bed.bedNumber, action: 'assigned' }, order: { createdAt: 'DESC' } });
         return { bedNumber: bed.bedNumber, status: bed.assignedUserId ? 'occupied' : (bed.status || 'vacant'), assignedUserId: bed.assignedUserId || null, assignedClientName: bed.assignedClientName || null, caresId, assignedUser, assignmentHistory: bedHistory.map(h => ({ enrollId: h.enrollId, clientName: h.clientName || null, assignedAt: h.createdAt })) };
       }));
-      return { roomId: room.id, roomNumber: room.roomNumber, floor: room.floor, totalBeds: (room.beds || []).length, activeBeds: (room.beds || []).filter((b: any) => b.status !== 'out of order').length, occupiedBeds: (room.beds || []).filter((b: any) => b.assignedUserId).length, availableBeds: (room.beds || []).filter((b: any) => !b.assignedUserId && b.status === 'vacant').length, beds: bedsWithData };
+      return { roomId: room.id, roomNumber: room.roomNumber, floor: room.floor, totalBeds: activeRoomBeds.length, activeBeds: activeRoomBeds.filter((b: any) => b.status !== 'out of order').length, occupiedBeds: activeRoomBeds.filter((b: any) => b.assignedUserId).length, availableBeds: activeRoomBeds.filter((b: any) => !b.assignedUserId && b.status === 'vacant').length, beds: bedsWithData };
     }));
 
     const totalBeds = completeData.reduce((s, r) => s + r.totalBeds, 0);
@@ -508,7 +542,7 @@ export class RoomsService {
       users.forEach((user) => userMap.set(String(user.enrollId), user));
     }
     for (const room of rooms) {
-      for (const bed of (room.beds || [])) {
+      for (const bed of (room.beds || []).filter((b: any) => b.status !== 'deleted')) {
         let caresId: string | null = null;
         if (bed.assignedUserId) {
           const user = userMap.get(String(bed.assignedUserId));

@@ -94,6 +94,8 @@ export class EmployeeInvitationsService {
     };
   }
 
+
+
   private async findByToken(token: string): Promise<AuthUser> {
     const user = await this.authUserRepo.findOne({
       where: { invitationToken: token, isInvited: true },

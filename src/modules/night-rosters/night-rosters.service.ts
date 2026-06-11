@@ -6,6 +6,8 @@ import { NightRoster } from "./entities/night-roster.entity";
 import { NightRosterSnapshot } from "./entities/night-roster-snapshot.entity";
 import { Room } from "../rooms/entities/room.entity";
 import { BedAssignmentHistory } from "../rooms/entities/bed-assignment-history.entity";
+import { Shelter } from "../shelters/entities/shelter.entity";
+import { StaffUser } from "../users/entities/user.entity";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { UploadNightRosterDto } from "./dto/upload-night-roster.dto";
 
@@ -26,6 +28,10 @@ export class NightRostersService {
     private readonly roomRepo: Repository<Room>,
     @InjectRepository(BedAssignmentHistory)
     private readonly historyRepo: Repository<BedAssignmentHistory>,
+    @InjectRepository(Shelter)
+    private readonly shelterRepo: Repository<Shelter>,
+    @InjectRepository(StaffUser)
+    private readonly staffUserRepo: Repository<StaffUser>,
   ) {
     this.bucket = this.configService.get<string>("AWS_S3_BUCKET") || "";
     this.cdnUrl = (
@@ -216,15 +222,54 @@ export class NightRostersService {
       order: { createdAt: "ASC" },
     });
 
-    const assignments = historyRows.map((row) => ({
-      roomId: row.roomId,
-      roomNumber: row.roomNumber,
-      bedNumber: row.bedNumber,
-      enrollId: row.enrollId,
-      clientName: row.clientName ?? null,
-      shelterId: row.shelterId,
-      assignedAt: row.createdAt,
-    }));
+    const roomById = new Map(rooms.map((room) => [room.id, room]));
+    const shelterIds = Array.from(
+      new Set(rooms.map((room) => room.shelterId).filter(Boolean)),
+    );
+    const shelters = shelterIds.length
+      ? await this.shelterRepo.findBy({ id: In(shelterIds) })
+      : [];
+    const shelterById = new Map(shelters.map((shelter) => [shelter.id, shelter]));
+
+    const userIds = Array.from(
+      new Set(historyRows.map((row) => String(row.enrollId)).filter(Boolean)),
+    );
+    const users = userIds.length
+      ? await this.staffUserRepo.find({
+          where: { enrollId: In(userIds) },
+        })
+      : [];
+    const userByEnroll = new Map(users.map((user) => [String(user.enrollId), user]));
+
+    const assignments = historyRows.map((row) => {
+      const room = roomById.get(row.roomId);
+      const shelter = row.shelterId
+        ? shelterById.get(row.shelterId)
+        : room?.shelterId
+        ? shelterById.get(room.shelterId)
+        : undefined;
+      const bed = room?.beds?.find((b: any) => b.bedNumber === row.bedNumber);
+      const user = userByEnroll.get(String(row.enrollId));
+      const status = bed
+        ? bed.assignedUserId
+          ? "occupied"
+          : bed.status || "vacant"
+        : "occupied";
+      return {
+        roomId: row.roomId,
+        roomNumber: row.roomNumber,
+        facilityName: shelter?.name || null,
+        unitBed: `${row.roomNumber}/${row.bedNumber}`,
+        bedNumber: row.bedNumber,
+        floor: room?.floor ?? null,
+        status,
+        clientName: row.clientName ?? null,
+        caresId: user?.icCard || null,
+        enrollId: row.enrollId,
+        shelterId: row.shelterId,
+        assignedAt: row.createdAt,
+      };
+    });
 
     const snapshotData = {
       type: "assigned_24h",

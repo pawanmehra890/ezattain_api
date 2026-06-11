@@ -12,6 +12,7 @@ import {
 import { Type } from "class-transformer";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { WhatsappAnnouncementRecipientDto } from "./whatsapp-announcement-recipient.dto";
+import { AnnouncementHistoryRecipientDto } from "./announcement-history-recipient.dto";
 
 export class CreateAnnouncementDto {
   @ApiProperty({
@@ -76,8 +77,19 @@ export class CreateAnnouncementDto {
   sendWhatsapp?: boolean;
 
   @ApiPropertyOptional({
+    description: "SMS recipients (phone + name per recipient)",
+    type: [WhatsappAnnouncementRecipientDto],
+  })
+  @ValidateIf((o) => o.sendSms === true)
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => WhatsappAnnouncementRecipientDto)
+  @IsOptional()
+  smsRecipients?: WhatsappAnnouncementRecipientDto[];
+
+  @ApiPropertyOptional({
     example: ["+15550100", "+919012927368"],
-    description: "Recipient phone numbers for SMS (E.164 or local format)",
+    description: "Recipient phone numbers for SMS (legacy — use smsRecipients)",
     isArray: true,
     type: String,
   })
@@ -113,4 +125,14 @@ export class CreateAnnouncementDto {
   @IsString()
   @IsOptional()
   companyName?: string;
+
+  @ApiPropertyOptional({
+    description: "Per-recipient history records to persist when sending",
+    type: [AnnouncementHistoryRecipientDto],
+  })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => AnnouncementHistoryRecipientDto)
+  @IsOptional()
+  historyRecipients?: AnnouncementHistoryRecipientDto[];
 }

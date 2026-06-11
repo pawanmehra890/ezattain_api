@@ -20,6 +20,7 @@ import {
   ApiBearerAuth,
   ApiConsumes,
   ApiBody,
+  ApiQuery,
 } from "@nestjs/swagger";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { NightRostersService } from "./night-rosters.service";
@@ -30,7 +31,7 @@ import { UploadNightRosterDto } from "./dto/upload-night-roster.dto";
 @Controller("night-rosters")
 @UseGuards(JwtAuthGuard)
 export class NightRostersController {
-  constructor(private readonly nightRostersService: NightRostersService) {}
+  constructor(private readonly nightRostersService: NightRostersService) { }
 
   @Post("upload")
   @HttpCode(HttpStatus.CREATED)
@@ -108,6 +109,92 @@ export class NightRostersController {
     }
 
     throw new BadRequestException("Roster file or base64 data is required");
+  }
+
+  @Post("sync")
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary:
+      "Sync latest 24-hour bed assignment data into the night roster snapshot table",
+  })
+  @ApiBody({
+    schema: {
+      type: "object",
+      properties: {
+        shelterId: {
+          type: "string",
+          format: "uuid",
+          description: "Optional shelter ID to limit the sync to one facility",
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 201,
+    description: "Night roster snapshot created successfully",
+  })
+  @ApiResponse({ status: 401, description: "Unauthorized" })
+  async syncNightRoster(
+    @Req() req: any,
+    @Body("shelterId") shelterId?: string,
+  ) {
+    const userId = req.user?.userId;
+    const companyId =
+      req.user?.role === "company" ? userId : req.user?.companyId;
+
+    if (!companyId) {
+      throw new BadRequestException("Company ID not found in token");
+    }
+
+    return this.nightRostersService.syncNightRoster(
+      companyId,
+      shelterId,
+      userId,
+    );
+  }
+
+  @Get("snapshots")
+  @ApiOperation({
+    summary:
+      "Get night roster snapshots for the user's company (optional shelter/date filters)",
+  })
+  @ApiQuery({
+    name: "shelterId",
+    required: false,
+    description: "Filter snapshots by shelter ID",
+  })
+  @ApiQuery({
+    name: "startDate",
+    required: false,
+    description: "Filter snapshots created on or after this date (YYYY-MM-DD)",
+  })
+  @ApiQuery({
+    name: "endDate",
+    required: false,
+    description: "Filter snapshots created on or before this date (YYYY-MM-DD)",
+  })
+  @ApiResponse({ status: 200, description: "List of night roster snapshots" })
+  @ApiResponse({ status: 401, description: "Unauthorized" })
+  async getSnapshots(
+    @Req() req: any,
+    @Query("shelterId") shelterId?: string,
+    @Query("startDate") startDate?: string,
+    @Query("endDate") endDate?: string,
+  ) {
+    const userId = req.user?.userId;
+    const companyId =
+      req.user?.role === "company" ? userId : req.user?.companyId;
+
+    if (!companyId) {
+      throw new BadRequestException("Company ID not found in token");
+    }
+
+    return this.nightRostersService.getSnapshots(
+      companyId,
+      shelterId,
+      startDate,
+      endDate,
+    );
   }
 
   @Get()

@@ -6,6 +6,8 @@ import { NightRoster } from "./entities/night-roster.entity";
 import { NightRosterSnapshot } from "./entities/night-roster-snapshot.entity";
 import { Room } from "../rooms/entities/room.entity";
 import { BedAssignmentHistory } from "../rooms/entities/bed-assignment-history.entity";
+import { Shelter } from "../shelters/entities/shelter.entity";
+import { StaffUser } from "../users/entities/user.entity";
 
 @Module({
   imports: [
@@ -14,6 +16,8 @@ import { BedAssignmentHistory } from "../rooms/entities/bed-assignment-history.e
       NightRosterSnapshot,
       Room,
       BedAssignmentHistory,
+      Shelter,
+      StaffUser,
     ]),
   ],
   controllers: [NightRostersController],

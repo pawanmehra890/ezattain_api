@@ -35,7 +35,7 @@ import { SaveNightRosterClientChecksDto } from "./dto/save-night-roster-client-c
 @Controller("night-rosters")
 @UseGuards(JwtAuthGuard)
 export class NightRostersController {
-  constructor(private readonly nightRostersService: NightRostersService) { }
+  constructor(private readonly nightRostersService: NightRostersService) {}
 
   @Post("upload")
   @HttpCode(HttpStatus.CREATED)
@@ -67,6 +67,16 @@ export class NightRostersController {
           format: "uuid",
           description: "Optional Shelter ID to associate the roster with",
         },
+        staffName: {
+          type: "string",
+          description:
+            "Optional name of the staff person downloading/uploading the roster",
+        },
+        supervisorName: {
+          type: "string",
+          description:
+            "Optional name of the supervisor selected from the dropdown",
+        },
       },
     },
   })
@@ -95,11 +105,15 @@ export class NightRostersController {
     // 1. Multipart/form-data Multer file upload
     if (file) {
       const shelterId = req.body?.shelterId || dto?.shelterId;
+      const staffName = req.body?.staffName || dto?.staffName;
+      const supervisorName = req.body?.supervisorName || dto?.supervisorName;
       return this.nightRostersService.uploadRosterFile(
         file,
         companyId,
         shelterId,
         userId,
+        staffName,
+        supervisorName,
       );
     }
 
@@ -157,29 +171,29 @@ export class NightRostersController {
     );
   }
 
-  @Get("snapshots")
+  @Get("daily")
   @ApiOperation({
     summary:
-      "Get night roster snapshots for the user's company (optional shelter/date filters)",
+      "Get daily active night rosters for the user's company (optional shelter/date filters)",
   })
   @ApiQuery({
     name: "shelterId",
     required: false,
-    description: "Filter snapshots by shelter ID",
+    description: "Filter rosters by shelter ID",
   })
   @ApiQuery({
     name: "startDate",
     required: false,
-    description: "Filter snapshots created on or after this date (YYYY-MM-DD)",
+    description: "Filter rosters created on or after this date (YYYY-MM-DD)",
   })
   @ApiQuery({
     name: "endDate",
     required: false,
-    description: "Filter snapshots created on or before this date (YYYY-MM-DD)",
+    description: "Filter rosters created on or before this date (YYYY-MM-DD)",
   })
-  @ApiResponse({ status: 200, description: "List of night roster snapshots" })
+  @ApiResponse({ status: 200, description: "List of daily active night rosters" })
   @ApiResponse({ status: 401, description: "Unauthorized" })
-  async getSnapshots(
+  async getDailyRosters(
     @Req() req: any,
     @Query("shelterId") shelterId?: string,
     @Query("startDate") startDate?: string,
@@ -193,23 +207,31 @@ export class NightRostersController {
       throw new BadRequestException("Company ID not found in token");
     }
 
-    const snapshots = await this.nightRostersService.getSnapshots(
+    const dailyRosters = await this.nightRostersService.getDailyRosters(
       companyId,
       shelterId,
       startDate,
       endDate,
     );
 
-    return snapshots.map((snapshot) => ({
-      createdAt: snapshot.createdAt,
-      assignments: (snapshot.data?.assignments || []).map((assignment: any) => ({
-        facilityName: (assignment.facilityName ?? assignment.facility) || null,
-        unitBed: assignment.unitBed || `${assignment.roomNumber || ""}/${assignment.bedNumber || ""}`.replace(/^\/|\/$/, ""),
-        floor: assignment.floor ?? null,
-        status: assignment.status ?? null,
-        clientName: assignment.clientName ?? null,
-        caresId: assignment.caresId ?? null,
-      })),
+    return dailyRosters.map((roster) => ({
+      createdAt: roster.createdAt,
+      assignments: (roster.data?.assignments || []).map(
+        (assignment: any) => ({
+          facilityName:
+            (assignment.facilityName ?? assignment.facility) || null,
+          unitBed:
+            assignment.unitBed ||
+            `${assignment.roomNumber || ""}/${assignment.bedNumber || ""}`.replace(
+              /^\/|\/$/,
+              "",
+            ),
+          floor: assignment.floor ?? null,
+          status: assignment.status ?? null,
+          clientName: assignment.clientName ?? null,
+          caresId: assignment.caresId ?? null,
+        }),
+      ),
     }));
   }
 
@@ -314,10 +336,7 @@ export class NightRostersController {
   @Patch("employee-selections/:id/confirm")
   @ApiOperation({ summary: "Confirm a selected employee record" })
   @ApiResponse({ status: 200, description: "Employee selection confirmed" })
-  async confirmEmployeeSelection(
-    @Req() req: any,
-    @Param("id") id: string,
-  ) {
+  async confirmEmployeeSelection(@Req() req: any, @Param("id") id: string) {
     const userId = req.user?.userId;
     const companyId =
       req.user?.role === "company" ? userId : req.user?.companyId;
@@ -359,36 +378,43 @@ export class NightRostersController {
   @Get("client-checks")
   @ApiOperation({
     summary:
-      "Get client checks (presence, active pass, or absent) for a specific snapshot",
+      "Get client checks (presence, active pass, or absent) for a specific shelter and date",
   })
   @ApiQuery({
-    name: "snapshotId",
+    name: "shelterId",
     required: true,
-    description: "The snapshot ID to get checks for",
+    description: "The shelter ID to get checks for",
+  })
+  @ApiQuery({
+    name: "date",
+    required: false,
+    description: "Optional date of the roster checks (YYYY-MM-DD)",
   })
   @ApiResponse({ status: 200, description: "List of client checks" })
   async getClientChecks(
     @Req() req: any,
-    @Query("snapshotId") snapshotId: string,
+    @Query("shelterId") shelterId: string,
+    @Query("date") date?: string,
   ) {
+    const userId = req.user?.userId;
     const companyId =
-      req.user?.role === "company" ? req.user?.userId : req.user?.companyId;
+      req.user?.role === "company" ? userId : req.user?.companyId;
 
     if (!companyId) {
       throw new BadRequestException("Company ID not found in token");
     }
 
-    if (!snapshotId) {
-      throw new BadRequestException("snapshotId is required");
+    if (!shelterId) {
+      throw new BadRequestException("shelterId is required");
     }
 
-    return this.nightRostersService.getClientChecks(companyId, snapshotId);
+    return this.nightRostersService.getClientChecks(companyId, shelterId, date, userId);
   }
 
   @Post("client-checks")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: "Save client check statuses for a night roster snapshot",
+    summary: "Save client check statuses for a daily night roster",
   })
   @ApiBody({ type: SaveNightRosterClientChecksDto })
   @ApiResponse({ status: 200, description: "Client checks saved successfully" })

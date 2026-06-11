@@ -29,6 +29,17 @@ export class NightRoster {
   @Column({ name: "uploaded_by", type: "uuid", nullable: true })
   uploadedBy?: string;
 
+  @Column({ name: "staff_name", type: "varchar", length: 255, nullable: true })
+  staffName?: string | null;
+
+  @Column({
+    name: "supervisor_name",
+    type: "varchar",
+    length: 255,
+    nullable: true,
+  })
+  supervisorName?: string | null;
+
   @CreateDateColumn({ name: "created_at", type: "timestamptz" })
   createdAt: Date;
 

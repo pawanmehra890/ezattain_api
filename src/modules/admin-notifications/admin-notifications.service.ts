@@ -1,9 +1,12 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { AdminNotification, AdminNotificationType } from './entities/admin-notification.entity';
-import { CompanyRegistrationRequest } from '../auth/entities/company-registration-request.entity';
-import { Shelter } from '../shelters/entities/shelter.entity';
+import { Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { Repository } from "typeorm";
+import {
+  AdminNotification,
+  AdminNotificationType,
+} from "./entities/admin-notification.entity";
+import { CompanyRegistrationRequest } from "../auth/entities/company-registration-request.entity";
+import { Shelter } from "../shelters/entities/shelter.entity";
 
 export interface CreateAdminNotificationInput {
   type: AdminNotificationType;
@@ -26,31 +29,37 @@ export class AdminNotificationsService {
     private readonly companyRegistrationRepo: Repository<CompanyRegistrationRequest>,
     @InjectRepository(Shelter)
     private readonly shelterRepo: Repository<Shelter>,
-  ) { }
+  ) {}
 
-  private async resolveCompanyName(companyId?: string): Promise<string | undefined> {
+  private async resolveCompanyName(
+    companyId?: string,
+  ): Promise<string | undefined> {
     if (!companyId) return undefined;
 
     const registration = await this.companyRegistrationRepo.findOne({
       where: { authUserId: companyId },
-      select: ['companyName'],
+      select: ["companyName"],
     });
     if (registration?.companyName) return registration.companyName;
 
     return undefined;
   }
 
-  private async resolveShelterName(shelterId?: string): Promise<string | undefined> {
+  private async resolveShelterName(
+    shelterId?: string,
+  ): Promise<string | undefined> {
     if (!shelterId) return undefined;
 
     const shelter = await this.shelterRepo.findOne({
       where: { id: shelterId },
-      select: ['name'],
+      select: ["name"],
     });
     return shelter?.name;
   }
 
-  async create(input: CreateAdminNotificationInput): Promise<AdminNotification> {
+  async create(
+    input: CreateAdminNotificationInput,
+  ): Promise<AdminNotification> {
     const [companyName, shelterName] = await Promise.all([
       this.resolveCompanyName(input.companyId),
       this.resolveShelterName(input.shelterId),
@@ -72,15 +81,17 @@ export class AdminNotificationsService {
     return this.notificationRepo.save(notification);
   }
 
-  async notifyFacilityCreated(shelter: Pick<Shelter, 'id' | 'name' | 'companyId'>): Promise<void> {
+  async notifyFacilityCreated(
+    shelter: Pick<Shelter, "id" | "name" | "companyId">,
+  ): Promise<void> {
     if (!shelter.companyId) return;
 
     try {
       const companyName = await this.resolveCompanyName(shelter.companyId);
-      const label = companyName || 'A company';
+      const label = companyName || "A company";
       await this.create({
-        type: 'facility_created',
-        title: 'New facility created',
+        type: "facility_created",
+        title: "New facility created",
         message: `${label} created facility "${shelter.name}".`,
         companyId: shelter.companyId,
         shelterId: shelter.id,
@@ -88,7 +99,9 @@ export class AdminNotificationsService {
         metadata: { facilityName: shelter.name },
       });
     } catch (error: any) {
-      this.logger.error(`Failed to save facility_created notification: ${error.message}`);
+      this.logger.error(
+        `Failed to save facility_created notification: ${error.message}`,
+      );
     }
   }
 
@@ -102,10 +115,10 @@ export class AdminNotificationsService {
   }): Promise<void> {
     try {
       const companyName = await this.resolveCompanyName(params.companyId);
-      const label = companyName || 'A company';
+      const label = companyName || "A company";
       await this.create({
-        type: 'device_delete_requested',
-        title: 'Device delete requested',
+        type: "device_delete_requested",
+        title: "Device delete requested",
         message: `${label} requested deletion of device "${params.deviceName}" (${params.deviceSeries}) at ${params.shelterName}.`,
         companyId: params.companyId,
         shelterId: params.shelterId,
@@ -117,7 +130,9 @@ export class AdminNotificationsService {
         },
       });
     } catch (error: any) {
-      this.logger.error(`Failed to save device_delete_requested notification: ${error.message}`);
+      this.logger.error(
+        `Failed to save device_delete_requested notification: ${error.message}`,
+      );
     }
   }
 
@@ -130,16 +145,17 @@ export class AdminNotificationsService {
     try {
       const shelterName = await this.resolveShelterName(params.shelterId);
       const companyName = await this.resolveCompanyName(params.companyId);
-      const label = companyName || 'A company';
-      const namesPreview = params.departmentNames.slice(0, 3).join(', ');
-      const extraCount = params.departmentNames.length > 3
-        ? ` and ${params.departmentNames.length - 3} more`
-        : '';
+      const label = companyName || "A company";
+      const namesPreview = params.departmentNames.slice(0, 3).join(", ");
+      const extraCount =
+        params.departmentNames.length > 3
+          ? ` and ${params.departmentNames.length - 3} more`
+          : "";
 
       await this.create({
-        type: 'department_created',
-        title: 'New departments created',
-        message: `${label} created ${params.departmentNames.length} department(s)${shelterName ? ` for ${shelterName}` : ''}: ${namesPreview}${extraCount}.`,
+        type: "department_created",
+        title: "New departments created",
+        message: `${label} created ${params.departmentNames.length} department(s)${shelterName ? ` for ${shelterName}` : ""}: ${namesPreview}${extraCount}.`,
         companyId: params.companyId,
         shelterId: params.shelterId,
         referenceId: params.referenceIds[0],
@@ -150,13 +166,15 @@ export class AdminNotificationsService {
         },
       });
     } catch (error: any) {
-      this.logger.error(`Failed to save department_created notification: ${error.message}`);
+      this.logger.error(
+        `Failed to save department_created notification: ${error.message}`,
+      );
     }
   }
 
   async findAll(page = 1, limit = 20) {
     const [data, total] = await this.notificationRepo.findAndCount({
-      order: { createdAt: 'DESC' },
+      order: { createdAt: "DESC" },
       skip: (page - 1) * limit,
       take: limit,
     });
@@ -164,7 +182,7 @@ export class AdminNotificationsService {
     return {
       statusCode: 200,
       success: true,
-      message: 'Notifications fetched successfully',
+      message: "Notifications fetched successfully",
       data,
       pagination: {
         total,
@@ -181,7 +199,7 @@ export class AdminNotificationsService {
 
   async markAsRead(id: string) {
     const notification = await this.notificationRepo.findOne({ where: { id } });
-    if (!notification) throw new NotFoundException('Notification not found');
+    if (!notification) throw new NotFoundException("Notification not found");
 
     if (!notification.isRead) {
       notification.isRead = true;
@@ -191,7 +209,7 @@ export class AdminNotificationsService {
     return {
       statusCode: 200,
       success: true,
-      message: 'Notification marked as read',
+      message: "Notification marked as read",
       data: notification,
     };
   }
@@ -201,7 +219,7 @@ export class AdminNotificationsService {
     return {
       statusCode: 200,
       success: true,
-      message: 'All notifications marked as read',
+      message: "All notifications marked as read",
     };
   }
 }

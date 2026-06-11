@@ -1,4 +1,10 @@
-import { IsOptional, IsString, IsUUID, IsObject, IsBoolean } from "class-validator";
+import {
+  IsOptional,
+  IsString,
+  IsUUID,
+  IsObject,
+  IsBoolean,
+} from "class-validator";
 
 export class CreateNightRosterEmployeeSelectionDto {
   @IsUUID()

@@ -20,7 +20,7 @@ export class WorkOrderEmailService {
     private emailRepo: Repository<WorkOrderEmail>,
     @InjectRepository(Shelter)
     private shelterRepo: Repository<Shelter>,
-  ) { }
+  ) {}
 
   async create(
     createEmailDto: CreateWorkOrderEmailDto,
@@ -75,9 +75,9 @@ export class WorkOrderEmailService {
     ];
     const shelters = shelterIds.length
       ? await this.shelterRepo.find({
-        where: { id: In(shelterIds) },
-        select: ["id", "name", "code"],
-      })
+          where: { id: In(shelterIds) },
+          select: ["id", "name", "code"],
+        })
       : [];
     const shelterMap = new Map(
       shelters.map((s) => [s.id, { name: s.name, code: s.code }]),

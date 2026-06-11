@@ -27,4 +27,22 @@ export class UploadNightRosterDto {
   @IsUUID()
   @IsOptional()
   shelterId?: string;
+
+  @ApiProperty({
+    example: "John Doe",
+    description: "Optional staff member who downloaded/uploaded the roster",
+    required: false,
+  })
+  @IsString()
+  @IsOptional()
+  staffName?: string;
+
+  @ApiProperty({
+    example: "Supervisor Jane",
+    description: "Optional supervisor name chosen from dropdown",
+    required: false,
+  })
+  @IsString()
+  @IsOptional()
+  supervisorName?: string;
 }

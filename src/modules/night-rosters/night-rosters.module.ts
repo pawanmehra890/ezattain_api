@@ -3,7 +3,7 @@ import { TypeOrmModule } from "@nestjs/typeorm";
 import { NightRostersController } from "./night-rosters.controller";
 import { NightRostersService } from "./night-rosters.service";
 import { NightRoster } from "./entities/night-roster.entity";
-import { NightRosterSnapshot } from "./entities/night-roster-snapshot.entity";
+import { NightRosterDailyRoster } from "./entities/night-roster-daily-roster.entity";
 import { Room } from "../rooms/entities/room.entity";
 import { BedAssignmentHistory } from "../rooms/entities/bed-assignment-history.entity";
 import { Shelter } from "../shelters/entities/shelter.entity";
@@ -20,7 +20,7 @@ import { NightRosterEmployeeSelection } from "./entities/night-roster-employee-s
   imports: [
     TypeOrmModule.forFeature([
       NightRoster,
-      NightRosterSnapshot,
+      NightRosterDailyRoster,
       Room,
       BedAssignmentHistory,
       Shelter,
@@ -37,4 +37,4 @@ import { NightRosterEmployeeSelection } from "./entities/night-roster-employee-s
   providers: [NightRostersService],
   exports: [NightRostersService],
 })
-export class NightRostersModule { }
+export class NightRostersModule {}

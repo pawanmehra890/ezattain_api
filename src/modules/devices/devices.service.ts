@@ -44,7 +44,7 @@ export class DevicesService {
     private readonly emailService: EmailService,
     private readonly planLimitsService: PlanLimitsService,
     private readonly adminNotificationsService: AdminNotificationsService,
-  ) { }
+  ) {}
 
   private applyDeleteRequestFilter(
     qb: ReturnType<typeof this.deviceRepo.createQueryBuilder>,
@@ -644,7 +644,16 @@ export class DevicesService {
       deviceSeries: device.series,
     });
 
-    return { message: 'Device deletion request submitted successfully.', requestDetails: { deviceSeries: device.series, deviceName: device.name, shelterName: shelter.name, customerId: shelter.customerId, requestedAt: new Date().toISOString() } };
+    return {
+      message: "Device deletion request submitted successfully.",
+      requestDetails: {
+        deviceSeries: device.series,
+        deviceName: device.name,
+        shelterName: shelter.name,
+        customerId: shelter.customerId,
+        requestedAt: new Date().toISOString(),
+      },
+    };
   }
 
   async findDeleteRequests(

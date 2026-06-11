@@ -1,4 +1,12 @@
-import { IsUUID, IsArray, ValidateNested, IsBoolean, IsInt, IsString, IsOptional } from "class-validator";
+import {
+  IsUUID,
+  IsArray,
+  ValidateNested,
+  IsBoolean,
+  IsInt,
+  IsString,
+  IsOptional,
+} from "class-validator";
 import { Type } from "class-transformer";
 
 export class ClientCheckItemDto {
@@ -15,7 +23,11 @@ export class ClientCheckItemDto {
 
 export class SaveNightRosterClientChecksDto {
   @IsUUID()
-  snapshotId: string;
+  shelterId: string;
+
+  @IsOptional()
+  @IsString()
+  date?: string;
 
   @IsArray()
   @ValidateNested({ each: true })

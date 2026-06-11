@@ -58,10 +58,7 @@ export class AnnouncementsService {
         );
       }
       const smsRecipients = this.resolveSmsRecipients(createAnnouncementDto);
-      if (
-        sendSms &&
-        smsRecipients.length === 0
-      ) {
+      if (sendSms && smsRecipients.length === 0) {
         throw new BadRequestException(
           "No phone numbers provided for SMS delivery",
         );
@@ -421,7 +418,9 @@ export class AnnouncementsService {
         },
       };
     } catch (error) {
-      this.logger.error(`Error fetching announcement history: ${error.message}`);
+      this.logger.error(
+        `Error fetching announcement history: ${error.message}`,
+      );
       throw error;
     }
   }
@@ -576,7 +575,9 @@ export class AnnouncementsService {
         `Sent announcement emails to ${emails.length} recipients`,
       );
     if (sendSms)
-      this.logger.log(`Sent announcement SMS to ${smsRecipients.length} recipients`);
+      this.logger.log(
+        `Sent announcement SMS to ${smsRecipients.length} recipients`,
+      );
 
     if (sendWhatsapp) {
       for (const recipient of whatsappRecipients) {

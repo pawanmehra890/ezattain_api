@@ -8,7 +8,7 @@ import {
 } from "typeorm";
 
 @Entity("night_roster_client_checks")
-@Index(["snapshotId", "enrollId"], { unique: true })
+@Index(["dailyRosterId", "enrollId"], { unique: true })
 export class NightRosterClientCheck {
   @PrimaryGeneratedColumn("uuid")
   id: string;
@@ -22,8 +22,8 @@ export class NightRosterClientCheck {
   shelterId: string;
 
   @Index()
-  @Column({ name: "snapshot_id", type: "uuid" })
-  snapshotId: string;
+  @Column({ name: "daily_roster_id", type: "uuid" })
+  dailyRosterId: string;
 
   @Column({ name: "enroll_id", type: "int" })
   enrollId: number;

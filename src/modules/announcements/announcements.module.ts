@@ -12,7 +12,13 @@ import { SmsModule } from "../sms/sms.module";
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Announcement, AnnouncementHistory, Shelter, StaffUser, AuthUser]),
+    TypeOrmModule.forFeature([
+      Announcement,
+      AnnouncementHistory,
+      Shelter,
+      StaffUser,
+      AuthUser,
+    ]),
     EmailModule,
     SmsModule,
   ],

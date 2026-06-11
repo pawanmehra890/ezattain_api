@@ -11,6 +11,16 @@ import { StaffUser } from "../users/entities/user.entity";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { UploadNightRosterDto } from "./dto/upload-night-roster.dto";
 
+import { NightRosterEmployeeSelection } from "./entities/night-roster-employee-selection.entity";
+import { Employee } from "../employees/entities/employee.entity";
+import { AuthUser } from "../auth/entities/auth-user.entity";
+import { EmployeeFacility } from "../employees/entities/employee-facility.entity";
+import { CreateNightRosterEmployeeSelectionDto } from "./dto/create-night-roster-employee-selection.dto";
+
+import { ClientPass } from "../passes/entities/client-pass.entity";
+import { NightRosterClientCheck } from "./entities/night-roster-client-check.entity";
+import { SaveNightRosterClientChecksDto } from "./dto/save-night-roster-client-checks.dto";
+
 @Injectable()
 export class NightRostersService {
   private readonly logger = new Logger(NightRostersService.name);
@@ -32,6 +42,18 @@ export class NightRostersService {
     private readonly shelterRepo: Repository<Shelter>,
     @InjectRepository(StaffUser)
     private readonly staffUserRepo: Repository<StaffUser>,
+    @InjectRepository(NightRosterEmployeeSelection)
+    private readonly selectionRepo: Repository<NightRosterEmployeeSelection>,
+    @InjectRepository(Employee)
+    private readonly employeeRepo: Repository<Employee>,
+    @InjectRepository(AuthUser)
+    private readonly authUserRepo: Repository<AuthUser>,
+    @InjectRepository(EmployeeFacility)
+    private readonly employeeFacilityRepo: Repository<EmployeeFacility>,
+    @InjectRepository(ClientPass)
+    private readonly clientPassRepo: Repository<ClientPass>,
+    @InjectRepository(NightRosterClientCheck)
+    private readonly clientChecksRepo: Repository<NightRosterClientCheck>,
   ) {
     this.bucket = this.configService.get<string>("AWS_S3_BUCKET") || "";
     this.cdnUrl = (
@@ -351,5 +373,261 @@ export class NightRostersService {
     }
 
     return qb.getMany();
+  }
+
+  async createEmployeeSelection(
+    dto: CreateNightRosterEmployeeSelectionDto,
+    companyId: string,
+    selectedBy?: string,
+  ) {
+    if (!dto.employeeId) {
+      throw new BadRequestException("employeeId is required");
+    }
+
+    let employeeName = "";
+    let shelterId: string | undefined;
+    let finalCompanyId = companyId;
+
+    // 1. Try to find the employee in the employees table
+    const employee = await this.employeeRepo.findOne({
+      where: { id: dto.employeeId },
+    });
+
+    if (employee) {
+      employeeName = employee.fullName || employee.email || "";
+      shelterId = employee.shelterId;
+      if (employee.companyId) {
+        finalCompanyId = employee.companyId;
+      }
+    } else {
+      // 2. Fallback to auth_users table (role: staff)
+      const staffUser = await this.authUserRepo.findOne({
+        where: { id: dto.employeeId, role: "staff" },
+      });
+
+      if (!staffUser) {
+        throw new BadRequestException(
+          `Employee or Staff User with ID ${dto.employeeId} not found`,
+        );
+      }
+
+      employeeName = [staffUser.firstName, staffUser.lastName]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+      if (!employeeName) {
+        employeeName = staffUser.email;
+      }
+
+      if (staffUser.parentId) {
+        finalCompanyId = staffUser.parentId;
+      }
+
+      // Check primary facility mapping
+      const facilityMap = await this.employeeFacilityRepo.findOne({
+        where: { employeId: staffUser.id },
+      });
+      if (facilityMap) {
+        shelterId = facilityMap.facilityId;
+      }
+    }
+
+    let facilityName: string | null = null;
+    if (shelterId) {
+      const shelter = await this.shelterRepo.findOne({
+        where: { id: shelterId },
+      });
+      facilityName = shelter?.name || null;
+    }
+
+    const selectedAt = new Date();
+
+    const selection = this.selectionRepo.create({
+      companyId: finalCompanyId,
+      shelterId,
+      employeeId: dto.employeeId,
+      employeeName: employeeName || null,
+      facilityName,
+      selectedBy,
+      selectedByName: dto.keyName,
+      selectedAt,
+      confirmed: Boolean(dto.confirmed),
+      payload: dto.payload || null,
+    });
+
+    return this.selectionRepo.save(selection);
+  }
+
+  async getEmployeeSelections(
+    companyId: string,
+    shelterId?: string,
+    employeeId?: string,
+    page = 1,
+    limit = 15,
+  ) {
+    const qb = this.selectionRepo
+      .createQueryBuilder("selection")
+      .where("selection.companyId = :companyId", { companyId })
+      .orderBy("selection.createdAt", "DESC");
+
+    if (shelterId) {
+      qb.andWhere("selection.shelterId = :shelterId", { shelterId });
+    }
+    if (employeeId) {
+      qb.andWhere("selection.employeeId = :employeeId", { employeeId });
+    }
+
+    qb.skip((page - 1) * limit).take(limit);
+
+    const [data, total] = await qb.getManyAndCount();
+    return { data, total, page, limit };
+  }
+
+  async confirmEmployeeSelection(
+    id: string,
+    companyId: string,
+    confirmedBy?: string,
+    confirmedByName?: string,
+  ) {
+    const selection = await this.selectionRepo.findOne({
+      where: { id, companyId },
+    });
+    if (!selection) {
+      throw new BadRequestException("Selection not found");
+    }
+
+    if (selection.confirmed) {
+      return selection;
+    }
+
+    selection.confirmed = true;
+    selection.confirmedBy = confirmedBy;
+    selection.confirmedByName = confirmedByName;
+    selection.confirmedAt = new Date();
+
+    return this.selectionRepo.save(selection);
+  }
+
+  async getClientChecks(companyId: string, snapshotId: string) {
+    const snapshot = await this.nightRosterSnapshotRepository.findOne({
+      where: { id: snapshotId, companyId },
+    });
+    if (!snapshot) {
+      throw new BadRequestException("Snapshot not found");
+    }
+
+    // 1. Check if there are already checks saved in the database
+    const savedChecks = await this.clientChecksRepo.find({
+      where: { snapshotId, companyId },
+      order: { clientName: "ASC" },
+    });
+
+    if (savedChecks.length > 0) {
+      return savedChecks;
+    }
+
+    // 2. If no checks exist yet, compile them dynamically from the snapshot's assignments
+    const assignments = snapshot.data?.assignments || [];
+    const checks: any[] = [];
+
+    for (const assignment of assignments) {
+      const enrollId = assignment.enrollId;
+      if (enrollId == null) continue;
+
+      // Check if the client has an active pass at snapshotAt
+      const pass = await this.clientPassRepo.createQueryBuilder("pass")
+        .where("pass.enrollId = :enrollId", { enrollId: Number(enrollId) })
+        .andWhere("pass.shelterId = :shelterId", { shelterId: snapshot.shelterId })
+        .andWhere("pass.startDate <= :snapshotDate", { snapshotDate: snapshot.snapshotAt })
+        .andWhere("pass.endDate >= :snapshotDate", { snapshotDate: snapshot.snapshotAt })
+        .getOne();
+
+      const hasPass = !!pass;
+      checks.push({
+        enrollId: Number(enrollId),
+        clientName: assignment.clientName || null,
+        checked: false,
+        status: hasPass ? "has_pass" : "absent",
+      });
+    }
+
+    // Sort by clientName to maintain alphabetical order
+    checks.sort((a, b) => (a.clientName || "").localeCompare(b.clientName || ""));
+
+    return checks;
+  }
+
+  async saveClientChecks(
+    dto: SaveNightRosterClientChecksDto,
+    companyId: string,
+    checkedBy?: string,
+    checkedByName?: string,
+  ) {
+    const snapshot = await this.nightRosterSnapshotRepository.findOne({
+      where: { id: dto.snapshotId, companyId },
+    });
+    if (!snapshot) {
+      throw new BadRequestException("Snapshot not found");
+    }
+
+    const savedChecks: NightRosterClientCheck[] = [];
+
+    for (const check of dto.checks) {
+      const enrollId = check.enrollId;
+      let status = "absent";
+
+      if (check.checked) {
+        status = "present";
+      } else {
+        // Check if the client has an active pass at snapshotAt
+        const pass = await this.clientPassRepo.createQueryBuilder("pass")
+          .where("pass.enrollId = :enrollId", { enrollId: Number(enrollId) })
+          .andWhere("pass.shelterId = :shelterId", { shelterId: snapshot.shelterId })
+          .andWhere("pass.startDate <= :snapshotDate", { snapshotDate: snapshot.snapshotAt })
+          .andWhere("pass.endDate >= :snapshotDate", { snapshotDate: snapshot.snapshotAt })
+          .getOne();
+
+        if (pass) {
+          status = "has_pass";
+        }
+      }
+
+      // Try to find an existing check record to update, or create a new one
+      let record = await this.clientChecksRepo.findOne({
+        where: { snapshotId: dto.snapshotId, enrollId, companyId },
+      });
+
+      const now = new Date();
+
+      if (record) {
+        record.checked = check.checked;
+        record.status = status;
+        record.clientName = check.clientName || record.clientName;
+        record.checkedBy = checkedBy || record.checkedBy;
+        record.checkedByName = checkedByName || record.checkedByName;
+        record.checkedAt = now;
+      } else {
+        record = this.clientChecksRepo.create({
+          companyId,
+          shelterId: snapshot.shelterId,
+          snapshotId: dto.snapshotId,
+          enrollId,
+          clientName: check.clientName || null,
+          checked: check.checked,
+          status,
+          checkedBy,
+          checkedByName,
+          checkedAt: now,
+        });
+      }
+
+      const saved = await this.clientChecksRepo.save(record);
+      savedChecks.push(saved);
+    }
+
+    // Sort saved checks for consistent response
+    savedChecks.sort((a, b) => (a.clientName || "").localeCompare(b.clientName || ""));
+
+    return savedChecks;
   }
 }

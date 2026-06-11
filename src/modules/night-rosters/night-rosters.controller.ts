@@ -2,9 +2,11 @@ import {
   Controller,
   Post,
   Get,
+  Patch,
   Body,
   Query,
   Req,
+  Param,
   UseGuards,
   UseInterceptors,
   UploadedFile,
@@ -25,6 +27,8 @@ import {
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { NightRostersService } from "./night-rosters.service";
 import { UploadNightRosterDto } from "./dto/upload-night-roster.dto";
+import { CreateNightRosterEmployeeSelectionDto } from "./dto/create-night-roster-employee-selection.dto";
+import { SaveNightRosterClientChecksDto } from "./dto/save-night-roster-client-checks.dto";
 
 @ApiTags("Night Rosters")
 @ApiBearerAuth()
@@ -209,6 +213,130 @@ export class NightRostersController {
     }));
   }
 
+  @Post("employee-selections")
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: "Record a selected employee for night roster confirmation",
+  })
+  @ApiBody({ type: CreateNightRosterEmployeeSelectionDto })
+  @ApiResponse({
+    status: 201,
+    description: "Employee selection recorded successfully",
+  })
+  async createEmployeeSelection(
+    @Req() req: any,
+    @Body() dto: CreateNightRosterEmployeeSelectionDto,
+  ) {
+    const userId = req.user?.userId;
+    const companyId =
+      req.user?.role === "company" ? userId : req.user?.companyId;
+
+    if (!companyId) {
+      throw new BadRequestException("Company ID not found in token");
+    }
+
+    const selectedBy = userId;
+
+    return this.nightRostersService.createEmployeeSelection(
+      dto,
+      companyId,
+      selectedBy,
+    );
+  }
+
+  @Get("employee-selections")
+  @ApiOperation({
+    summary:
+      "Get employee selections with employee name, facility name, and selection details",
+  })
+  @ApiQuery({
+    name: "shelterId",
+    required: false,
+    description: "Filter by shelter ID",
+  })
+  @ApiQuery({
+    name: "employeeId",
+    required: false,
+    description: "Filter by selected employee ID",
+  })
+  @ApiQuery({
+    name: "page",
+    required: false,
+    example: 1,
+  })
+  @ApiQuery({
+    name: "limit",
+    required: false,
+    example: 15,
+  })
+  @ApiResponse({ status: 200, description: "List of employee selections" })
+  async getEmployeeSelections(
+    @Req() req: any,
+    @Query("shelterId") shelterId?: string,
+    @Query("employeeId") employeeId?: string,
+    @Query("page") page?: string,
+    @Query("limit") limit?: string,
+  ) {
+    const userId = req.user?.userId;
+    const companyId =
+      req.user?.role === "company" ? userId : req.user?.companyId;
+
+    if (!companyId) {
+      throw new BadRequestException("Company ID not found in token");
+    }
+
+    const pageNum = parseInt(page || "1", 10);
+    const limitNum = parseInt(limit || "15", 10);
+
+    const result = await this.nightRostersService.getEmployeeSelections(
+      companyId,
+      shelterId,
+      employeeId,
+      pageNum,
+      limitNum,
+    );
+
+    return {
+      ...result,
+      data: result.data.map((selection: any) => ({
+        id: selection.id,
+        employeeId: selection.employeeId,
+        employeeName: selection.employeeName,
+        facilityName: selection.facilityName,
+        keyName: selection.selectedByName,
+        selectedAt: selection.selectedAt,
+        confirmed: selection.confirmed,
+        createdAt: selection.createdAt,
+      })),
+    };
+  }
+
+  @Patch("employee-selections/:id/confirm")
+  @ApiOperation({ summary: "Confirm a selected employee record" })
+  @ApiResponse({ status: 200, description: "Employee selection confirmed" })
+  async confirmEmployeeSelection(
+    @Req() req: any,
+    @Param("id") id: string,
+  ) {
+    const userId = req.user?.userId;
+    const companyId =
+      req.user?.role === "company" ? userId : req.user?.companyId;
+
+    if (!companyId) {
+      throw new BadRequestException("Company ID not found in token");
+    }
+
+    const confirmedBy = userId;
+    const confirmedByName = req.user?.name || req.user?.email || null;
+
+    return this.nightRostersService.confirmEmployeeSelection(
+      id,
+      companyId,
+      confirmedBy,
+      confirmedByName,
+    );
+  }
+
   @Get()
   @ApiOperation({
     summary:
@@ -226,5 +354,63 @@ export class NightRostersController {
     }
 
     return this.nightRostersService.getRosters(companyId, shelterId);
+  }
+
+  @Get("client-checks")
+  @ApiOperation({
+    summary:
+      "Get client checks (presence, active pass, or absent) for a specific snapshot",
+  })
+  @ApiQuery({
+    name: "snapshotId",
+    required: true,
+    description: "The snapshot ID to get checks for",
+  })
+  @ApiResponse({ status: 200, description: "List of client checks" })
+  async getClientChecks(
+    @Req() req: any,
+    @Query("snapshotId") snapshotId: string,
+  ) {
+    const companyId =
+      req.user?.role === "company" ? req.user?.userId : req.user?.companyId;
+
+    if (!companyId) {
+      throw new BadRequestException("Company ID not found in token");
+    }
+
+    if (!snapshotId) {
+      throw new BadRequestException("snapshotId is required");
+    }
+
+    return this.nightRostersService.getClientChecks(companyId, snapshotId);
+  }
+
+  @Post("client-checks")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Save client check statuses for a night roster snapshot",
+  })
+  @ApiBody({ type: SaveNightRosterClientChecksDto })
+  @ApiResponse({ status: 200, description: "Client checks saved successfully" })
+  async saveClientChecks(
+    @Req() req: any,
+    @Body() dto: SaveNightRosterClientChecksDto,
+  ) {
+    const userId = req.user?.userId;
+    const companyId =
+      req.user?.role === "company" ? userId : req.user?.companyId;
+
+    if (!companyId) {
+      throw new BadRequestException("Company ID not found in token");
+    }
+
+    const checkedByName = req.user?.name || req.user?.email || null;
+
+    return this.nightRostersService.saveClientChecks(
+      dto,
+      companyId,
+      userId,
+      checkedByName,
+    );
   }
 }

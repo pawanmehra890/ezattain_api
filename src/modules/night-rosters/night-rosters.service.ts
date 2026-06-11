@@ -292,12 +292,17 @@ export class NightRostersService {
     const dayEnd = new Date(dayStart);
     dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
 
+    const snapshotWhere: any = {
+      companyId,
+      snapshotAt: Between(dayStart.toISOString(), dayEnd.toISOString()),
+    };
+
+    if (shelterId) {
+      snapshotWhere.shelterId = shelterId;
+    }
+
     let snapshot = await this.nightRosterSnapshotRepository.findOne({
-      where: {
-        companyId,
-        shelterId: shelterId || null,
-        snapshotAt: Between(dayStart.toISOString(), dayEnd.toISOString()),
-      },
+      where: snapshotWhere,
     });
 
     if (snapshot) {

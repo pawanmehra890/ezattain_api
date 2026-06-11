@@ -259,10 +259,16 @@ export class NightRostersService {
       qb.andWhere("snapshot.shelterId = :shelterId", { shelterId });
     }
     if (startDate) {
-      qb.andWhere("snapshot.snapshotAt >= :startDate", { startDate });
+      qb.andWhere("snapshot.snapshotAt >= :startDate", {
+        startDate: `${startDate}T00:00:00Z`,
+      });
     }
     if (endDate) {
-      qb.andWhere("snapshot.snapshotAt <= :endDate", { endDate });
+      const endDatePlusOne = new Date(`${endDate}T00:00:00Z`);
+      endDatePlusOne.setUTCDate(endDatePlusOne.getUTCDate() + 1);
+      qb.andWhere("snapshot.snapshotAt < :endDate", {
+        endDate: endDatePlusOne.toISOString(),
+      });
     }
 
     return qb.getMany();

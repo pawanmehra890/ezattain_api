@@ -127,6 +127,67 @@ export class AnnouncementsController {
     );
   }
 
+  @Get("history")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "List announcement send history (per recipient)" })
+  @ApiQuery({ name: "page", required: false, example: 1 })
+  @ApiQuery({ name: "limit", required: false, example: 15 })
+  @ApiQuery({
+    name: "startDate",
+    required: false,
+    example: "2024-01-01",
+    description: "Filter from date (YYYY-MM-DD)",
+  })
+  @ApiQuery({
+    name: "endDate",
+    required: false,
+    example: "2024-12-31",
+    description: "Filter to date (YYYY-MM-DD)",
+  })
+  @ApiQuery({
+    name: "shelterId",
+    required: false,
+    description: "Filter by shelter ID (admin only)",
+  })
+  @ApiQuery({
+    name: "announcementId",
+    required: false,
+    description: "Filter history rows by a specific announcement",
+  })
+  @ApiResponse({ status: 200, description: "Paginated announcement history" })
+  async findAllHistory(
+    @Request() req: any,
+    @Query("page") page?: string,
+    @Query("limit") limit?: string,
+    @Query("startDate") startDate?: string,
+    @Query("endDate") endDate?: string,
+    @Query("shelterId") shelterIdParam?: string,
+    @Query("sortOrder") sortOrder?: string,
+    @Query("announcementId") announcementId?: string,
+  ) {
+    const pageNum = page ? parseInt(page, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 15;
+    if (pageNum < 1 || limitNum < 1) {
+      throw new BadRequestException("Page and limit must be positive numbers");
+    }
+    const scope = resolveListScope(
+      req.user?.role,
+      req.user?.userId,
+      req.user?.shelterId,
+      shelterIdParam,
+    );
+    const sortDir = sortOrder === "ASC" ? "ASC" : "DESC";
+    return this.announcementsService.findAllHistory(
+      scope,
+      pageNum,
+      limitNum,
+      startDate,
+      endDate,
+      sortDir,
+      announcementId,
+    );
+  }
+
   @Get(":id")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Get a single announcement by ID" })

@@ -24,6 +24,7 @@ import { PlanLimitsService } from '../member-plans/plan-limits.service';
 @Injectable()
 export class RoomsService {
   private readonly logger = new Logger(RoomsService.name);
+  private readonly MAX_BEDS_PER_ROOM = 10;
 
   constructor(
     @InjectRepository(Room) private roomRepo: Repository<Room>,
@@ -32,6 +33,19 @@ export class RoomsService {
     @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
     private readonly planLimitsService: PlanLimitsService,
   ) { }
+
+  private countBeds(beds: any[]): number {
+    return (beds || []).length;
+  }
+
+  private assertCanAddBedsToRoom(roomNumber: string, beds: any[], bedsToAdd: number): void {
+    const currentCount = this.countBeds(beds);
+    if (currentCount + bedsToAdd > this.MAX_BEDS_PER_ROOM) {
+      throw new BadRequestException(
+        `A room cannot have more than ${this.MAX_BEDS_PER_ROOM} beds. Room ${roomNumber} currently has ${currentCount} bed(s).`,
+      );
+    }
+  }
 
   private getFieldValue(row: any, possibleKeys: string[]): string | undefined {
     for (const key of possibleKeys) {
@@ -111,7 +125,12 @@ export class RoomsService {
         try {
           const existing = await this.roomRepo.findOne({ where: { roomNumber: roomData.roomNumber, floor: roomData.floor, shelterId, deletedAt: IsNull() } });
           if (existing) {
-            const existingBedNumbers = new Set((existing.beds || []).map((b: any) => b.bedNumber));
+            let bedsToAdd = 0;
+            for (const newBed of roomData.beds) {
+              const existingBed = (existing.beds || []).find((b: any) => b.bedNumber === newBed.bedNumber);
+              if (!existingBed) bedsToAdd++;
+            }
+            this.assertCanAddBedsToRoom(roomData.roomNumber, existing.beds, bedsToAdd);
             for (const newBed of roomData.beds) {
               const idx = (existing.beds || []).findIndex((b: any) => b.bedNumber === newBed.bedNumber);
               if (idx !== -1) existing.beds[idx].status = newBed.status;
@@ -120,6 +139,10 @@ export class RoomsService {
             await this.roomRepo.save(existing);
             results.updated++;
           } else {
+            if (roomData.beds.length > this.MAX_BEDS_PER_ROOM) {
+              results.errors.push(`Room ${roomData.roomNumber}: cannot have more than ${this.MAX_BEDS_PER_ROOM} beds`);
+              continue;
+            }
             await this.roomRepo.save(this.roomRepo.create({ roomNumber: roomData.roomNumber, floor: roomData.floor, beds: roomData.beds, shelterId }));
             results.created++;
           }
@@ -344,6 +367,9 @@ export class RoomsService {
     const beds = (createRoomWithBedDto.beds || []).map(bed => ({ bedNumber: bed.bedNumber, status: bed.status || 'vacant' }));
     const bedNumbers = beds.map(b => b.bedNumber);
     if (bedNumbers.length !== new Set(bedNumbers).size) throw new BadRequestException('Duplicate bed numbers are not allowed');
+    if (beds.length > this.MAX_BEDS_PER_ROOM) {
+      throw new BadRequestException(`A room cannot have more than ${this.MAX_BEDS_PER_ROOM} beds.`);
+    }
 
     const existing = await this.roomRepo.findOne({ where: { roomNumber: createRoomWithBedDto.roomNumber, shelterId } });
     if (existing) {
@@ -361,6 +387,8 @@ export class RoomsService {
           `Room ${createRoomWithBedDto.roomNumber} already has the following bed(s): ${activeDuplicates.join(', ')}. Please use different bed numbers.`
         );
       }
+      const bedsToAdd = beds.filter((nb) => !existingBedNumbers.includes(nb.bedNumber)).length;
+      this.assertCanAddBedsToRoom(createRoomWithBedDto.roomNumber, existing.beds, bedsToAdd);
       // Restore any soft-deleted beds that are being re-added.
       existing.beds = (existing.beds || []).map((b: any) => {
         const incoming = beds.find(nb => nb.bedNumber === b.bedNumber);
@@ -406,6 +434,7 @@ export class RoomsService {
       }
       throw new BadRequestException(`Bed ${addBedToRoomDto.bedNumber} already exists in this room`);
     }
+    this.assertCanAddBedsToRoom(room.roomNumber, room.beds, 1);
     room.beds = [...(room.beds || []), { bedNumber: addBedToRoomDto.bedNumber, status: addBedToRoomDto.status || 'vacant' }];
     return this.roomRepo.save(room);
   }

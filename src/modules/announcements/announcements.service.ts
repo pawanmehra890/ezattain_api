@@ -7,9 +7,11 @@ import {
 import { InjectRepository } from "@nestjs/typeorm";
 import { Repository, Between, MoreThanOrEqual, LessThanOrEqual } from "typeorm";
 import { Announcement } from "./entities/announcement.entity";
+import { AnnouncementHistory } from "./entities/announcement-history.entity";
 import { Shelter } from "../shelters/entities/shelter.entity";
 import { AuthUser } from "../auth/entities/auth-user.entity";
 import { CreateAnnouncementDto } from "./dto/create-announcement.dto";
+import { AnnouncementHistoryRecipientDto } from "./dto/announcement-history-recipient.dto";
 import { WhatsappAnnouncementRecipientDto } from "./dto/whatsapp-announcement-recipient.dto";
 import { UpdateAnnouncementDto } from "./dto/update-announcement.dto";
 import { EmailService } from "../email/email.service";
@@ -29,6 +31,8 @@ export class AnnouncementsService {
   constructor(
     @InjectRepository(Announcement)
     private announcementRepo: Repository<Announcement>,
+    @InjectRepository(AnnouncementHistory)
+    private historyRepo: Repository<AnnouncementHistory>,
     @InjectRepository(Shelter)
     private shelterRepo: Repository<Shelter>,
     @InjectRepository(AuthUser)
@@ -53,10 +57,10 @@ export class AnnouncementsService {
           "Select at least one delivery channel (email, SMS, or WhatsApp)",
         );
       }
+      const smsRecipients = this.resolveSmsRecipients(createAnnouncementDto);
       if (
         sendSms &&
-        (!createAnnouncementDto.phones ||
-          createAnnouncementDto.phones.length === 0)
+        smsRecipients.length === 0
       ) {
         throw new BadRequestException(
           "No phone numbers provided for SMS delivery",
@@ -77,12 +81,19 @@ export class AnnouncementsService {
         user,
         shelterId,
       );
+      const phones = sendSms ? smsRecipients.map((r) => r.phone) : [];
+      const whatsappNumbers = sendWhatsapp
+        ? (createAnnouncementDto.whatsappRecipients || []).map((r) => r.phone)
+        : [];
+
       const announcement = this.announcementRepo.create(
         withCompanyId(
           {
             subject: createAnnouncementDto.subject,
             message: createAnnouncementDto.message,
             emails: createAnnouncementDto.emails,
+            phones,
+            whatsappNumbers,
             shelterId: shelterId || undefined,
             createdBy: userId || undefined,
           },
@@ -90,6 +101,14 @@ export class AnnouncementsService {
         ),
       );
       const saved = await this.announcementRepo.save(announcement);
+
+      if (createAnnouncementDto.historyRecipients?.length) {
+        await this.saveAnnouncementHistory(
+          saved.id,
+          createAnnouncementDto.historyRecipients,
+          userId,
+        );
+      }
 
       const effectiveShelterId = shelterId || createAnnouncementDto.shelterId;
       let customFromEmail: string | undefined;
@@ -126,7 +145,7 @@ export class AnnouncementsService {
         createAnnouncementDto.subject,
         createAnnouncementDto.message,
         createAnnouncementDto.emails,
-        createAnnouncementDto.phones || [],
+        smsRecipients,
         createAnnouncementDto.whatsappRecipients || [],
         sendEmail,
         sendSms,
@@ -307,6 +326,106 @@ export class AnnouncementsService {
     }
   }
 
+  async findAllHistory(
+    scope: CompanyListScope = {},
+    page = 1,
+    limit = 15,
+    startDate?: string,
+    endDate?: string,
+    sortOrder: "ASC" | "DESC" = "DESC",
+    announcementId?: string,
+  ) {
+    try {
+      const qb = this.historyRepo
+        .createQueryBuilder("h")
+        .innerJoinAndSelect("h.announcement", "a");
+
+      if (announcementId) {
+        qb.andWhere("h.announcementId = :announcementId", { announcementId });
+      }
+
+      const scopeWhere = buildCompanyScopeWhere(scope);
+      if (scopeWhere.companyId) {
+        qb.andWhere("a.company_id = :companyId", {
+          companyId: scopeWhere.companyId,
+        });
+      }
+      if (scopeWhere.shelterId) {
+        qb.andWhere("a.shelterId = :shelterId", {
+          shelterId: scopeWhere.shelterId,
+        });
+      }
+
+      if (startDate && endDate) {
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        qb.andWhere("h.createdAt BETWEEN :startDate AND :endDate", {
+          startDate: new Date(startDate),
+          endDate: end,
+        });
+      } else if (startDate) {
+        qb.andWhere("h.createdAt >= :startDate", {
+          startDate: new Date(startDate),
+        });
+      } else if (endDate) {
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        qb.andWhere("h.createdAt <= :endDate", { endDate: end });
+      }
+
+      qb.orderBy("h.createdAt", sortOrder)
+        .skip((page - 1) * limit)
+        .take(limit);
+
+      const [rows, total] = await qb.getManyAndCount();
+
+      const senderIds = [
+        ...new Set(rows.map((r) => r.sentBy).filter(Boolean)),
+      ] as string[];
+      const senders = senderIds.length
+        ? await this.authUserRepo.find({
+            where: senderIds.map((id) => ({ id })),
+            select: ["id", "firstName", "lastName", "email"],
+          })
+        : [];
+      const senderMap = Object.fromEntries(
+        senders.map((u) => [
+          u.id,
+          `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() || u.email || null,
+        ]),
+      );
+
+      const data = rows.map((row) => ({
+        id: row.id,
+        announcementId: row.announcementId,
+        subject: row.announcement?.subject ?? "",
+        message: row.announcement?.message ?? "",
+        recipientsType: row.recipientsType,
+        recipientName: row.recipientName ?? null,
+        email: row.email ?? null,
+        phoneNumber: row.phoneNumber ?? null,
+        whatsappNumber: row.whatsappNumber ?? null,
+        sentOn: row.createdAt,
+        sentBy: row.sentBy ?? null,
+        sentByName: row.sentBy ? (senderMap[row.sentBy] ?? null) : null,
+      }));
+
+      return {
+        success: true,
+        data,
+        pagination: {
+          total,
+          page,
+          limit,
+          totalPages: Math.ceil(total / limit),
+        },
+      };
+    } catch (error) {
+      this.logger.error(`Error fetching announcement history: ${error.message}`);
+      throw error;
+    }
+  }
+
   async update(
     id: string,
     updateAnnouncementDto: UpdateAnnouncementDto,
@@ -379,11 +498,31 @@ export class AnnouncementsService {
     }
   }
 
+  private buildAnnouncementSmsText(
+    recipientName: string,
+    subject: string,
+    message: string,
+  ): string {
+    return `Dear ${recipientName},\n${subject}\n${message}\nEzattain`;
+  }
+
+  private resolveSmsRecipients(
+    dto: CreateAnnouncementDto,
+  ): WhatsappAnnouncementRecipientDto[] {
+    if (dto.smsRecipients?.length) {
+      return dto.smsRecipients;
+    }
+    return (dto.phones || []).map((phone) => ({
+      phone,
+      recipientName: "Customer",
+    }));
+  }
+
   private async deliverAnnouncement(
     subject: string,
     message: string,
     emails: string[],
-    phones: string[],
+    smsRecipients: WhatsappAnnouncementRecipientDto[],
     whatsappRecipients: WhatsappAnnouncementRecipientDto[],
     sendEmail: boolean,
     sendSms: boolean,
@@ -397,7 +536,6 @@ export class AnnouncementsService {
     whatsappFailed: number;
     smsFallback: number;
   }> {
-    const smsText = `${subject}\n\n${message}`;
     const whatsappMessage = message;
     let whatsappDelivered = 0;
     let whatsappFailed = 0;
@@ -419,8 +557,15 @@ export class AnnouncementsService {
     }
     if (sendSms) {
       tasks.push(
-        ...phones.map((phone) =>
-          this.smsService.sendAnnouncement(phone, smsText),
+        ...smsRecipients.map((recipient) =>
+          this.smsService.sendAnnouncement(
+            recipient.phone,
+            this.buildAnnouncementSmsText(
+              recipient.recipientName,
+              subject,
+              message,
+            ),
+          ),
         ),
       );
     }
@@ -431,7 +576,7 @@ export class AnnouncementsService {
         `Sent announcement emails to ${emails.length} recipients`,
       );
     if (sendSms)
-      this.logger.log(`Sent announcement SMS to ${phones.length} recipients`);
+      this.logger.log(`Sent announcement SMS to ${smsRecipients.length} recipients`);
 
     if (sendWhatsapp) {
       for (const recipient of whatsappRecipients) {
@@ -458,7 +603,11 @@ export class AnnouncementsService {
         if (!sendSms) {
           const smsResult = await this.smsService.sendAnnouncement(
             recipient.phone,
-            smsText,
+            this.buildAnnouncementSmsText(
+              recipient.recipientName,
+              subject,
+              message,
+            ),
           );
           if (smsResult.success) {
             smsFallback++;
@@ -497,5 +646,26 @@ export class AnnouncementsService {
       fromEmail,
       fromName,
     );
+  }
+
+  private async saveAnnouncementHistory(
+    announcementId: string,
+    recipients: AnnouncementHistoryRecipientDto[],
+    sentBy?: string,
+  ) {
+    const rows = recipients.map((recipient) =>
+      this.historyRepo.create({
+        announcementId,
+        recipientsType: recipient.recipientsType,
+        recipientName: recipient.recipientName?.trim() || undefined,
+        email: recipient.email?.trim() || undefined,
+        phoneNumber: recipient.phoneNumber?.trim() || undefined,
+        whatsappNumber: recipient.whatsappNumber?.trim() || undefined,
+        sentBy: sentBy || undefined,
+      }),
+    );
+    if (rows.length) {
+      await this.historyRepo.save(rows);
+    }
   }
 }

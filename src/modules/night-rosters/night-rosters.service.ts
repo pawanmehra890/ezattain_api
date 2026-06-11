@@ -223,9 +223,6 @@ export class NightRostersService {
     });
 
     const roomById = new Map(rooms.map((room) => [room.id, room]));
-    const shelterIds = Array.from(
-      new Set(rooms.map((room) => room.shelterId).filter(Boolean)),
-    );
     const shelters = shelterIds.length
       ? await this.shelterRepo.findBy({ id: In(shelterIds) })
       : [];

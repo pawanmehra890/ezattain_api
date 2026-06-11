@@ -20,6 +20,12 @@ export class Announcement {
   @Column({ type: "jsonb", default: [] })
   emails: string[];
 
+  @Column({ type: "jsonb", default: [] })
+  phones: string[];
+
+  @Column({ type: "jsonb", default: [], name: "whatsapp_numbers" })
+  whatsappNumbers: string[];
+
   @Column({ nullable: true })
   shelterId?: string;
 

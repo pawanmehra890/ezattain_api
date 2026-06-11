@@ -171,7 +171,7 @@ export class NightRostersController {
     );
   }
 
-  @Get("daily")
+  @Get("daily-rosters")
   @ApiOperation({
     summary:
       "Get daily active night rosters for the user's company (optional shelter/date filters)",

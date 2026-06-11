@@ -8,9 +8,6 @@ import {
 } from "typeorm";
 
 @Entity("night_roster_client_checks")
-@Index(["companyId"])
-@Index(["shelterId"])
-@Index(["snapshotId"])
 @Index(["snapshotId", "enrollId"], { unique: true })
 export class NightRosterClientCheck {
   @PrimaryGeneratedColumn("uuid")

@@ -8,8 +8,6 @@ import {
 } from "typeorm";
 
 @Entity("night_roster_employee_selections")
-@Index(["companyId"])
-@Index(["shelterId"])
 export class NightRosterEmployeeSelection {
   @PrimaryGeneratedColumn("uuid")
   id: string;

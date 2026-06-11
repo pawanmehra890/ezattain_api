@@ -268,14 +268,46 @@ export class NightRostersService {
       };
     });
 
+    const dedupedAssignments = Array.from(
+      assignments
+        .reduce((map, assignment) => {
+          const key = `${assignment.roomId}:${assignment.bedNumber}`;
+          const existing = map.get(key);
+          if (!existing || new Date(assignment.assignedAt) > new Date(existing.assignedAt)) {
+            map.set(key, assignment);
+          }
+          return map;
+        }, new Map<string, any>())
+        .values(),
+    );
+
     const snapshotData = {
       type: "assigned_24h",
       generatedAt: now.toISOString(),
-      totalAssignments: assignments.length,
-      assignments,
+      totalAssignments: dedupedAssignments.length,
+      assignments: dedupedAssignments,
     };
 
-    const snapshot = this.nightRosterSnapshotRepository.create({
+    const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const dayEnd = new Date(dayStart);
+    dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
+
+    let snapshot = await this.nightRosterSnapshotRepository.findOne({
+      where: {
+        companyId,
+        shelterId: shelterId || null,
+        snapshotAt: Between(dayStart.toISOString(), dayEnd.toISOString()),
+      },
+    });
+
+    if (snapshot) {
+      snapshot.snapshotAt = now;
+      snapshot.data = snapshotData;
+      snapshot.createdBy = createdBy;
+      return this.nightRosterSnapshotRepository.save(snapshot);
+    }
+
+    snapshot = this.nightRosterSnapshotRepository.create({
       companyId,
       shelterId,
       snapshotAt: now,

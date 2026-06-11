@@ -189,12 +189,24 @@ export class NightRostersController {
       throw new BadRequestException("Company ID not found in token");
     }
 
-    return this.nightRostersService.getSnapshots(
+    const snapshots = await this.nightRostersService.getSnapshots(
       companyId,
       shelterId,
       startDate,
       endDate,
     );
+
+    return snapshots.map((snapshot) => ({
+      createdAt: snapshot.createdAt,
+      assignments: (snapshot.data?.assignments || []).map((assignment: any) => ({
+        facilityName: assignment.facilityName ?? assignment.facility || null,
+        unitBed: assignment.unitBed || `${assignment.roomNumber || ""}/${assignment.bedNumber || ""}`.replace(/^\/|\/$/, ""),
+        floor: assignment.floor ?? null,
+        status: assignment.status ?? null,
+        clientName: assignment.clientName ?? null,
+        caresId: assignment.caresId ?? null,
+      })),
+    }));
   }
 
   @Get()

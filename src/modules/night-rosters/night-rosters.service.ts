@@ -233,8 +233,8 @@ export class NightRostersService {
     );
     const users = userIds.length
       ? await this.staffUserRepo.find({
-          where: { enrollId: In(userIds) },
-        })
+        where: { enrollId: In(userIds) },
+      })
       : [];
     const userByEnroll = new Map(users.map((user) => [String(user.enrollId), user]));
 
@@ -243,8 +243,8 @@ export class NightRostersService {
       const shelter = row.shelterId
         ? shelterById.get(row.shelterId)
         : room?.shelterId
-        ? shelterById.get(room.shelterId)
-        : undefined;
+          ? shelterById.get(room.shelterId)
+          : undefined;
       const bed = room?.beds?.find((b: any) => b.bedNumber === row.bedNumber);
       const user = userByEnroll.get(String(row.enrollId));
       const status = bed

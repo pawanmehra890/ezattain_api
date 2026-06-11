@@ -1,8 +1,11 @@
 import { Injectable, Logger, BadRequestException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { InjectRepository } from "@nestjs/typeorm";
-import { Repository } from "typeorm";
+import { Between, In, Repository } from "typeorm";
 import { NightRoster } from "./entities/night-roster.entity";
+import { NightRosterSnapshot } from "./entities/night-roster-snapshot.entity";
+import { Room } from "../rooms/entities/room.entity";
+import { BedAssignmentHistory } from "../rooms/entities/bed-assignment-history.entity";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { UploadNightRosterDto } from "./dto/upload-night-roster.dto";
 
@@ -17,6 +20,12 @@ export class NightRostersService {
     private readonly configService: ConfigService,
     @InjectRepository(NightRoster)
     private readonly nightRosterRepository: Repository<NightRoster>,
+    @InjectRepository(NightRosterSnapshot)
+    private readonly nightRosterSnapshotRepository: Repository<NightRosterSnapshot>,
+    @InjectRepository(Room)
+    private readonly roomRepo: Repository<Room>,
+    @InjectRepository(BedAssignmentHistory)
+    private readonly historyRepo: Repository<BedAssignmentHistory>,
   ) {
     this.bucket = this.configService.get<string>("AWS_S3_BUCKET") || "";
     this.cdnUrl = (
@@ -168,5 +177,94 @@ export class NightRostersService {
     }
 
     return queryBuilder.getMany();
+  }
+
+  async syncNightRoster(
+    companyId: string,
+    shelterId?: string,
+    createdBy?: string,
+  ): Promise<NightRosterSnapshot> {
+    const now = new Date();
+    const since = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+
+    const roomQuery = this.roomRepo.createQueryBuilder("r").where(
+      "r.deletedAt IS NULL",
+    );
+    if (shelterId) {
+      roomQuery.andWhere("r.shelterId = :shelterId", { shelterId });
+    } else if (companyId) {
+      roomQuery.andWhere("r.companyId = :companyId", { companyId });
+    }
+    const rooms = await roomQuery.getMany();
+
+    const shelterIds = Array.from(
+      new Set(rooms.map((room) => room.shelterId).filter(Boolean)),
+    );
+
+    const historyWhere: any = {
+      action: "assigned",
+      createdAt: Between(since, now),
+    };
+    if (shelterId) {
+      historyWhere.shelterId = shelterId;
+    } else if (shelterIds.length > 0) {
+      historyWhere.shelterId = In(shelterIds);
+    }
+
+    const historyRows = await this.historyRepo.find({
+      where: historyWhere,
+      order: { createdAt: "ASC" },
+    });
+
+    const assignments = historyRows.map((row) => ({
+      roomId: row.roomId,
+      roomNumber: row.roomNumber,
+      bedNumber: row.bedNumber,
+      enrollId: row.enrollId,
+      clientName: row.clientName ?? null,
+      shelterId: row.shelterId,
+      assignedAt: row.createdAt,
+    }));
+
+    const snapshotData = {
+      type: "assigned_24h",
+      generatedAt: now.toISOString(),
+      totalAssignments: assignments.length,
+      assignments,
+    };
+
+    const snapshot = this.nightRosterSnapshotRepository.create({
+      companyId,
+      shelterId,
+      snapshotAt: now,
+      data: snapshotData,
+      createdBy,
+    });
+
+    return this.nightRosterSnapshotRepository.save(snapshot);
+  }
+
+  async getSnapshots(
+    companyId: string,
+    shelterId?: string,
+    startDate?: string,
+    endDate?: string,
+  ): Promise<NightRosterSnapshot[]> {
+    const qb = this.nightRosterSnapshotRepository
+      .createQueryBuilder("snapshot")
+      .where("snapshot.companyId = :companyId", { companyId })
+      .orderBy("snapshot.snapshotAt", "DESC");
+
+    if (shelterId) {
+      qb.andWhere("snapshot.shelterId = :shelterId", { shelterId });
+    }
+    if (startDate) {
+      qb.andWhere("snapshot.snapshotAt >= :startDate", { startDate });
+    }
+    if (endDate) {
+      qb.andWhere("snapshot.snapshotAt <= :endDate", { endDate });
+    }
+
+    return qb.getMany();
   }
 }

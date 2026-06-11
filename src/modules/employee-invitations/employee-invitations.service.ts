@@ -47,7 +47,7 @@ export class EmployeeInvitationsService {
     private readonly smsService: SmsService,
     private readonly emailService: EmailService,
     private readonly configService: ConfigService,
-  ) {}
+  ) { }
 
   private generateOtp(): string {
     return "123456";

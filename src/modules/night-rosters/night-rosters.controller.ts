@@ -332,6 +332,10 @@ export class NightRostersController {
         selectedAt: selection.selectedAt,
         confirmed: selection.confirmed,
         createdAt: selection.createdAt,
+        isUploaded: selection.isUploaded,
+        fileUrl: selection.fileUrl,
+        fileName: selection.fileName,
+        uploadedAt: selection.uploadedAt,
       })),
     };
   }

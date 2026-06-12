@@ -54,6 +54,27 @@ export class NightRosterEmployeeSelection {
   @Column({ type: "jsonb", nullable: true })
   payload?: any;
 
+  @Column({ name: "file_url", type: "text", nullable: true })
+  fileUrl?: string | null;
+
+  @Column({ name: "file_name", type: "varchar", length: 255, nullable: true })
+  fileName?: string | null;
+
+  @Column({ name: "is_uploaded", type: "boolean", default: false })
+  isUploaded: boolean;
+
+  @Column({ name: "staff_name", type: "varchar", length: 255, nullable: true })
+  staffName?: string | null;
+
+  @Column({ name: "supervisor_name", type: "varchar", length: 255, nullable: true })
+  supervisorName?: string | null;
+
+  @Column({ name: "uploaded_by", type: "uuid", nullable: true })
+  uploadedBy?: string | null;
+
+  @Column({ name: "uploaded_at", type: "timestamptz", nullable: true })
+  uploadedAt?: Date | null;
+
   @CreateDateColumn({ name: "created_at", type: "timestamptz" })
   createdAt: Date;
 

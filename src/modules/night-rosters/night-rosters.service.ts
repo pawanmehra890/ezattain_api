@@ -107,7 +107,7 @@ export class NightRostersService {
     uploadedBy?: string,
     staffName?: string,
     supervisorName?: string,
-  ): Promise<NightRosterDailyRoster> {
+  ): Promise<NightRosterEmployeeSelection> {
     if (!file) {
       throw new BadRequestException("No file uploaded");
     }
@@ -116,13 +116,13 @@ export class NightRostersService {
       throw new BadRequestException("Only PDF files are allowed");
     }
 
-    // Find the daily roster record to update
-    const roster = await this.nightRosterDailyRepository.findOne({
+    // Find the employee selection record to update
+    const selection = await this.selectionRepo.findOne({
       where: { id: dailyRosterId, companyId },
     });
 
-    if (!roster) {
-      throw new BadRequestException(`Daily roster with ID ${dailyRosterId} not found`);
+    if (!selection) {
+      throw new BadRequestException(`Employee selection with ID ${dailyRosterId} not found`);
     }
 
     // Upload to S3 under the folder 'night-rosters'
@@ -133,16 +133,16 @@ export class NightRostersService {
       file.mimetype,
     );
 
-    // Save metadata directly to the daily roster
-    roster.fileUrl = fileUrl;
-    roster.fileName = file.originalname;
-    roster.isUploaded = true;
-    roster.uploadedBy = uploadedBy || null;
-    roster.uploadedAt = new Date();
-    roster.staffName = staffName || null;
-    roster.supervisorName = supervisorName || null;
+    // Save metadata directly to the employee selection
+    selection.fileUrl = fileUrl;
+    selection.fileName = file.originalname;
+    selection.isUploaded = true;
+    selection.uploadedBy = uploadedBy || null;
+    selection.uploadedAt = new Date();
+    selection.staffName = staffName || null;
+    selection.supervisorName = supervisorName || null;
 
-    return this.nightRosterDailyRepository.save(roster);
+    return this.selectionRepo.save(selection);
   }
 
   /**
@@ -152,7 +152,7 @@ export class NightRostersService {
     dto: UploadNightRosterDto,
     companyId: string,
     uploadedBy?: string,
-  ): Promise<NightRosterDailyRoster> {
+  ): Promise<NightRosterEmployeeSelection> {
     const { file, fileName, dailyRosterId, staffName, supervisorName } = dto;
 
     if (!file?.trim()) {
@@ -163,13 +163,13 @@ export class NightRostersService {
       throw new BadRequestException("fileName is required for base64 uploads");
     }
 
-    // Find the daily roster record to update
-    const roster = await this.nightRosterDailyRepository.findOne({
+    // Find the employee selection record to update
+    const selection = await this.selectionRepo.findOne({
       where: { id: dailyRosterId, companyId },
     });
 
-    if (!roster) {
-      throw new BadRequestException(`Daily roster with ID ${dailyRosterId} not found`);
+    if (!selection) {
+      throw new BadRequestException(`Employee selection with ID ${dailyRosterId} not found`);
     }
 
     const base64Data = file.includes(",")
@@ -194,16 +194,16 @@ export class NightRostersService {
       mimeType,
     );
 
-    // Save metadata directly to the daily roster
-    roster.fileUrl = fileUrl;
-    roster.fileName = fileName;
-    roster.isUploaded = true;
-    roster.uploadedBy = uploadedBy || null;
-    roster.uploadedAt = new Date();
-    roster.staffName = staffName || null;
-    roster.supervisorName = supervisorName || null;
+    // Save metadata directly to the employee selection
+    selection.fileUrl = fileUrl;
+    selection.fileName = fileName;
+    selection.isUploaded = true;
+    selection.uploadedBy = uploadedBy || null;
+    selection.uploadedAt = new Date();
+    selection.staffName = staffName || null;
+    selection.supervisorName = supervisorName || null;
 
-    return this.nightRosterDailyRepository.save(roster);
+    return this.selectionRepo.save(selection);
   }
 
   /**
@@ -212,15 +212,15 @@ export class NightRostersService {
   async getRosters(
     companyId: string,
     shelterId?: string,
-  ): Promise<NightRosterDailyRoster[]> {
-    const queryBuilder = this.nightRosterDailyRepository
-      .createQueryBuilder("roster")
-      .where("roster.companyId = :companyId", { companyId })
-      .andWhere("roster.isUploaded = :isUploaded", { isUploaded: true })
-      .orderBy("roster.uploadedAt", "DESC");
+  ): Promise<NightRosterEmployeeSelection[]> {
+    const queryBuilder = this.selectionRepo
+      .createQueryBuilder("selection")
+      .where("selection.companyId = :companyId", { companyId })
+      .andWhere("selection.isUploaded = :isUploaded", { isUploaded: true })
+      .orderBy("selection.uploadedAt", "DESC");
 
     if (shelterId) {
-      queryBuilder.andWhere("roster.shelterId = :shelterId", { shelterId });
+      queryBuilder.andWhere("selection.shelterId = :shelterId", { shelterId });
     }
 
     return queryBuilder.getMany();

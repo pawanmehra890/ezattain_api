@@ -159,6 +159,10 @@ export class NightRostersService {
       throw new BadRequestException("File content is required");
     }
 
+    if (!fileName?.trim()) {
+      throw new BadRequestException("fileName is required for base64 uploads");
+    }
+
     // Find the daily roster record to update
     const roster = await this.nightRosterDailyRepository.findOne({
       where: { id: dailyRosterId, companyId },

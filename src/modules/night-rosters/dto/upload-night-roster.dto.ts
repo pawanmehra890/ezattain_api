@@ -6,18 +6,20 @@ export class UploadNightRosterDto {
     example: "data:application/pdf;base64,JVBERi0xLjQK...",
     description:
       "Base64-encoded PDF string (with or without the data URL prefix)",
+    required: false,
   })
   @IsString()
-  @IsNotEmpty()
-  file: string;
+  @IsOptional()
+  file?: string;
 
   @ApiProperty({
     example: "roster-june-2026.pdf",
     description: "Original name of the PDF file",
+    required: false,
   })
   @IsString()
-  @IsNotEmpty()
-  fileName: string;
+  @IsOptional()
+  fileName?: string;
 
   @ApiProperty({
     example: "550e8400-e29b-41d4-a716-446655440000",

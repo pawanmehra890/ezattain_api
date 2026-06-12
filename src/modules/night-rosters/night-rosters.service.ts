@@ -2,7 +2,6 @@ import { Injectable, Logger, BadRequestException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Between, In, Repository } from "typeorm";
-import { NightRoster } from "./entities/night-roster.entity";
 import { NightRosterDailyRoster } from "./entities/night-roster-daily-roster.entity";
 import { Room } from "../rooms/entities/room.entity";
 import { BedAssignmentHistory } from "../rooms/entities/bed-assignment-history.entity";
@@ -18,7 +17,6 @@ import { EmployeeFacility } from "../employees/entities/employee-facility.entity
 import { CreateNightRosterEmployeeSelectionDto } from "./dto/create-night-roster-employee-selection.dto";
 
 import { ClientPass } from "../passes/entities/client-pass.entity";
-import { NightRosterClientCheck } from "./entities/night-roster-client-check.entity";
 import { SaveNightRosterClientChecksDto } from "./dto/save-night-roster-client-checks.dto";
 
 @Injectable()
@@ -30,8 +28,6 @@ export class NightRostersService {
 
   constructor(
     private readonly configService: ConfigService,
-    @InjectRepository(NightRoster)
-    private readonly nightRosterRepository: Repository<NightRoster>,
     @InjectRepository(NightRosterDailyRoster)
     private readonly nightRosterDailyRepository: Repository<NightRosterDailyRoster>,
     @InjectRepository(Room)
@@ -52,8 +48,6 @@ export class NightRostersService {
     private readonly employeeFacilityRepo: Repository<EmployeeFacility>,
     @InjectRepository(ClientPass)
     private readonly clientPassRepo: Repository<ClientPass>,
-    @InjectRepository(NightRosterClientCheck)
-    private readonly clientChecksRepo: Repository<NightRosterClientCheck>,
   ) {
     this.bucket = this.configService.get<string>("AWS_S3_BUCKET") || "";
     this.cdnUrl = (
@@ -108,18 +102,27 @@ export class NightRostersService {
    */
   async uploadRosterFile(
     file: any,
+    dailyRosterId: string,
     companyId: string,
-    shelterId?: string,
     uploadedBy?: string,
     staffName?: string,
     supervisorName?: string,
-  ): Promise<NightRoster> {
+  ): Promise<NightRosterDailyRoster> {
     if (!file) {
       throw new BadRequestException("No file uploaded");
     }
 
     if (file.mimetype !== "application/pdf") {
       throw new BadRequestException("Only PDF files are allowed");
+    }
+
+    // Find the daily roster record to update
+    const roster = await this.nightRosterDailyRepository.findOne({
+      where: { id: dailyRosterId, companyId },
+    });
+
+    if (!roster) {
+      throw new BadRequestException(`Daily roster with ID ${dailyRosterId} not found`);
     }
 
     // Upload to S3 under the folder 'night-rosters'
@@ -130,18 +133,16 @@ export class NightRostersService {
       file.mimetype,
     );
 
-    // Save metadata to database
-    const roster = this.nightRosterRepository.create({
-      companyId,
-      shelterId,
-      fileUrl,
-      fileName: file.originalname,
-      uploadedBy,
-      staffName: staffName || null,
-      supervisorName: supervisorName || null,
-    });
+    // Save metadata directly to the daily roster
+    roster.fileUrl = fileUrl;
+    roster.fileName = file.originalname;
+    roster.isUploaded = true;
+    roster.uploadedBy = uploadedBy || null;
+    roster.uploadedAt = new Date();
+    roster.staffName = staffName || null;
+    roster.supervisorName = supervisorName || null;
 
-    return this.nightRosterRepository.save(roster);
+    return this.nightRosterDailyRepository.save(roster);
   }
 
   /**
@@ -151,11 +152,20 @@ export class NightRostersService {
     dto: UploadNightRosterDto,
     companyId: string,
     uploadedBy?: string,
-  ): Promise<NightRoster> {
-    const { file, fileName, shelterId, staffName, supervisorName } = dto;
+  ): Promise<NightRosterDailyRoster> {
+    const { file, fileName, dailyRosterId, staffName, supervisorName } = dto;
 
     if (!file?.trim()) {
       throw new BadRequestException("File content is required");
+    }
+
+    // Find the daily roster record to update
+    const roster = await this.nightRosterDailyRepository.findOne({
+      where: { id: dailyRosterId, companyId },
+    });
+
+    if (!roster) {
+      throw new BadRequestException(`Daily roster with ID ${dailyRosterId} not found`);
     }
 
     const base64Data = file.includes(",")
@@ -180,18 +190,16 @@ export class NightRostersService {
       mimeType,
     );
 
-    // Save metadata to database
-    const roster = this.nightRosterRepository.create({
-      companyId,
-      shelterId,
-      fileUrl,
-      fileName,
-      uploadedBy,
-      staffName: staffName || null,
-      supervisorName: supervisorName || null,
-    });
+    // Save metadata directly to the daily roster
+    roster.fileUrl = fileUrl;
+    roster.fileName = fileName;
+    roster.isUploaded = true;
+    roster.uploadedBy = uploadedBy || null;
+    roster.uploadedAt = new Date();
+    roster.staffName = staffName || null;
+    roster.supervisorName = supervisorName || null;
 
-    return this.nightRosterRepository.save(roster);
+    return this.nightRosterDailyRepository.save(roster);
   }
 
   /**
@@ -200,11 +208,12 @@ export class NightRostersService {
   async getRosters(
     companyId: string,
     shelterId?: string,
-  ): Promise<NightRoster[]> {
-    const queryBuilder = this.nightRosterRepository
+  ): Promise<NightRosterDailyRoster[]> {
+    const queryBuilder = this.nightRosterDailyRepository
       .createQueryBuilder("roster")
       .where("roster.companyId = :companyId", { companyId })
-      .orderBy("roster.createdAt", "DESC");
+      .andWhere("roster.isUploaded = :isUploaded", { isUploaded: true })
+      .orderBy("roster.uploadedAt", "DESC");
 
     if (shelterId) {
       queryBuilder.andWhere("roster.shelterId = :shelterId", { shelterId });
@@ -553,46 +562,48 @@ export class NightRostersService {
   async getClientChecks(companyId: string, shelterId: string, dateStr?: string, userId?: string) {
     const dailyRoster = await this.getOrCreateDailyRoster(companyId, shelterId, dateStr, userId);
 
-    // 1. Check if there are already checks saved in the database
-    const savedChecks = await this.clientChecksRepo.find({
-      where: { dailyRosterId: dailyRoster.id, companyId },
-      order: { clientName: "ASC" },
-    });
-
-    if (savedChecks.length > 0) {
-      return savedChecks;
-    }
-
-    // 2. If no checks exist yet, compile them dynamically from the daily roster's assignments
     const assignments = dailyRoster.data?.assignments || [];
+    let updated = false;
+
     const checks: any[] = [];
 
     for (const assignment of assignments) {
       const enrollId = assignment.enrollId;
       if (enrollId == null) continue;
 
-      // Check if the client has an active pass at rosterDate
-      const pass = await this.clientPassRepo
-        .createQueryBuilder("pass")
-        .where("pass.enrollId = :enrollId", { enrollId: Number(enrollId) })
-        .andWhere("pass.shelterId = :shelterId", {
-          shelterId: dailyRoster.shelterId,
-        })
-        .andWhere("pass.startDate <= :rosterDate", {
-          rosterDate: dailyRoster.rosterDate,
-        })
-        .andWhere("pass.endDate >= :rosterDate", {
-          rosterDate: dailyRoster.rosterDate,
-        })
-        .getOne();
+      // If this assignment doesn't have an attendance key, detect pass and set it
+      if (assignment.attendance === undefined) {
+        // Check if the client has an active pass at rosterDate
+        const pass = await this.clientPassRepo
+          .createQueryBuilder("pass")
+          .where("pass.enrollId = :enrollId", { enrollId: Number(enrollId) })
+          .andWhere("pass.shelterId = :shelterId", {
+            shelterId: dailyRoster.shelterId,
+          })
+          .andWhere("pass.startDate <= :rosterDate", {
+            rosterDate: dailyRoster.rosterDate,
+          })
+          .andWhere("pass.endDate >= :rosterDate", {
+            rosterDate: dailyRoster.rosterDate,
+          })
+          .getOne();
 
-      const hasPass = !!pass;
+        assignment.attendance = pass ? "has_pass" : "absent";
+        assignment.checked = false;
+        updated = true;
+      }
+
       checks.push({
         enrollId: Number(enrollId),
         clientName: assignment.clientName || null,
-        checked: false,
-        status: hasPass ? "has_pass" : "absent",
+        checked: assignment.checked === true || assignment.attendance === "present",
+        status: assignment.attendance,
       });
+    }
+
+    if (updated) {
+      dailyRoster.data = { ...dailyRoster.data, assignments };
+      await this.nightRosterDailyRepository.save(dailyRoster);
     }
 
     // Sort by clientName to maintain alphabetical order
@@ -611,16 +622,20 @@ export class NightRostersService {
   ) {
     const dailyRoster = await this.getOrCreateDailyRoster(companyId, dto.shelterId, dto.date, checkedBy);
 
-    const savedChecks: NightRosterClientCheck[] = [];
+    const assignments = dailyRoster.data?.assignments || [];
+    const now = new Date().toISOString();
 
     for (const check of dto.checks) {
       const enrollId = check.enrollId;
-      let status = "absent";
+      // Find matching assignment in JSON array
+      const assignment = assignments.find((a: any) => Number(a.enrollId) === Number(enrollId));
+      if (!assignment) continue;
 
+      let status = "absent";
       if (check.checked) {
         status = "present";
       } else {
-        // Check if the client has an active pass at rosterDate
+        // Detect active pass
         const pass = await this.clientPassRepo
           .createQueryBuilder("pass")
           .where("pass.enrollId = :enrollId", { enrollId: Number(enrollId) })
@@ -635,49 +650,35 @@ export class NightRostersService {
           })
           .getOne();
 
-        if (pass) {
-          status = "has_pass";
-        }
+        status = pass ? "has_pass" : "absent";
       }
 
-      // Try to find an existing check record to update, or create a new one
-      let record = await this.clientChecksRepo.findOne({
-        where: { dailyRosterId: dailyRoster.id, enrollId, companyId },
-      });
-
-      const now = new Date();
-
-      if (record) {
-        record.checked = check.checked;
-        record.status = status;
-        record.clientName = check.clientName || record.clientName;
-        record.checkedBy = checkedBy || record.checkedBy;
-        record.checkedByName = checkedByName || record.checkedByName;
-        record.checkedAt = now;
-      } else {
-        record = this.clientChecksRepo.create({
-          companyId,
-          shelterId: dailyRoster.shelterId,
-          dailyRosterId: dailyRoster.id,
-          enrollId,
-          clientName: check.clientName || null,
-          checked: check.checked,
-          status,
-          checkedBy,
-          checkedByName,
-          checkedAt: now,
-        });
+      assignment.checked = check.checked;
+      assignment.attendance = status;
+      assignment.checkedBy = checkedBy || null;
+      assignment.checkedByName = checkedByName || null;
+      assignment.checkedAt = now;
+      if (check.clientName) {
+        assignment.clientName = check.clientName;
       }
-
-      const saved = await this.clientChecksRepo.save(record);
-      savedChecks.push(saved);
     }
 
-    // Sort saved checks for consistent response
-    savedChecks.sort((a, b) =>
+    dailyRoster.data = { ...dailyRoster.data, assignments };
+    const savedRoster = await this.nightRosterDailyRepository.save(dailyRoster);
+
+    // Map saved assignments to returned checklist format
+    const returnedChecks = (savedRoster.data?.assignments || []).map((assignment: any) => ({
+      enrollId: Number(assignment.enrollId),
+      clientName: assignment.clientName || null,
+      checked: assignment.checked === true || assignment.attendance === "present",
+      status: assignment.attendance,
+    }));
+
+    // Sort by clientName to maintain alphabetical order
+    returnedChecks.sort((a, b) =>
       (a.clientName || "").localeCompare(b.clientName || ""),
     );
 
-    return savedChecks;
+    return returnedChecks;
   }
 }

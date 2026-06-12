@@ -62,10 +62,10 @@ export class NightRostersController {
           description:
             "Original name of the file (required if uploading via base64 JSON)",
         },
-        shelterId: {
+        dailyRosterId: {
           type: "string",
           format: "uuid",
-          description: "Optional Shelter ID to associate the roster with",
+          description: "The ID of the daily roster row being uploaded",
         },
         staffName: {
           type: "string",
@@ -104,13 +104,16 @@ export class NightRostersController {
 
     // 1. Multipart/form-data Multer file upload
     if (file) {
-      const shelterId = req.body?.shelterId || dto?.shelterId;
+      const dailyRosterId = req.body?.dailyRosterId || dto?.dailyRosterId;
+      if (!dailyRosterId) {
+        throw new BadRequestException("dailyRosterId is required");
+      }
       const staffName = req.body?.staffName || dto?.staffName;
       const supervisorName = req.body?.supervisorName || dto?.supervisorName;
       return this.nightRostersService.uploadRosterFile(
         file,
+        dailyRosterId,
         companyId,
-        shelterId,
         userId,
         staffName,
         supervisorName,

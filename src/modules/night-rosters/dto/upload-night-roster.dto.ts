@@ -21,12 +21,12 @@ export class UploadNightRosterDto {
 
   @ApiProperty({
     example: "550e8400-e29b-41d4-a716-446655440000",
-    description: "Optional Shelter ID to associate the roster with",
-    required: false,
+    description: "The ID of the daily roster row being uploaded",
+    required: true,
   })
   @IsUUID()
-  @IsOptional()
-  shelterId?: string;
+  @IsNotEmpty()
+  dailyRosterId: string;
 
   @ApiProperty({
     example: "John Doe",

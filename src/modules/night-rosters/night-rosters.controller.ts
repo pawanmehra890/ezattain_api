@@ -217,25 +217,41 @@ export class NightRostersController {
       endDate,
     );
 
-    return dailyRosters.map((roster) => ({
-      createdAt: roster.createdAt,
-      assignments: (roster.data?.assignments || []).map(
-        (assignment: any) => ({
-          facilityName:
-            (assignment.facilityName ?? assignment.facility) || null,
-          unitBed:
-            assignment.unitBed ||
-            `${assignment.roomNumber || ""}/${assignment.bedNumber || ""}`.replace(
-              /^\/|\/$/,
-              "",
-            ),
-          floor: assignment.floor ?? null,
-          status: assignment.status ?? null,
-          clientName: assignment.clientName ?? null,
-          caresId: assignment.caresId ?? null,
-        }),
-      ),
-    }));
+    // Flatten and deduplicate assignments keeping the latest snapshot date's assignment per bed per date
+    const uniqueAssignments = new Map<string, any>();
+
+    for (const roster of dailyRosters) {
+      const rosterDateObj = roster.rosterDate instanceof Date ? roster.rosterDate : new Date(roster.rosterDate);
+      const rosterDateStr = rosterDateObj.toISOString().split("T")[0];
+      const assignments = roster.data?.assignments || [];
+      for (const assignment of assignments) {
+        const key = `${rosterDateStr}:${assignment.shelterId || roster.shelterId || ""}:${assignment.roomId || ""}:${assignment.bedNumber || ""}`.toLowerCase();
+        const existing = uniqueAssignments.get(key);
+        if (
+          !existing ||
+          rosterDateObj > new Date(existing._rosterDate)
+        ) {
+          uniqueAssignments.set(key, {
+            date: rosterDateStr,
+            rosterDate: rosterDateObj.toISOString(),
+            _rosterDate: rosterDateObj,
+            facilityName: (assignment.facilityName ?? assignment.facility) || null,
+            unitBed:
+              assignment.unitBed ||
+              `${assignment.roomNumber || ""}/${assignment.bedNumber || ""}`.replace(
+                /^\/|\/$/,
+                "",
+              ),
+            floor: assignment.floor ?? null,
+            status: assignment.status ?? null,
+            clientName: assignment.clientName ?? null,
+            caresId: assignment.caresId ?? null,
+          });
+        }
+      }
+    }
+
+    return Array.from(uniqueAssignments.values()).map(({ _rosterDate, ...rest }) => rest);
   }
 
   @Post("employee-selections")

@@ -233,7 +233,6 @@ export class NightRostersService {
     targetDate?: Date,
   ): Promise<NightRosterDailyRoster> {
     const now = targetDate || new Date();
-    const since = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
     const roomQuery = this.roomRepo
       .createQueryBuilder("r")
@@ -249,22 +248,6 @@ export class NightRostersService {
       new Set(rooms.map((room) => room.shelterId).filter(Boolean)),
     );
 
-    const historyWhere: any = {
-      action: "assigned",
-      createdAt: Between(since, now),
-    };
-    if (shelterId) {
-      historyWhere.shelterId = shelterId;
-    } else if (shelterIds.length > 0) {
-      historyWhere.shelterId = In(shelterIds);
-    }
-
-    const historyRows = await this.historyRepo.find({
-      where: historyWhere,
-      order: { createdAt: "ASC" },
-    });
-
-    const roomById = new Map(rooms.map((room) => [room.id, room]));
     const shelters = shelterIds.length
       ? await this.shelterRepo.findBy({ id: In(shelterIds) })
       : [];
@@ -272,69 +255,60 @@ export class NightRostersService {
       shelters.map((shelter) => [shelter.id, shelter]),
     );
 
-    const userIds = Array.from(
-      new Set(historyRows.map((row) => String(row.enrollId)).filter(Boolean)),
-    );
-    const users = userIds.length
-      ? await this.staffUserRepo.find({
-          where: { enrollId: In(userIds) },
-        })
-      : [];
-    const userByEnroll = new Map(
-      users.map((user) => [String(user.enrollId), user]),
-    );
+    // Get all enrollIds of currently assigned users in these rooms
+    const enrollIds = [
+      ...new Set(
+        rooms.flatMap((room) =>
+          (room.beds || [])
+            .map((bed: any) => bed.assignedUserId)
+            .filter(Boolean)
+            .map(String),
+        ),
+      ),
+    ];
 
-    const assignments = historyRows.map((row) => {
-      const room = roomById.get(row.roomId);
-      const shelter = row.shelterId
-        ? shelterById.get(row.shelterId)
-        : room?.shelterId
-          ? shelterById.get(room.shelterId)
-          : undefined;
-      const bed = room?.beds?.find((b: any) => b.bedNumber === row.bedNumber);
-      const user = userByEnroll.get(String(row.enrollId));
-      const status = bed
-        ? bed.assignedUserId
-          ? "occupied"
-          : bed.status || "vacant"
-        : "occupied";
-      return {
-        roomId: row.roomId,
-        roomNumber: row.roomNumber,
-        facilityName: shelter?.name || null,
-        unitBed: `${row.roomNumber}/${row.bedNumber}`,
-        bedNumber: row.bedNumber,
-        floor: room?.floor ?? null,
-        status,
-        clientName: row.clientName ?? null,
-        caresId: user?.icCard || null,
-        enrollId: row.enrollId,
-        shelterId: row.shelterId,
-        assignedAt: row.createdAt,
-      };
-    });
+    const userMap = new Map<string, StaffUser>();
+    if (enrollIds.length > 0) {
+      const users = await this.staffUserRepo.find({
+        where: { enrollId: In(enrollIds) },
+      });
+      users.forEach((user) => userMap.set(String(user.enrollId), user));
+    }
 
-    const dedupedAssignments = Array.from(
-      assignments
-        .reduce((map, assignment) => {
-          const key = `${assignment.roomId}:${assignment.bedNumber}`;
-          const existing = map.get(key);
-          if (
-            !existing ||
-            new Date(assignment.assignedAt) > new Date(existing.assignedAt)
-          ) {
-            map.set(key, assignment);
-          }
-          return map;
-        }, new Map<string, any>())
-        .values(),
-    );
+    const assignments: any[] = [];
+
+    for (const room of rooms) {
+      const shelter = room.shelterId ? shelterById.get(room.shelterId) : undefined;
+      const activeRoomBeds = (room.beds || []).filter(
+        (b: any) => b.status !== "deleted",
+      );
+
+      for (const bed of activeRoomBeds) {
+        const user = bed.assignedUserId ? userMap.get(String(bed.assignedUserId)) : undefined;
+        const status = bed.assignedUserId ? "occupied" : bed.status || "vacant";
+
+        assignments.push({
+          roomId: room.id,
+          roomNumber: room.roomNumber,
+          facilityName: shelter?.name || null,
+          unitBed: `${room.roomNumber}/${bed.bedNumber}`,
+          bedNumber: bed.bedNumber,
+          floor: room.floor ?? null,
+          status,
+          clientName: bed.assignedClientName || null,
+          caresId: user?.icCard || null,
+          enrollId: bed.assignedUserId || null,
+          shelterId: room.shelterId,
+          assignedAt: bed.assignedUserId ? now.toISOString() : null,
+        });
+      }
+    }
 
     const snapshotData = {
       type: "assigned_24h",
       generatedAt: now.toISOString(),
-      totalAssignments: dedupedAssignments.length,
-      assignments: dedupedAssignments,
+      totalAssignments: assignments.length,
+      assignments: assignments,
     };
 
     const dayStart = new Date(

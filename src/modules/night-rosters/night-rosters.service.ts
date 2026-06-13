@@ -443,23 +443,8 @@ export class NightRostersService {
         const enrollId = assignment.enrollId;
         if (enrollId == null) continue;
 
-        if (assignment.attendance === undefined) {
-          const pass = await this.clientPassRepo
-            .createQueryBuilder("pass")
-            .where("pass.enrollId = :enrollId", { enrollId: Number(enrollId) })
-            .andWhere("pass.shelterId = :shelterId", {
-              shelterId: roster.shelterId,
-            })
-            .andWhere("pass.startDate <= :rosterDate", {
-              rosterDate: roster.rosterDate,
-            })
-            .andWhere("pass.endDate >= :rosterDate", {
-              rosterDate: roster.rosterDate,
-            })
-            .getOne();
-
-          // Resolve dynamically in memory to "has_pass" or null (do not set initial "absent")
-          assignment.attendance = pass ? "has_pass" : null;
+        if (!assignment.checkedAt) {
+          assignment.attendance = null;
           assignment.checked = false;
         }
       }
@@ -613,24 +598,8 @@ export class NightRostersService {
 
       let attendanceStatus = assignment.attendance;
 
-      if (attendanceStatus === undefined) {
-        // Check if the client has an active pass at rosterDate
-        const pass = await this.clientPassRepo
-          .createQueryBuilder("pass")
-          .where("pass.enrollId = :enrollId", { enrollId: Number(enrollId) })
-          .andWhere("pass.shelterId = :shelterId", {
-            shelterId: dailyRoster.shelterId,
-          })
-          .andWhere("pass.startDate <= :rosterDate", {
-            rosterDate: dailyRoster.rosterDate,
-          })
-          .andWhere("pass.endDate >= :rosterDate", {
-            rosterDate: dailyRoster.rosterDate,
-          })
-          .getOne();
-
-        // Resolve in memory to "has_pass" or null
-        attendanceStatus = pass ? "has_pass" : null;
+      if (!assignment.checkedAt) {
+        attendanceStatus = null;
       }
 
       checks.push({

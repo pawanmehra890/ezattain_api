@@ -390,6 +390,16 @@ export class NightRostersService {
     });
 
     if (!dailyRoster) {
+      // Check if targetDate is today (allowing 1 day margin for timezone differences)
+      const now = new Date();
+      const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+      const diffDays = Math.abs(dayStart.getTime() - todayStart.getTime()) / (24 * 60 * 60 * 1000);
+      const isToday = diffDays <= 1;
+
+      if (!isToday) {
+        throw new BadRequestException("No night roster found for this date. Rosters can only be synced for today.");
+      }
+
       dailyRoster = await this.syncNightRoster(companyId, shelterId, userId, targetDate);
     }
 

@@ -231,11 +231,13 @@ export class NightRostersController {
           !existing ||
           rosterDateObj > new Date(existing._rosterDate)
         ) {
-          let attendanceVal = "absent";
+          let attendanceVal: string | null = null;
           if (assignment.attendance === "present") {
             attendanceVal = "present";
           } else if (assignment.attendance === "has_pass" || assignment.attendance === "pass") {
             attendanceVal = "pass";
+          } else if (assignment.attendance === "absent") {
+            attendanceVal = "absent";
           }
 
           uniqueAssignments.set(key, {

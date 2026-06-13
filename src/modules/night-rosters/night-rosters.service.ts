@@ -331,6 +331,28 @@ export class NightRostersService {
     });
 
     if (dailyRoster) {
+      // Preserve saved attendance fields from the existing assignments
+      const existingAssignments = dailyRoster.data?.assignments || [];
+      const existingMap = new Map<string, any>();
+      for (const a of existingAssignments) {
+        if (a.enrollId != null) {
+          existingMap.set(String(a.enrollId), a);
+        }
+      }
+
+      for (const assignment of assignments) {
+        if (assignment.enrollId != null) {
+          const existing = existingMap.get(String(assignment.enrollId));
+          if (existing) {
+            assignment.attendance = existing.attendance;
+            assignment.checked = existing.checked;
+            assignment.checkedBy = existing.checkedBy;
+            assignment.checkedByName = existing.checkedByName;
+            assignment.checkedAt = existing.checkedAt;
+          }
+        }
+      }
+
       dailyRoster.rosterDate = now;
       dailyRoster.data = snapshotData;
       dailyRoster.createdBy = createdBy;
@@ -405,8 +427,6 @@ export class NightRostersService {
 
     for (const roster of rosters) {
       const assignments = roster.data?.assignments || [];
-      let updated = false;
-
       for (const assignment of assignments) {
         const enrollId = assignment.enrollId;
         if (enrollId == null) continue;
@@ -426,15 +446,10 @@ export class NightRostersService {
             })
             .getOne();
 
-          assignment.attendance = pass ? "has_pass" : "absent";
+          // Resolve dynamically in memory to "has_pass" or null (do not set initial "absent")
+          assignment.attendance = pass ? "has_pass" : null;
           assignment.checked = false;
-          updated = true;
         }
-      }
-
-      if (updated) {
-        roster.data = { ...roster.data, assignments };
-        await this.nightRosterDailyRepository.save(roster);
       }
     }
 
@@ -578,16 +593,15 @@ export class NightRostersService {
     const dailyRoster = await this.getOrCreateDailyRoster(companyId, shelterId, dateStr, userId);
 
     const assignments = dailyRoster.data?.assignments || [];
-    let updated = false;
-
     const checks: any[] = [];
 
     for (const assignment of assignments) {
       const enrollId = assignment.enrollId;
       if (enrollId == null) continue;
 
-      // If this assignment doesn't have an attendance key, detect pass and set it
-      if (assignment.attendance === undefined) {
+      let attendanceStatus = assignment.attendance;
+
+      if (attendanceStatus === undefined) {
         // Check if the client has an active pass at rosterDate
         const pass = await this.clientPassRepo
           .createQueryBuilder("pass")
@@ -603,22 +617,16 @@ export class NightRostersService {
           })
           .getOne();
 
-        assignment.attendance = pass ? "has_pass" : "absent";
-        assignment.checked = false;
-        updated = true;
+        // Resolve in memory to "has_pass" or null
+        attendanceStatus = pass ? "has_pass" : null;
       }
 
       checks.push({
         enrollId: Number(enrollId),
         clientName: assignment.clientName || null,
-        checked: assignment.checked === true || assignment.attendance === "present",
-        status: assignment.attendance === "has_pass" ? "pass" : (assignment.attendance || null),
+        checked: assignment.checked === true || attendanceStatus === "present",
+        status: attendanceStatus === "has_pass" ? "pass" : (attendanceStatus || null),
       });
-    }
-
-    if (updated) {
-      dailyRoster.data = { ...dailyRoster.data, assignments };
-      await this.nightRosterDailyRepository.save(dailyRoster);
     }
 
     // Sort by clientName to maintain alphabetical order

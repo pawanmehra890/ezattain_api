@@ -235,13 +235,13 @@ export class NightRostersController {
           if (assignment.attendance === "present") {
             attendanceVal = "present";
           } else if (assignment.attendance === "has_pass" || assignment.attendance === "pass") {
-            attendanceVal = "pass";
+            attendanceVal = "has_pass";
           } else if (assignment.attendance === "absent") {
             attendanceVal = "absent";
           }
 
           uniqueAssignments.set(key, {
-            date: rosterDateStr,
+            date: rosterDateObj.toISOString(),
             rosterDate: rosterDateObj.toISOString(),
             _rosterDate: rosterDateObj,
             facilityName: (assignment.facilityName ?? assignment.facility) || null,

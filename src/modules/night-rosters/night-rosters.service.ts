@@ -625,7 +625,7 @@ export class NightRostersService {
         enrollId: Number(enrollId),
         clientName: assignment.clientName || null,
         checked: assignment.checked === true || attendanceStatus === "present",
-        status: attendanceStatus === "has_pass" ? "pass" : (attendanceStatus || null),
+        status: attendanceStatus === "has_pass" ? "has_pass" : (attendanceStatus || null),
       });
     }
 
@@ -694,7 +694,7 @@ export class NightRostersService {
       enrollId: Number(assignment.enrollId),
       clientName: assignment.clientName || null,
       checked: assignment.checked === true || assignment.attendance === "present",
-      status: assignment.attendance === "has_pass" ? "pass" : (assignment.attendance || null),
+      status: assignment.attendance === "has_pass" ? "has_pass" : (assignment.attendance || null),
     }));
 
     // Sort by clientName to maintain alphabetical order

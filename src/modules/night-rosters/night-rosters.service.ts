@@ -284,8 +284,10 @@ export class NightRostersService {
       );
 
       for (const bed of activeRoomBeds) {
-        const user = bed.assignedUserId ? userMap.get(String(bed.assignedUserId)) : undefined;
-        const status = bed.assignedUserId ? "occupied" : bed.status || "vacant";
+        if (!bed.assignedUserId) continue;
+
+        const user = userMap.get(String(bed.assignedUserId));
+        const status = "occupied";
 
         assignments.push({
           roomId: room.id,
@@ -297,9 +299,9 @@ export class NightRostersService {
           status,
           clientName: bed.assignedClientName || null,
           caresId: user?.icCard || null,
-          enrollId: bed.assignedUserId || null,
+          enrollId: bed.assignedUserId,
           shelterId: room.shelterId,
-          assignedAt: bed.assignedUserId ? now.toISOString() : null,
+          assignedAt: now.toISOString(),
         });
       }
     }

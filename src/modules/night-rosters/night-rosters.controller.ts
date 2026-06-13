@@ -225,6 +225,7 @@ export class NightRostersController {
       const rosterDateStr = rosterDateObj.toISOString().split("T")[0];
       const assignments = roster.data?.assignments || [];
       for (const assignment of assignments) {
+        if (!assignment.enrollId) continue;
         const key = `${rosterDateStr}:${assignment.shelterId || roster.shelterId || ""}:${assignment.roomId || ""}:${assignment.bedNumber || ""}`.toLowerCase();
         const existing = uniqueAssignments.get(key);
         if (

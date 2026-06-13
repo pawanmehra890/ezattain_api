@@ -231,6 +231,13 @@ export class NightRostersController {
           !existing ||
           rosterDateObj > new Date(existing._rosterDate)
         ) {
+          let attendanceVal = "absent";
+          if (assignment.attendance === "present") {
+            attendanceVal = "present";
+          } else if (assignment.attendance === "has_pass" || assignment.attendance === "pass") {
+            attendanceVal = "pass";
+          }
+
           uniqueAssignments.set(key, {
             date: rosterDateStr,
             rosterDate: rosterDateObj.toISOString(),
@@ -246,6 +253,8 @@ export class NightRostersController {
             status: assignment.status ?? null,
             clientName: assignment.clientName ?? null,
             caresId: assignment.caresId ?? null,
+            enrollId: assignment.enrollId ? Number(assignment.enrollId) : null,
+            attendance: attendanceVal,
           });
         }
       }

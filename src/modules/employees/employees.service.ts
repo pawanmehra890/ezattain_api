@@ -281,6 +281,11 @@ export class EmployeesService {
           where: { departmentId: deptId as any },
         });
         if (dept) departmentName = dept.name;
+      } else {
+        const dept = await this.departmentRepo.findOne({
+          where: { id: createEmployeeDto.department },
+        });
+        if (dept) departmentName = dept.name;
       }
     }
 
@@ -815,12 +820,53 @@ export class EmployeesService {
       isActive: updateEmployeeDto.isActive ?? oldData.isActive,
       password: updateEmployeeDto.password,
     };
+
+    // Resolve department names for email notifications
+    let oldDeptName = oldData.department;
+    let newDeptName = updatedData.department;
+
+    if (oldData.department) {
+      const deptId = Number(oldData.department);
+      if (!isNaN(deptId)) {
+        const dept = await this.departmentRepo.findOne({
+          where: { departmentId: deptId as any },
+        });
+        if (dept) oldDeptName = dept.name;
+      } else {
+        const dept = await this.departmentRepo.findOne({
+          where: { id: oldData.department },
+        });
+        if (dept) oldDeptName = dept.name;
+      }
+    }
+
+    if (updatedData.department) {
+      const deptId = Number(updatedData.department);
+      if (!isNaN(deptId)) {
+        const dept = await this.departmentRepo.findOne({
+          where: { departmentId: deptId as any },
+        });
+        if (dept) newDeptName = dept.name;
+      } else {
+        const dept = await this.departmentRepo.findOne({
+          where: { id: updatedData.department },
+        });
+        if (dept) newDeptName = dept.name;
+      }
+    }
+
     this.emailService
       .sendEmployeeUpdateEmail(
         updatedData.email || oldData.email,
         updatedData.fullName || oldData.fullName || "Employee",
-        updatedData,
-        oldData,
+        {
+          ...updatedData,
+          department: newDeptName,
+        },
+        {
+          ...oldData,
+          department: oldDeptName,
+        },
       )
       .catch((err) =>
         this.logger.error(

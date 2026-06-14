@@ -189,6 +189,11 @@ export class WorkOrderCategoryController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Update a work order category" })
   @ApiParam({ name: "id", description: "Category UUID" })
+  @ApiQuery({
+    name: "shelterId",
+    required: false,
+    description: "Shelter ID (required if not in token)",
+  })
   @ApiBody({ type: UpdateWorkOrderCategoryDto })
   @ApiResponse({ status: 200, description: "Category updated" })
   @ApiResponse({
@@ -200,10 +205,11 @@ export class WorkOrderCategoryController {
     @Param("id") id: string,
     @Body() updateCategoryDto: UpdateWorkOrderCategoryDto,
     @Request() req: any,
+    @Query("shelterId") queryShelterId?: string,
   ) {
-    const shelterId = req.user?.shelterId;
+    const shelterId = req.user?.shelterId || queryShelterId;
     if (!shelterId)
-      throw new BadRequestException("Shelter ID not found in token");
+      throw new BadRequestException("Shelter ID not found in token or query");
     return this.workOrderCategoryService.update(
       id,
       updateCategoryDto,
@@ -215,13 +221,22 @@ export class WorkOrderCategoryController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Delete a work order category" })
   @ApiParam({ name: "id", description: "Category UUID" })
+  @ApiQuery({
+    name: "shelterId",
+    required: false,
+    description: "Shelter ID (required if not in token)",
+  })
   @ApiResponse({ status: 200, description: "Category deleted" })
   @ApiResponse({ status: 400, description: "Shelter ID missing" })
   @ApiResponse({ status: 401, description: "Unauthorized" })
-  async remove(@Param("id") id: string, @Request() req: any) {
-    const shelterId = req.user?.shelterId;
+  async remove(
+    @Param("id") id: string,
+    @Request() req: any,
+    @Query("shelterId") queryShelterId?: string,
+  ) {
+    const shelterId = req.user?.shelterId || queryShelterId;
     if (!shelterId)
-      throw new BadRequestException("Shelter ID not found in token");
+      throw new BadRequestException("Shelter ID not found in token or query");
     return this.workOrderCategoryService.remove(id, shelterId);
   }
 }

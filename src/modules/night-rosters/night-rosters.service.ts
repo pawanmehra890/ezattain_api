@@ -234,6 +234,29 @@ export class NightRostersService {
   ): Promise<NightRosterDailyRoster> {
     const now = targetDate || new Date();
 
+    const dayStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+    );
+    const dayEnd = new Date(dayStart);
+    dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
+
+    const existingRosterWhere: any = {
+      companyId,
+      rosterDate: Between(dayStart, dayEnd),
+    };
+
+    if (shelterId) {
+      existingRosterWhere.shelterId = shelterId;
+    }
+
+    const existingDailyRoster = await this.nightRosterDailyRepository.findOne({
+      where: existingRosterWhere,
+    });
+
+    if (existingDailyRoster) {
+      throw new BadRequestException("Night Roster attendance already synced for the day");
+    }
+
     const roomQuery = this.roomRepo
       .createQueryBuilder("r")
       .where("r.deletedAt IS NULL");
@@ -312,12 +335,6 @@ export class NightRostersService {
       totalAssignments: assignments.length,
       assignments: assignments,
     };
-
-    const dayStart = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-    );
-    const dayEnd = new Date(dayStart);
-    dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
 
     const rosterWhere: any = {
       companyId,

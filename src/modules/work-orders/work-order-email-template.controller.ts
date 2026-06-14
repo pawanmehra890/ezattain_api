@@ -48,7 +48,7 @@ export class WorkOrderEmailController {
     @Request() req: any,
     @Query("shelterId") queryShelterID?: string,
   ) {
-    const shelterId = queryShelterID || req.shelterId;
+    const shelterId = queryShelterID || createEmailDto.shelterId || req.user?.shelterId || req.shelterId;
     if (!shelterId) throw new BadRequestException("Shelter ID not found");
     const userId = req.user?.userId || req.user?.id;
     return this.workOrderEmailService.create(createEmailDto, shelterId, userId);
@@ -72,10 +72,11 @@ export class WorkOrderEmailController {
   async findByCategoryId(
     @Param("categoryId") categoryId: string,
     @Request() req: any,
+    @Query("shelterId") queryShelterId?: string,
   ) {
-    const shelterId = req.user?.shelterId;
+    const shelterId = req.user?.shelterId || queryShelterId;
     if (!shelterId)
-      throw new BadRequestException("Shelter ID not found in token");
+      throw new BadRequestException("Shelter ID not found in token or query");
     return this.workOrderEmailService.findByCategoryId(shelterId, categoryId);
   }
 
@@ -100,10 +101,14 @@ export class WorkOrderEmailController {
   @ApiResponse({ status: 200, description: "Email address record" })
   @ApiResponse({ status: 400, description: "Shelter ID missing" })
   @ApiResponse({ status: 401, description: "Unauthorized" })
-  async findOne(@Param("id") id: string, @Request() req: any) {
-    const shelterId = req.user?.shelterId;
+  async findOne(
+    @Param("id") id: string,
+    @Request() req: any,
+    @Query("shelterId") queryShelterId?: string,
+  ) {
+    const shelterId = req.user?.shelterId || queryShelterId;
     if (!shelterId)
-      throw new BadRequestException("Shelter ID not found in token");
+      throw new BadRequestException("Shelter ID not found in token or query");
     return this.workOrderEmailService.findOne(id, shelterId);
   }
 
@@ -122,10 +127,11 @@ export class WorkOrderEmailController {
     @Param("id") id: string,
     @Body() updateEmailDto: UpdateWorkOrderEmailDto,
     @Request() req: any,
+    @Query("shelterId") queryShelterId?: string,
   ) {
-    const shelterId = updateEmailDto?.shelterId;
+    const shelterId = updateEmailDto?.shelterId || req.user?.shelterId || queryShelterId;
     if (!shelterId)
-      throw new BadRequestException("Shelter ID not found in token");
+      throw new BadRequestException("Shelter ID not found in token or query");
     return this.workOrderEmailService.update(id, updateEmailDto, shelterId);
   }
 
@@ -136,10 +142,14 @@ export class WorkOrderEmailController {
   @ApiResponse({ status: 200, description: "Email address record deleted" })
   @ApiResponse({ status: 400, description: "Shelter ID missing" })
   @ApiResponse({ status: 401, description: "Unauthorized" })
-  async remove(@Param("id") id: string, @Request() req: any) {
-    const shelterId = req.user?.shelterId;
+  async remove(
+    @Param("id") id: string,
+    @Request() req: any,
+    @Query("shelterId") queryShelterId?: string,
+  ) {
+    const shelterId = req.user?.shelterId || queryShelterId;
     if (!shelterId)
-      throw new BadRequestException("Shelter ID not found in token");
+      throw new BadRequestException("Shelter ID not found in token or query");
     return this.workOrderEmailService.remove(id, shelterId);
   }
 }

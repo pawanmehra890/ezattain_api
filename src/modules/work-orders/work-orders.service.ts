@@ -5,7 +5,7 @@ import {
   BadRequestException,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { Repository, Like, In } from "typeorm";
+import { Repository, Like, In, SelectQueryBuilder } from "typeorm";
 import { WorkOrder } from "./entities/work-order.entity";
 import { WorkOrderHistory } from "./entities/work-order-history.entity";
 import { CreateWorkOrderDto } from "./dto/create-work-order.dto";
@@ -234,10 +234,7 @@ export class WorkOrdersService {
     if (status) qb.andWhere("wo.status = :status", { status });
     if (priority) qb.andWhere("wo.priorityLevel = :priority", { priority });
     if (search) {
-      qb.andWhere(
-        "(wo.workOrderNumber ILIKE :s OR wo.title ILIKE :s OR wo.firstName ILIKE :s OR wo.lastName ILIKE :s OR wo.roomNo ILIKE :s OR wo.bedNo ILIKE :s)",
-        { s: `%${search}%` },
-      );
+      this.applyWorkOrderSearch(qb, search);
     }
     const [data, total] = await qb
       .skip((page - 1) * limit)
@@ -563,5 +560,44 @@ export class WorkOrdersService {
       count: emails.length,
       emails,
     };
+  }
+
+  private applyWorkOrderSearch(
+    qb: SelectQueryBuilder<WorkOrder>,
+    search: string,
+  ) {
+    const trimmed = search.trim();
+    if (!trimmed) return;
+
+    const tokens = trimmed.split(/\s+/).filter(Boolean);
+    const compact = trimmed.replace(/\s+/g, "");
+    const params: Record<string, string> = {
+      s: `%${trimmed}%`,
+      compact: `%${compact}%`,
+    };
+
+    const conditions = [
+      "wo.workOrderNumber ILIKE :s",
+      "wo.title ILIKE :s",
+      "wo.firstName ILIKE :s",
+      "wo.lastName ILIKE :s",
+      "wo.roomNo ILIKE :s",
+      "wo.bedNo ILIKE :s",
+      "wo.description ILIKE :s",
+      "TRIM(CONCAT(COALESCE(wo.firstName, ''), ' ', COALESCE(wo.lastName, ''))) ILIKE :s",
+      "REPLACE(CONCAT(COALESCE(wo.firstName, ''), COALESCE(wo.lastName, '')), ' ', '') ILIKE :compact",
+    ];
+
+    if (tokens.length >= 2) {
+      const tokenClause = tokens
+        .map((token, i) => {
+          params[`tok${i}`] = `%${token}%`;
+          return `(wo.firstName ILIKE :tok${i} OR wo.lastName ILIKE :tok${i})`;
+        })
+        .join(" AND ");
+      conditions.push(`(${tokenClause})`);
+    }
+
+    qb.andWhere(`(${conditions.join(" OR ")})`, params);
   }
 }

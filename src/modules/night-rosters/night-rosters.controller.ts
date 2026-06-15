@@ -29,6 +29,7 @@ import { NightRostersService } from "./night-rosters.service";
 import { UploadNightRosterDto } from "./dto/upload-night-roster.dto";
 import { CreateNightRosterEmployeeSelectionDto } from "./dto/create-night-roster-employee-selection.dto";
 import { SaveNightRosterClientChecksDto } from "./dto/save-night-roster-client-checks.dto";
+import { isAdminRole } from "../../common/utils/role.utils";
 
 @ApiTags("Night Rosters")
 @ApiBearerAuth()
@@ -95,11 +96,26 @@ export class NightRostersController {
     @Body() dto?: UploadNightRosterDto,
   ) {
     const userId = req.user?.userId;
-    const companyId =
-      req.user?.role === "company" ? userId : req.user?.companyId;
+    const dailyRosterId = file
+      ? (req.body?.dailyRosterId || dto?.dailyRosterId)
+      : dto?.dailyRosterId;
 
-    if (!companyId) {
-      throw new BadRequestException("Company ID not found in token");
+    if (!dailyRosterId) {
+      throw new BadRequestException("dailyRosterId is required");
+    }
+
+    let companyId: string;
+    if (isAdminRole(req.user?.role, req.user?.customRole)) {
+      const selection = await this.nightRostersService.getSelectionById(dailyRosterId);
+      if (!selection) {
+        throw new BadRequestException(`Employee selection with ID ${dailyRosterId} not found`);
+      }
+      companyId = selection.companyId;
+    } else {
+      companyId = req.user?.role === "company" ? userId : req.user?.companyId;
+      if (!companyId) {
+        throw new BadRequestException("Company ID not found in token");
+      }
     }
 
     // 1. Multipart/form-data Multer file upload
@@ -147,6 +163,11 @@ export class NightRostersController {
           format: "uuid",
           description: "Optional shelter ID to limit the sync to one facility",
         },
+        companyId: {
+          type: "string",
+          format: "uuid",
+          description: "Optional company ID (required for administrative roles)",
+        },
       },
     },
   })
@@ -158,14 +179,14 @@ export class NightRostersController {
   async syncNightRoster(
     @Req() req: any,
     @Body("shelterId") shelterId?: string,
+    @Body("companyId") companyIdBody?: string,
   ) {
     const userId = req.user?.userId;
-    const companyId =
-      req.user?.role === "company" ? userId : req.user?.companyId;
-
-    if (!companyId) {
-      throw new BadRequestException("Company ID not found in token");
-    }
+    const companyId = await this.nightRostersService.resolveCompanyId(
+      req.user,
+      companyIdBody,
+      shelterId,
+    );
 
     return this.nightRostersService.syncNightRoster(
       companyId,
@@ -185,6 +206,11 @@ export class NightRostersController {
     description: "Filter rosters by shelter ID",
   })
   @ApiQuery({
+    name: "companyId",
+    required: false,
+    description: "Company ID (required for administrative roles)",
+  })
+  @ApiQuery({
     name: "startDate",
     required: false,
     description: "Filter rosters created on or after this date (YYYY-MM-DD)",
@@ -199,16 +225,15 @@ export class NightRostersController {
   async getDailyRosters(
     @Req() req: any,
     @Query("shelterId") shelterId?: string,
+    @Query("companyId") companyIdQuery?: string,
     @Query("startDate") startDate?: string,
     @Query("endDate") endDate?: string,
   ) {
-    const userId = req.user?.userId;
-    const companyId =
-      req.user?.role === "company" ? userId : req.user?.companyId;
-
-    if (!companyId) {
-      throw new BadRequestException("Company ID not found in token");
-    }
+    const companyId = await this.nightRostersService.resolveCompanyId(
+      req.user,
+      companyIdQuery,
+      shelterId,
+    );
 
     const dailyRosters = await this.nightRostersService.getDailyRosters(
       companyId,
@@ -281,12 +306,12 @@ export class NightRostersController {
     @Body() dto: CreateNightRosterEmployeeSelectionDto,
   ) {
     const userId = req.user?.userId;
-    const companyId =
-      req.user?.role === "company" ? userId : req.user?.companyId;
-
-    if (!companyId) {
-      throw new BadRequestException("Company ID not found in token");
-    }
+    const companyId = await this.nightRostersService.resolveCompanyId(
+      req.user,
+      dto.payload?.companyId as string || undefined,
+      undefined,
+      dto.employeeId,
+    );
 
     const selectedBy = userId;
 
@@ -308,6 +333,11 @@ export class NightRostersController {
     description: "Filter by shelter ID",
   })
   @ApiQuery({
+    name: "companyId",
+    required: false,
+    description: "Filter by company ID (for administrative roles)",
+  })
+  @ApiQuery({
     name: "employeeId",
     required: false,
     description: "Filter by selected employee ID",
@@ -326,17 +356,17 @@ export class NightRostersController {
   async getEmployeeSelections(
     @Req() req: any,
     @Query("shelterId") shelterId?: string,
+    @Query("companyId") companyIdQuery?: string,
     @Query("employeeId") employeeId?: string,
     @Query("page") page?: string,
     @Query("limit") limit?: string,
   ) {
-    const userId = req.user?.userId;
-    const companyId =
-      req.user?.role === "company" ? userId : req.user?.companyId;
-
-    if (!companyId) {
-      throw new BadRequestException("Company ID not found in token");
-    }
+    const companyId = await this.nightRostersService.resolveCompanyId(
+      req.user,
+      companyIdQuery,
+      shelterId,
+      employeeId,
+    );
 
     const pageNum = parseInt(page || "1", 10);
     const limitNum = parseInt(limit || "15", 10);
@@ -373,11 +403,18 @@ export class NightRostersController {
   @ApiResponse({ status: 200, description: "Employee selection confirmed" })
   async confirmEmployeeSelection(@Req() req: any, @Param("id") id: string) {
     const userId = req.user?.userId;
-    const companyId =
-      req.user?.role === "company" ? userId : req.user?.companyId;
-
-    if (!companyId) {
-      throw new BadRequestException("Company ID not found in token");
+    let companyId: string;
+    if (isAdminRole(req.user?.role, req.user?.customRole)) {
+      const selection = await this.nightRostersService.getSelectionById(id);
+      if (!selection) {
+        throw new BadRequestException("Selection not found");
+      }
+      companyId = selection.companyId;
+    } else {
+      companyId = req.user?.role === "company" ? userId : req.user?.companyId;
+      if (!companyId) {
+        throw new BadRequestException("Company ID not found in token");
+      }
     }
 
     const confirmedBy = userId;
@@ -396,16 +433,28 @@ export class NightRostersController {
     summary:
       "Get all night rosters for the user's company (supports optional shelter filter)",
   })
+  @ApiQuery({
+    name: "shelterId",
+    required: false,
+    description: "Filter rosters by shelter ID",
+  })
+  @ApiQuery({
+    name: "companyId",
+    required: false,
+    description: "Company ID (required for administrative roles)",
+  })
   @ApiResponse({ status: 200, description: "List of night rosters" })
   @ApiResponse({ status: 401, description: "Unauthorized" })
-  async getRosters(@Req() req: any, @Query("shelterId") shelterId?: string) {
-    const userId = req.user?.userId;
-    const companyId =
-      req.user?.role === "company" ? userId : req.user?.companyId;
-
-    if (!companyId) {
-      throw new BadRequestException("Company ID not found in token");
-    }
+  async getRosters(
+    @Req() req: any,
+    @Query("shelterId") shelterId?: string,
+    @Query("companyId") companyIdQuery?: string,
+  ) {
+    const companyId = await this.nightRostersService.resolveCompanyId(
+      req.user,
+      companyIdQuery,
+      shelterId,
+    );
 
     return this.nightRostersService.getRosters(companyId, shelterId);
   }
@@ -421,6 +470,11 @@ export class NightRostersController {
     description: "The shelter ID to get checks for",
   })
   @ApiQuery({
+    name: "companyId",
+    required: false,
+    description: "Company ID (required for administrative roles)",
+  })
+  @ApiQuery({
     name: "date",
     required: false,
     description: "Optional date of the roster checks (YYYY-MM-DD)",
@@ -429,21 +483,20 @@ export class NightRostersController {
   async getClientChecks(
     @Req() req: any,
     @Query("shelterId") shelterId: string,
+    @Query("companyId") companyIdQuery?: string,
     @Query("date") date?: string,
   ) {
-    const userId = req.user?.userId;
-    const companyId =
-      req.user?.role === "company" ? userId : req.user?.companyId;
-
-    if (!companyId) {
-      throw new BadRequestException("Company ID not found in token");
-    }
+    const companyId = await this.nightRostersService.resolveCompanyId(
+      req.user,
+      companyIdQuery,
+      shelterId,
+    );
 
     if (!shelterId) {
       throw new BadRequestException("shelterId is required");
     }
 
-    return this.nightRostersService.getClientChecks(companyId, shelterId, date, userId);
+    return this.nightRostersService.getClientChecks(companyId, shelterId, date, req.user?.userId);
   }
 
   @Post("client-checks")
@@ -458,12 +511,11 @@ export class NightRostersController {
     @Body() dto: SaveNightRosterClientChecksDto,
   ) {
     const userId = req.user?.userId;
-    const companyId =
-      req.user?.role === "company" ? userId : req.user?.companyId;
-
-    if (!companyId) {
-      throw new BadRequestException("Company ID not found in token");
-    }
+    const companyId = await this.nightRostersService.resolveCompanyId(
+      req.user,
+      (dto as any).companyId || undefined,
+      dto.shelterId,
+    );
 
     const checkedByName = req.user?.name || req.user?.email || null;
 

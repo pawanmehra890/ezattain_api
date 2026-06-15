@@ -18,6 +18,7 @@ import { CreateNightRosterEmployeeSelectionDto } from "./dto/create-night-roster
 
 import { ClientPass } from "../passes/entities/client-pass.entity";
 import { SaveNightRosterClientChecksDto } from "./dto/save-night-roster-client-checks.dto";
+import { isAdminRole } from "../../common/utils/role.utils";
 
 @Injectable()
 export class NightRostersService {
@@ -702,4 +703,66 @@ export class NightRostersService {
 
     return returnedChecks;
   }
+
+  async getSelectionById(id: string): Promise<NightRosterEmployeeSelection | null> {
+    return this.selectionRepo.findOne({ where: { id } });
+  }
+
+  async getCompanyIdFromEmployeeOrStaff(employeeId: string): Promise<string | null> {
+    const employee = await this.employeeRepo.findOne({
+      where: { id: employeeId },
+      select: ["id", "companyId"],
+    });
+    if (employee?.companyId) {
+      return employee.companyId;
+    }
+    const staffUser = await this.authUserRepo.findOne({
+      where: { id: employeeId, role: "staff" },
+      select: ["id", "parentId"],
+    });
+    return staffUser?.parentId || null;
+  }
+
+  async resolveCompanyId(
+    user: any,
+    companyIdParam?: string,
+    shelterIdParam?: string,
+    employeeIdParam?: string,
+  ): Promise<string> {
+    const role = user?.role;
+    const customRole = user?.customRole;
+
+    if (isAdminRole(role, customRole)) {
+      if (companyIdParam) {
+        return companyIdParam;
+      }
+      if (shelterIdParam) {
+        const shelter = await this.shelterRepo.findOne({
+          where: { id: shelterIdParam },
+          select: ["id", "companyId"],
+        });
+        if (!shelter) {
+          throw new BadRequestException("Shelter not found");
+        }
+        if (!shelter.companyId) {
+          throw new BadRequestException("Company ID not found for this shelter");
+        }
+        return shelter.companyId;
+      }
+      if (employeeIdParam) {
+        const companyId = await this.getCompanyIdFromEmployeeOrStaff(employeeIdParam);
+        if (companyId) {
+          return companyId;
+        }
+      }
+      throw new BadRequestException("companyId, shelterId, or employeeId is required for administrative roles");
+    }
+
+    const companyId = role === "company" ? user?.userId : user?.companyId;
+    if (!companyId) {
+      throw new BadRequestException("Company ID not found in token");
+    }
+    return companyId;
+  }
 }
+

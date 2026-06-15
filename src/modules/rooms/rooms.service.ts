@@ -975,12 +975,12 @@ export class RoomsService {
     };
   }
 
-  async getCompleteRoomBedUserData(shelterId?: string) {
+  async getCompleteRoomBedUserData(scope: CompanyListScope) {
     const qb = this.roomRepo
       .createQueryBuilder("r")
       .where("r.deletedAt IS NULL")
       .orderBy("r.createdAt", "DESC");
-    if (shelterId) qb.andWhere("r.shelterId = :shelterId", { shelterId });
+    applyCompanyScopeToQueryBuilder(qb, "r", scope);
     const rooms = await qb.getMany();
 
     const completeData = await Promise.all(

@@ -201,16 +201,23 @@ export class RoomsController {
     @Request() req: any,
     @Query("shelterId") shelterIdParam?: string,
   ) {
+    const tokenShelterId = req.user?.shelterId;
+    const userRole = req.user?.role;
+    const scope = resolveListScope(
+      userRole,
+      req.user?.userId,
+      tokenShelterId,
+      shelterIdParam?.trim() || undefined,
+    );
     // Staff: honor the header-selected facility only when mapped to them.
-    const shelterId =
-      req.user?.role === "staff"
-        ? await this.staffFacilityScope.resolveShelterId(
-            req.user?.userId,
-            req.user?.shelterId,
-            shelterIdParam,
-          )
-        : shelterIdParam || req.user?.shelterId;
-    return this.roomsService.getCompleteRoomBedUserData(shelterId);
+    if (userRole === "staff") {
+      scope.shelterId = await this.staffFacilityScope.resolveShelterId(
+        req.user?.userId,
+        tokenShelterId,
+        shelterIdParam,
+      );
+    }
+    return this.roomsService.getCompleteRoomBedUserData(scope);
   }
 
   @Get("beds")

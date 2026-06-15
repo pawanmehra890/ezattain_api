@@ -10,6 +10,7 @@ import { WorkOrderEmail } from "./entities/work-order-email-template.entity";
 import { CreateWorkOrderEmailDto } from "./dto/create-email-template.dto";
 import { UpdateWorkOrderEmailDto } from "./dto/update-email-template.dto";
 import { Shelter } from "../shelters/entities/shelter.entity";
+import { WorkOrderCategory } from "./entities/work-order-category.entity";
 
 @Injectable()
 export class WorkOrderEmailService {
@@ -20,6 +21,8 @@ export class WorkOrderEmailService {
     private emailRepo: Repository<WorkOrderEmail>,
     @InjectRepository(Shelter)
     private shelterRepo: Repository<Shelter>,
+    @InjectRepository(WorkOrderCategory)
+    private categoryRepo: Repository<WorkOrderCategory>,
   ) {}
 
   async create(
@@ -96,19 +99,32 @@ export class WorkOrderEmailService {
     return { data: enrichedData, total, active, inactive: total - active };
   }
 
-  async findByCategoryId(shelterId: string, categoryId: string): Promise<any> {
-    if (!shelterId)
-      throw new BadRequestException("Valid shelter ID is required");
+  async findByCategoryId(shelterId: string | undefined, categoryId: string): Promise<any> {
     if (!categoryId)
       throw new BadRequestException("Valid category ID is required");
+
+    let resolvedShelterId = shelterId;
+    if (!resolvedShelterId) {
+      const category = await this.categoryRepo.findOne({
+        where: { id: categoryId },
+      });
+      if (category) {
+        resolvedShelterId = category.shelterId;
+      }
+    }
+
+    if (!resolvedShelterId) {
+      throw new BadRequestException("Valid shelter ID is required");
+    }
+
     const [data, total] = await this.emailRepo.findAndCount({
-      where: { shelterId, categoryId },
+      where: { shelterId: resolvedShelterId, categoryId },
       order: { createdAt: "DESC" },
     });
     const active = data.filter((e) => e.isActive).length;
 
     const shelter = await this.shelterRepo.findOne({
-      where: { id: shelterId },
+      where: { id: resolvedShelterId },
       select: ["code", "name"],
     });
 

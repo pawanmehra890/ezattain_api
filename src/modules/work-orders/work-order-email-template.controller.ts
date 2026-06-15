@@ -75,8 +75,6 @@ export class WorkOrderEmailController {
     @Query("shelterId") queryShelterId?: string,
   ) {
     const shelterId = req.user?.shelterId || queryShelterId;
-    if (!shelterId)
-      throw new BadRequestException("Shelter ID not found in token or query");
     return this.workOrderEmailService.findByCategoryId(shelterId, categoryId);
   }
 

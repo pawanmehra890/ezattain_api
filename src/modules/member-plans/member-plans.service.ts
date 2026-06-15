@@ -304,9 +304,59 @@ export class MemberPlansService {
   }
 
   async findAllSubscriptions() {
-    return this.subRepo.find({
+    const subs = await this.subRepo.find({
       where: { isDeleted: false },
       order: { createdAt: "DESC" },
+    });
+
+    const companyIds = new Set<string>();
+    const shelterIds = new Set<string>();
+
+    for (const sub of subs) {
+      if (sub.companyId) {
+        companyIds.add(sub.companyId);
+      } else if (sub.shelterId) {
+        shelterIds.add(sub.shelterId);
+      }
+    }
+
+    const shelterCompanyMap = new Map<string, string>();
+    if (shelterIds.size > 0) {
+      const shelters = await this.shelterRepo.find({
+        where: { id: In(Array.from(shelterIds)) },
+        select: ["id", "companyId"],
+      });
+      for (const shelter of shelters) {
+        if (shelter.companyId) {
+          shelterCompanyMap.set(shelter.id, shelter.companyId);
+          companyIds.add(shelter.companyId);
+        }
+      }
+    }
+
+    const companyNameMap = new Map<string, string>();
+    if (companyIds.size > 0) {
+      const companies = await this.userRepo.find({
+        where: { id: In(Array.from(companyIds)) },
+        select: ["id", "firstName", "lastName"],
+      });
+      for (const company of companies) {
+        const name = [company.firstName, company.lastName].filter(Boolean).join(" ").trim();
+        companyNameMap.set(company.id, name || "N/A");
+      }
+    }
+
+    return subs.map((sub) => {
+      const effectiveCompanyId =
+        sub.companyId ||
+        (sub.shelterId ? shelterCompanyMap.get(sub.shelterId) : undefined);
+      const companyName = effectiveCompanyId
+        ? companyNameMap.get(effectiveCompanyId)
+        : null;
+      return {
+        ...sub,
+        companyName: companyName || "N/A",
+      };
     });
   }
 

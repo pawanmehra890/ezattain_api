@@ -35,6 +35,8 @@ import { TypeOrmModule } from "@nestjs/typeorm";
 import { NightRostersModule } from "./modules/night-rosters/night-rosters.module";
 import { DepartmentMasterModule } from "./modules/department-master/department-master.module";
 import { AdminNotificationsModule } from "./modules/admin-notifications/admin-notifications.module";
+import { CouponsModule } from "./modules/coupons/coupons.module";
+
 
 @Module({
   imports: [
@@ -90,6 +92,7 @@ import { AdminNotificationsModule } from "./modules/admin-notifications/admin-no
     NightRostersModule,
     DepartmentMasterModule,
     AdminNotificationsModule,
+    CouponsModule,
   ],
 
   controllers: [AppController],

@@ -1,5 +1,6 @@
-import { IsString, IsOptional, IsIn, IsDateString } from "class-validator";
+import { IsString, IsOptional, IsIn, IsDateString, IsInt, Min, Max } from "class-validator";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { Type } from "class-transformer";
 
 export class CreateSubscriptionDto {
   @ApiPropertyOptional() @IsOptional() @IsString() shelterId?: string;
@@ -12,4 +13,31 @@ export class CreateSubscriptionDto {
   status?: "active" | "trial" | "past_due" | "expired" | "cancelled";
   @ApiPropertyOptional() @IsOptional() @IsDateString() startDate?: string;
   @ApiPropertyOptional() @IsOptional() @IsDateString() endDate?: string;
+
+  @ApiPropertyOptional({ enum: ["monthly", "yearly"] })
+  @IsOptional()
+  @IsIn(["monthly", "yearly"])
+  billingInterval?: "monthly" | "yearly";
+
+  @ApiPropertyOptional({ minimum: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Type(() => Number)
+  clientCount?: number;
+
+  @ApiPropertyOptional({ minimum: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Type(() => Number)
+  yearCount?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 6 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(6)
+  @Type(() => Number)
+  monthCount?: number;
 }

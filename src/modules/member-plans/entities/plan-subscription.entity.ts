@@ -40,6 +40,18 @@ export class PlanSubscription {
   @Column({ default: "active" })
   status: SubscriptionStatus;
 
+  @Column({ default: "monthly" })
+  billingInterval: string;
+
+  @Column({ type: "int", default: 1 })
+  clientCount: number;
+
+  @Column("decimal", { precision: 10, scale: 2, default: 0 })
+  unitPrice: number;
+
+  @Column("decimal", { precision: 10, scale: 2, default: 0 })
+  totalAmount: number;
+
   @Column({ type: "date", nullable: true })
   startDate?: string;
 

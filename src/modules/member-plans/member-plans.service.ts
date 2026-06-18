@@ -15,6 +15,7 @@ import { CreateMemberPlanDto } from "./dto/create-member-plan.dto";
 import { UpdateMemberPlanDto } from "./dto/update-member-plan.dto";
 import { CreateSubscriptionDto } from "./dto/create-subscription.dto";
 import { CreatePlanFeatureDto } from "./dto/create-plan-feature.dto";
+import { CompanySubscribeDto } from "./dto/company-subscribe.dto";
 
 @Injectable()
 export class MemberPlansService {
@@ -33,10 +34,54 @@ export class MemberPlansService {
 
   // ── Plans ────────────────────────────────────────────────────────────────
 
+  private normalizePlanPrices(plan: MemberPlan) {
+    const monthlyPrice = Number(plan.monthlyPrice ?? plan.price ?? 0);
+    const yearlyPrice = Number(plan.yearlyPrice ?? 0);
+    return {
+      ...plan,
+      price: monthlyPrice,
+      monthlyPrice,
+      yearlyPrice,
+    };
+  }
+
+  private applyPlanPrices(
+    dto: Partial<CreateMemberPlanDto> & {
+      price?: number;
+      monthlyPrice?: number;
+      yearlyPrice?: number;
+    },
+  ) {
+    const monthlyPrice =
+      dto.monthlyPrice !== undefined
+        ? Number(dto.monthlyPrice)
+        : dto.price !== undefined
+          ? Number(dto.price)
+          : undefined;
+    const yearlyPrice =
+      dto.yearlyPrice !== undefined ? Number(dto.yearlyPrice) : undefined;
+
+    return {
+      ...dto,
+      ...(monthlyPrice !== undefined ? { monthlyPrice, price: monthlyPrice } : {}),
+      ...(yearlyPrice !== undefined ? { yearlyPrice } : {}),
+      ...(dto.billingInterval !== undefined
+        ? { billingInterval: dto.billingInterval }
+        : {}),
+    };
+  }
+
   async createPlan(dto: CreateMemberPlanDto) {
-    const plan = this.planRepo.create(dto);
+    const data = this.applyPlanPrices(dto);
+    const plan = this.planRepo.create({
+      ...data,
+      monthlyPrice: data.monthlyPrice ?? 0,
+      yearlyPrice: data.yearlyPrice ?? 0,
+      price: data.monthlyPrice ?? 0,
+      billingInterval: data.billingInterval ?? "monthly",
+    });
     const saved = await this.planRepo.save(plan);
-    return { ...saved, price: Number(saved.price) };
+    return this.normalizePlanPrices(saved);
   }
 
   async findAllPlans() {
@@ -50,7 +95,7 @@ export class MemberPlansService {
         const subscribers = await this.subRepo.count({
           where: { planId: p.id, isDeleted: false as boolean },
         });
-        return { ...p, price: Number(p.price), subscribers };
+        return { ...this.normalizePlanPrices(p), subscribers };
       }),
     );
     return enriched;
@@ -59,9 +104,9 @@ export class MemberPlansService {
   async findActivePlansForCompany() {
     const plans = await this.planRepo.find({
       where: { isDeleted: false, isActive: true },
-      order: { price: "ASC" },
+      order: { monthlyPrice: "ASC" },
     });
-    return plans.map((p) => ({ ...p, price: Number(p.price) }));
+    return plans.map((p) => this.normalizePlanPrices(p));
   }
 
   async getCompanyPlan(companyId: string): Promise<MemberPlan | null> {
@@ -74,8 +119,9 @@ export class MemberPlansService {
   }
 
   private async findCompanySubscriptionRecord(userId: string) {
+    const liveStatuses = In(["active", "trial"]);
     let sub = await this.subRepo.findOne({
-      where: { companyId: userId, isDeleted: false },
+      where: { companyId: userId, isDeleted: false, status: liveStatuses },
       order: { createdAt: "DESC" },
     });
 
@@ -86,10 +132,17 @@ export class MemberPlansService {
       });
       if (shelter) {
         sub = await this.subRepo.findOne({
-          where: { shelterId: shelter.id, isDeleted: false },
+          where: { shelterId: shelter.id, isDeleted: false, status: liveStatuses },
           order: { createdAt: "DESC" },
         });
       }
+    }
+
+    if (!sub) {
+      sub = await this.subRepo.findOne({
+        where: { companyId: userId, isDeleted: false },
+        order: { createdAt: "DESC" },
+      });
     }
 
     return sub;
@@ -112,6 +165,7 @@ export class MemberPlansService {
         planName: null,
         status: null,
         startDate: null,
+        billingInterval: null,
       };
     }
 
@@ -121,6 +175,7 @@ export class MemberPlansService {
       planName: sub.plan?.name ?? null,
       status: sub.status,
       startDate: sub.startDate ?? null,
+      billingInterval: sub.billingInterval ?? null,
     };
   }
 
@@ -157,8 +212,13 @@ export class MemberPlansService {
       id: sub.id,
       planId: sub.planId,
       planName: sub.plan?.name ?? null,
-      price: sub.plan ? Number(sub.plan.price) : null,
-      billingInterval: sub.plan?.billingInterval ?? null,
+      price: sub.totalAmount ? Number(sub.totalAmount) : sub.plan ? Number(sub.plan.monthlyPrice ?? sub.plan.price) : null,
+      unitPrice: sub.unitPrice ? Number(sub.unitPrice) : null,
+      clientCount: sub.clientCount ?? null,
+      totalAmount: sub.totalAmount ? Number(sub.totalAmount) : null,
+      monthlyPrice: sub.plan ? Number(sub.plan.monthlyPrice ?? sub.plan.price) : null,
+      yearlyPrice: sub.plan ? Number(sub.plan.yearlyPrice ?? 0) : null,
+      billingInterval: sub.billingInterval ?? sub.plan?.billingInterval ?? null,
       status: sub.status,
       startDate: sub.startDate ?? null,
       endDate: sub.endDate ?? null,
@@ -168,7 +228,7 @@ export class MemberPlansService {
     }));
   }
 
-  async subscribeCompany(userId: string, planId: string) {
+  async subscribeCompany(userId: string, dto: CompanySubscribeDto) {
     const user = await this.userRepo.findOne({
       where: { id: userId, role: "company", isActive: true },
     });
@@ -178,18 +238,49 @@ export class MemberPlansService {
       );
 
     const plan = await this.planRepo.findOne({
-      where: { id: planId, isDeleted: false, isActive: true },
+      where: { id: dto.planId, isDeleted: false, isActive: true },
     });
-    if (!plan) throw new NotFoundException(`Active plan ${planId} not found`);
+    if (!plan) throw new NotFoundException(`Active plan ${dto.planId} not found`);
+
+    const normalized = this.normalizePlanPrices(plan);
+    const monthlyPrice = Number(normalized.monthlyPrice);
+    const yearlyPrice = Number(normalized.yearlyPrice);
+    const clientCount = Math.max(1, Number(dto.clientCount) || 1);
+    const yearCount = Math.max(1, Number(dto.yearCount) || 1);
+    const monthCount = Math.min(6, Math.max(1, Number(dto.monthCount) || 1));
+    const unitPrice =
+      dto.billingInterval === "yearly" && yearlyPrice > 0
+        ? yearlyPrice
+        : monthlyPrice;
+    const totalAmount =
+      dto.billingInterval === "yearly"
+        ? (yearlyPrice > 0 ? yearlyPrice * 12 : monthlyPrice * 12) * clientCount * yearCount
+        : monthlyPrice * clientCount * monthCount;
 
     if (user.hasPlan) {
       const existing = await this.findCompanySubscriptionRecord(userId);
-      return {
-        message: "Plan already selected",
-        hasPlan: true,
-        planId: existing?.planId ?? planId,
-        planName: existing?.plan?.name,
-      };
+      if (existing) {
+        if (
+          existing.planId === plan.id &&
+          existing.billingInterval === dto.billingInterval &&
+          existing.clientCount === clientCount
+        ) {
+          return {
+            message: "Plan already selected",
+            hasPlan: true,
+            planId: existing.planId,
+            planName: existing.plan?.name,
+            billingInterval: existing.billingInterval,
+            clientCount: existing.clientCount,
+            unitPrice: Number(existing.unitPrice),
+            totalAmount: Number(existing.totalAmount),
+          };
+        }
+
+        // Cancel the existing live subscription to allow switching to the new configuration
+        existing.status = "cancelled";
+        await this.subRepo.save(existing);
+      }
     }
 
     user.hasPlan = true;
@@ -201,6 +292,16 @@ export class MemberPlansService {
     });
 
     const startDate = new Date().toISOString().slice(0, 10);
+    let endDate: string | undefined = undefined;
+    if (dto.billingInterval === "yearly") {
+      const end = new Date();
+      end.setFullYear(end.getFullYear() + yearCount);
+      endDate = end.toISOString().slice(0, 10);
+    } else if (dto.billingInterval === "monthly") {
+      const end = new Date();
+      end.setMonth(end.getMonth() + monthCount);
+      endDate = end.toISOString().slice(0, 10);
+    }
     await this.subRepo.save(
       this.subRepo.create({
         companyId: userId,
@@ -209,6 +310,11 @@ export class MemberPlansService {
         planId: plan.id,
         status: "trial",
         startDate,
+        endDate,
+        billingInterval: dto.billingInterval,
+        clientCount,
+        unitPrice,
+        totalAmount,
       }),
     );
 
@@ -217,6 +323,10 @@ export class MemberPlansService {
       hasPlan: true,
       planId: plan.id,
       planName: plan.name,
+      billingInterval: dto.billingInterval,
+      clientCount,
+      unitPrice,
+      totalAmount,
     };
   }
 
@@ -225,7 +335,7 @@ export class MemberPlansService {
       where: { id, isDeleted: false },
     });
     if (!plan) throw new NotFoundException(`Plan ${id} not found`);
-    return { ...plan, price: Number(plan.price) };
+    return this.normalizePlanPrices(plan);
   }
 
   async updatePlan(id: string, dto: UpdateMemberPlanDto) {
@@ -233,9 +343,9 @@ export class MemberPlansService {
       where: { id, isDeleted: false },
     });
     if (!plan) throw new NotFoundException(`Plan ${id} not found`);
-    Object.assign(plan, dto);
+    Object.assign(plan, this.applyPlanPrices(dto));
     const saved = await this.planRepo.save(plan);
-    return { ...saved, price: Number(saved.price) };
+    return this.normalizePlanPrices(saved);
   }
 
   async deletePlan(id: string) {
@@ -272,8 +382,10 @@ export class MemberPlansService {
         const currentPlan =
           current.plan ??
           (await this.planRepo.findOne({ where: { id: current.planId } }));
-        const currentPrice = Number(currentPlan?.price ?? 0);
-        const newPrice = Number(plan.price ?? 0);
+        const currentPrice = Number(
+          currentPlan?.monthlyPrice ?? currentPlan?.price ?? 0,
+        );
+        const newPrice = Number(plan.monthlyPrice ?? plan.price ?? 0);
 
         if (newPrice < currentPrice) {
           throw new ConflictException(
@@ -287,9 +399,49 @@ export class MemberPlansService {
       }
     }
 
+    const normalized = this.normalizePlanPrices(plan);
+    const monthlyPrice = Number(normalized.monthlyPrice);
+    const yearlyPrice = Number(normalized.yearlyPrice);
+
+    const billingInterval = dto.billingInterval || "monthly";
+    const clientCount = Math.max(1, Number(dto.clientCount) || 1);
+    const yearCount = Math.max(1, Number(dto.yearCount) || 1);
+    const monthCount = Math.min(6, Math.max(1, Number(dto.monthCount) || 1));
+
+    const unitPrice =
+      billingInterval === "yearly" && yearlyPrice > 0
+        ? yearlyPrice
+        : monthlyPrice;
+
+    const totalAmount =
+      billingInterval === "yearly"
+        ? (yearlyPrice > 0 ? yearlyPrice * 12 : monthlyPrice * 12) * clientCount * yearCount
+        : monthlyPrice * clientCount * monthCount;
+
     const startDate = dto.startDate || new Date().toISOString().slice(0, 10);
+    let endDate = dto.endDate;
+    if (!endDate) {
+      if (billingInterval === "yearly") {
+        const end = new Date(startDate);
+        end.setFullYear(end.getFullYear() + yearCount);
+        endDate = end.toISOString().slice(0, 10);
+      } else if (billingInterval === "monthly") {
+        const end = new Date(startDate);
+        end.setMonth(end.getMonth() + monthCount);
+        endDate = end.toISOString().slice(0, 10);
+      }
+    }
+
     // Plan is assigned to a company — keep shelterId null and persist the company link.
-    const sub = this.subRepo.create({ ...dto, startDate });
+    const sub = this.subRepo.create({
+      ...dto,
+      startDate,
+      endDate,
+      billingInterval,
+      clientCount,
+      unitPrice,
+      totalAmount,
+    });
     const saved = await this.subRepo.save(sub);
 
     // Mark the company as having a plan so usage limits apply and it can't double-subscribe.
@@ -384,7 +536,7 @@ export class MemberPlansService {
     const plans = await this.findAllPlans();
     const subs = await this.subRepo.find({ where: { isDeleted: false } });
     const totalMRR = plans.reduce(
-      (sum, p) => sum + Number(p.price) * (p as any).subscribers,
+      (sum, p) => sum + Number(p.monthlyPrice ?? p.price) * (p as any).subscribers,
       0,
     );
     const totalSubscribers = subs.length;

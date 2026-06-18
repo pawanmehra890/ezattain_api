@@ -13,7 +13,9 @@ import { Type } from "class-transformer";
 export class CreateMemberPlanDto {
   @ApiProperty() @IsString() name: string;
   @ApiPropertyOptional() @IsOptional() @IsString() description?: string;
-  @ApiProperty() @IsNumber() @Type(() => Number) price: number;
+  @ApiPropertyOptional() @IsOptional() @IsNumber() @Type(() => Number) price?: number;
+  @ApiProperty() @IsNumber() @Type(() => Number) monthlyPrice: number;
+  @ApiProperty() @IsNumber() @Type(() => Number) yearlyPrice: number;
   @ApiPropertyOptional()
   @IsOptional()
   @IsIn(["weekly", "monthly", "quarterly", "semi_annual", "yearly"])

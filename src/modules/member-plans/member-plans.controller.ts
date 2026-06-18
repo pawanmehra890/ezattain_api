@@ -96,7 +96,7 @@ export class MemberPlansController {
   @ApiOperation({ summary: "Company selects a subscription plan" })
   subscribeCompany(@Body() dto: CompanySubscribeDto, @Request() req: any) {
     const userId = req.user?.userId;
-    return this.svc.subscribeCompany(userId, dto.planId);
+    return this.svc.subscribeCompany(userId, dto);
   }
 
   @Get("plans/:id")

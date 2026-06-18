@@ -20,6 +20,12 @@ export class MemberPlan {
   @Column("decimal", { precision: 10, scale: 2, default: 0 })
   price: number;
 
+  @Column("decimal", { precision: 10, scale: 2, default: 0 })
+  monthlyPrice: number;
+
+  @Column("decimal", { precision: 10, scale: 2, default: 0 })
+  yearlyPrice: number;
+
   @Column({ default: "monthly" })
   billingInterval: string;
 

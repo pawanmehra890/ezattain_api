@@ -5,7 +5,7 @@ import {
   ForbiddenException,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { In, Repository } from "typeorm";
+import { DataSource, In, Repository } from "typeorm";
 import { MemberPlan } from "./entities/member-plan.entity";
 import { PlanSubscription } from "./entities/plan-subscription.entity";
 import { PlanFeature } from "./entities/plan-feature.entity";
@@ -30,7 +30,8 @@ export class MemberPlansService {
     private userRepo: Repository<AuthUser>,
     @InjectRepository(Shelter)
     private shelterRepo: Repository<Shelter>,
-  ) {}
+    private dataSource: DataSource,
+  ) { }
 
   // ── Plans ────────────────────────────────────────────────────────────────
 
@@ -308,7 +309,7 @@ export class MemberPlansService {
         shelterId: shelter?.id,
         shelterName: shelter?.name,
         planId: plan.id,
-        status: "trial",
+        status: "active",
         startDate,
         endDate,
         billingInterval: dto.billingInterval,
@@ -361,7 +362,7 @@ export class MemberPlansService {
   async createSubscription(dto: CreateSubscriptionDto) {
     const plan = await this.findOnePlan(dto.planId); // validate plan exists (price coerced to number)
 
-    // When assigning to a company, enforce same-plan / no-downgrade rules against the current live subscription.
+    // When assigning to a company, check against the current live subscription.
     if (dto.companyId) {
       const current = await this.subRepo.findOne({
         where: {
@@ -379,21 +380,7 @@ export class MemberPlansService {
           );
         }
 
-        const currentPlan =
-          current.plan ??
-          (await this.planRepo.findOne({ where: { id: current.planId } }));
-        const currentPrice = Number(
-          currentPlan?.monthlyPrice ?? currentPlan?.price ?? 0,
-        );
-        const newPrice = Number(plan.monthlyPrice ?? plan.price ?? 0);
-
-        if (newPrice < currentPrice) {
-          throw new ConflictException(
-            `Cannot downgrade. The company is already on the "${currentPlan?.name ?? "current"}" plan ($${currentPrice}). Only upgrades to a higher-priced plan are allowed.`,
-          );
-        }
-
-        // Upgrade — cancel the existing live subscription before creating the new one.
+        // Cancel the existing live subscription before creating the new one (upgrade or downgrade).
         current.status = "cancelled";
         await this.subRepo.save(current);
       }
@@ -488,6 +475,7 @@ export class MemberPlansService {
 
     const companyNameMap = new Map<string, string>();
     if (companyIds.size > 0) {
+      // Fallback: populate with AuthUser names first
       const companies = await this.userRepo.find({
         where: { id: In(Array.from(companyIds)) },
         select: ["id", "firstName", "lastName"],
@@ -495,6 +483,18 @@ export class MemberPlansService {
       for (const company of companies) {
         const name = [company.firstName, company.lastName].filter(Boolean).join(" ").trim();
         companyNameMap.set(company.id, name || "N/A");
+      }
+
+      // Override with actual companyName from company_registration_requests (authUserId FK)
+      const idList = Array.from(companyIds).map((_, i) => `$${i + 1}`).join(", ");
+      const registrations = await this.dataSource.query(
+        `SELECT "authUserId", "companyName" FROM company_registration_requests WHERE "authUserId" IN (${idList})`,
+        Array.from(companyIds),
+      );
+      for (const reg of registrations) {
+        if (reg.authUserId && reg.companyName) {
+          companyNameMap.set(reg.authUserId, reg.companyName);
+        }
       }
     }
 

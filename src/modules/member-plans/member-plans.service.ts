@@ -189,6 +189,16 @@ export class MemberPlansService {
         "Only active company accounts can view subscription history",
       );
 
+    let companyName = [user.firstName, user.lastName].filter(Boolean).join(" ").trim() || "N/A";
+    const registrations = await this.dataSource.query(
+      `SELECT "companyName" FROM company_registration_requests WHERE "authUserId" = $1 LIMIT 1`,
+      [userId],
+    );
+    if (registrations.length > 0 && registrations[0].companyName) {
+      companyName = registrations[0].companyName;
+    }
+
+
     let subs = await this.subRepo.find({
       where: { companyId: userId },
       relations: ["plan"],
@@ -220,10 +230,13 @@ export class MemberPlansService {
       monthlyPrice: sub.plan ? Number(sub.plan.monthlyPrice ?? sub.plan.price) : null,
       yearlyPrice: sub.plan ? Number(sub.plan.yearlyPrice ?? 0) : null,
       billingInterval: sub.billingInterval ?? sub.plan?.billingInterval ?? null,
+      yearCount: sub.yearCount ?? null,
+      monthCount: sub.monthCount ?? null,
       status: sub.status,
       startDate: sub.startDate ?? null,
       endDate: sub.endDate ?? null,
       shelterName: sub.shelterName ?? null,
+      companyName: companyName,
       createdAt: sub.createdAt,
       updatedAt: sub.updatedAt,
     }));
@@ -316,6 +329,8 @@ export class MemberPlansService {
         clientCount,
         unitPrice,
         totalAmount,
+        yearCount: dto.billingInterval === "yearly" ? yearCount : null,
+        monthCount: dto.billingInterval === "monthly" ? monthCount : null,
       }),
     );
 
@@ -428,6 +443,8 @@ export class MemberPlansService {
       clientCount,
       unitPrice,
       totalAmount,
+      yearCount: billingInterval === "yearly" ? yearCount : null,
+      monthCount: billingInterval === "monthly" ? monthCount : null,
     });
     const saved = await this.subRepo.save(sub);
 

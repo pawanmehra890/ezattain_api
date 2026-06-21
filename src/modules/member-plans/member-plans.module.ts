@@ -8,6 +8,7 @@ import { Shelter } from "../shelters/entities/shelter.entity";
 import { Device } from "../devices/entities/device.entity";
 import { Client } from "../clients/entities/client.entity";
 import { Room } from "../rooms/entities/room.entity";
+import { SubscriptionPayment } from "./entities/subscription-payment.entity";
 import { MemberPlansService } from "./member-plans.service";
 import { PlanLimitsService } from "./plan-limits.service";
 import { MemberPlansController } from "./member-plans.controller";
@@ -24,6 +25,7 @@ import { CouponsModule } from "../coupons/coupons.module";
       Device,
       Client,
       Room,
+      SubscriptionPayment,
     ]),
     CouponsModule,
   ],

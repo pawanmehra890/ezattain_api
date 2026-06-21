@@ -17,6 +17,7 @@ import { CreateSubscriptionDto } from "./dto/create-subscription.dto";
 import { CreatePlanFeatureDto } from "./dto/create-plan-feature.dto";
 import { CompanySubscribeDto } from "./dto/company-subscribe.dto";
 import { CouponsService } from "../coupons/coupons.service";
+import { SubscriptionPayment } from "./entities/subscription-payment.entity";
 
 @Injectable()
 export class MemberPlansService {
@@ -31,6 +32,8 @@ export class MemberPlansService {
     private userRepo: Repository<AuthUser>,
     @InjectRepository(Shelter)
     private shelterRepo: Repository<Shelter>,
+    @InjectRepository(SubscriptionPayment)
+    private paymentRepo: Repository<SubscriptionPayment>,
     private dataSource: DataSource,
     private couponsService: CouponsService,
   ) { }
@@ -495,6 +498,28 @@ export class MemberPlansService {
       );
     }
 
+    // Handle initial payment if provided
+    const initialPaid = Math.max(0, Number(dto.paidAmount) || 0);
+    if (initialPaid > 0 && dto.paymentMode) {
+      await this.paymentRepo.save(
+        this.paymentRepo.create({
+          subscriptionId: saved.id,
+          amount: initialPaid,
+          paymentMode: dto.paymentMode,
+          paymentDate: new Date(),
+          notes: dto.paymentNotes,
+        }),
+      );
+      const newPaymentStatus =
+        initialPaid >= Number(finalTotal) ? "paid" : "partial";
+      await this.subRepo.update(saved.id, {
+        paidAmount: initialPaid,
+        paymentStatus: newPaymentStatus,
+      });
+      saved.paidAmount = initialPaid;
+      saved.paymentStatus = newPaymentStatus;
+    }
+
     // Mark the company as having a plan so usage limits apply and it can't double-subscribe.
     if (dto.companyId) {
       await this.userRepo.update(
@@ -504,6 +529,44 @@ export class MemberPlansService {
     }
 
     return saved;
+  }
+
+  async addPayment(
+    subscriptionId: string,
+    amount: number,
+    paymentMode: string,
+    notes?: string,
+    paymentDate?: string,
+  ) {
+    const sub = await this.subRepo.findOne({ where: { id: subscriptionId, isDeleted: false } });
+    if (!sub) throw new NotFoundException(`Subscription ${subscriptionId} not found`);
+
+    const payment = await this.paymentRepo.save(
+      this.paymentRepo.create({
+        subscriptionId,
+        amount,
+        paymentMode,
+        paymentDate: paymentDate ? new Date(paymentDate) : new Date(),
+        notes,
+      }),
+    );
+
+    // Recalculate total paid
+    const allPayments = await this.paymentRepo.find({ where: { subscriptionId } });
+    const totalPaid = allPayments.reduce((sum, p) => sum + Number(p.amount), 0);
+    const newStatus = totalPaid >= Number(sub.totalAmount) ? "paid" : "partial";
+    await this.subRepo.update(subscriptionId, { paidAmount: totalPaid, paymentStatus: newStatus });
+
+    return { payment, totalPaid, paymentStatus: newStatus };
+  }
+
+  async getPaymentHistory(subscriptionId: string) {
+    const sub = await this.subRepo.findOne({ where: { id: subscriptionId, isDeleted: false } });
+    if (!sub) throw new NotFoundException(`Subscription ${subscriptionId} not found`);
+    return this.paymentRepo.find({
+      where: { subscriptionId },
+      order: { paymentDate: "ASC" },
+    });
   }
 
   async findAllSubscriptions() {

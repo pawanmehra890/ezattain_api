@@ -142,6 +142,21 @@ export class MemberPlansController {
     return this.svc.deleteSubscription(id);
   }
 
+  @Post("subscriptions/:id/payments")
+  @ApiOperation({ summary: "Add a payment to a subscription" })
+  addPayment(
+    @Param("id") id: string,
+    @Body() body: { amount: number; paymentMode: string; notes?: string; paymentDate?: string },
+  ) {
+    return this.svc.addPayment(id, body.amount, body.paymentMode, body.notes, body.paymentDate);
+  }
+
+  @Get("subscriptions/:id/payments")
+  @ApiOperation({ summary: "Get payment history for a subscription" })
+  getPaymentHistory(@Param("id") id: string) {
+    return this.svc.getPaymentHistory(id);
+  }
+
   // Master Features CRUD
   @Post("features")
   @ApiOperation({ summary: "Create a master feature" })

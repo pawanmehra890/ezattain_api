@@ -32,4 +32,9 @@ export class CompanySubscribeDto {
   @Max(6)
   @Type(() => Number)
   monthCount?: number;
+
+  @ApiPropertyOptional({ description: "Coupon code to apply to the subscription" })
+  @IsOptional()
+  @IsString()
+  couponCode?: string;
 }

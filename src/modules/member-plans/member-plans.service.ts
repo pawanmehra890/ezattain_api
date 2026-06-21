@@ -16,6 +16,7 @@ import { UpdateMemberPlanDto } from "./dto/update-member-plan.dto";
 import { CreateSubscriptionDto } from "./dto/create-subscription.dto";
 import { CreatePlanFeatureDto } from "./dto/create-plan-feature.dto";
 import { CompanySubscribeDto } from "./dto/company-subscribe.dto";
+import { CouponsService } from "../coupons/coupons.service";
 
 @Injectable()
 export class MemberPlansService {
@@ -31,6 +32,7 @@ export class MemberPlansService {
     @InjectRepository(Shelter)
     private shelterRepo: Repository<Shelter>,
     private dataSource: DataSource,
+    private couponsService: CouponsService,
   ) { }
 
   // ── Plans ────────────────────────────────────────────────────────────────
@@ -266,10 +268,21 @@ export class MemberPlansService {
       dto.billingInterval === "yearly" && yearlyPrice > 0
         ? yearlyPrice
         : monthlyPrice;
-    const totalAmount =
+    let totalAmount =
       dto.billingInterval === "yearly"
         ? (yearlyPrice > 0 ? yearlyPrice * 12 : monthlyPrice * 12) * clientCount * yearCount
         : monthlyPrice * clientCount * monthCount;
+
+    let discountAmount = 0;
+    if (dto.couponCode) {
+      const validateResult = await this.couponsService.validateCoupon(
+        dto.couponCode,
+        totalAmount,
+        userId
+      );
+      discountAmount = validateResult.discountAmount;
+      totalAmount = validateResult.payableAmount;
+    }
 
     if (user.hasPlan) {
       const existing = await this.findCompanySubscriptionRecord(userId);
@@ -316,7 +329,7 @@ export class MemberPlansService {
       end.setMonth(end.getMonth() + monthCount);
       endDate = end.toISOString().slice(0, 10);
     }
-    await this.subRepo.save(
+    const subscription = await this.subRepo.save(
       this.subRepo.create({
         companyId: userId,
         shelterId: shelter?.id,
@@ -331,8 +344,19 @@ export class MemberPlansService {
         totalAmount,
         yearCount: dto.billingInterval === "yearly" ? yearCount : null,
         monthCount: dto.billingInterval === "monthly" ? monthCount : null,
+        couponCode: dto.couponCode || undefined,
+        discountAmount: discountAmount,
       }),
     );
+
+    if (dto.couponCode) {
+      await this.couponsService.useCoupon(
+        dto.couponCode,
+        totalAmount + discountAmount, // the original order amount
+        userId,
+        subscription.id
+      );
+    }
 
     return {
       message: "Plan subscribed successfully",
@@ -434,6 +458,18 @@ export class MemberPlansService {
       }
     }
 
+    let discountAmount = 0;
+    let finalTotal = totalAmount;
+    if (dto.couponCode) {
+      const validateResult = await this.couponsService.validateCoupon(
+        dto.couponCode,
+        totalAmount,
+        dto.companyId || dto.shelterId || "admin",
+      );
+      discountAmount = validateResult.discountAmount;
+      finalTotal = validateResult.payableAmount;
+    }
+
     // Plan is assigned to a company — keep shelterId null and persist the company link.
     const sub = this.subRepo.create({
       ...dto,
@@ -442,11 +478,22 @@ export class MemberPlansService {
       billingInterval,
       clientCount,
       unitPrice,
-      totalAmount,
+      totalAmount: finalTotal,
       yearCount: billingInterval === "yearly" ? yearCount : null,
       monthCount: billingInterval === "monthly" ? monthCount : null,
+      couponCode: dto.couponCode || undefined,
+      discountAmount,
     });
     const saved = await this.subRepo.save(sub);
+
+    if (dto.couponCode) {
+      await this.couponsService.useCoupon(
+        dto.couponCode,
+        totalAmount,
+        dto.companyId || dto.shelterId || "admin",
+        saved.id,
+      );
+    }
 
     // Mark the company as having a plan so usage limits apply and it can't double-subscribe.
     if (dto.companyId) {

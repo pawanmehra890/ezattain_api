@@ -64,6 +64,12 @@ export class PlanSubscription {
   @Column({ type: "date", nullable: true })
   endDate?: string;
 
+  @Column({ nullable: true })
+  couponCode?: string;
+
+  @Column("numeric", { precision: 10, scale: 2, default: 0 })
+  discountAmount: number;
+
   @Column({ default: false })
   isDeleted: boolean;
 

@@ -55,8 +55,20 @@ export class PlanSubscription {
   @Column({ type: "date", nullable: true })
   startDate?: string;
 
+  @Column({ type: "int", nullable: true })
+  yearCount?: number | null;
+
+  @Column({ type: "int", nullable: true })
+  monthCount?: number | null;
+
   @Column({ type: "date", nullable: true })
   endDate?: string;
+
+  @Column({ nullable: true })
+  couponCode?: string;
+
+  @Column("numeric", { precision: 10, scale: 2, default: 0 })
+  discountAmount: number;
 
   @Column({ default: false })
   isDeleted: boolean;

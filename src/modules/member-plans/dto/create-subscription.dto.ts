@@ -40,4 +40,9 @@ export class CreateSubscriptionDto {
   @Max(6)
   @Type(() => Number)
   monthCount?: number;
+
+  @ApiPropertyOptional({ description: "Optional coupon code to apply" })
+  @IsOptional()
+  @IsString()
+  couponCode?: string;
 }

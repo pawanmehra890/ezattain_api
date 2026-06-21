@@ -11,6 +11,7 @@ import { Room } from "../rooms/entities/room.entity";
 import { MemberPlansService } from "./member-plans.service";
 import { PlanLimitsService } from "./plan-limits.service";
 import { MemberPlansController } from "./member-plans.controller";
+import { CouponsModule } from "../coupons/coupons.module";
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { MemberPlansController } from "./member-plans.controller";
       Client,
       Room,
     ]),
+    CouponsModule,
   ],
   controllers: [MemberPlansController],
   providers: [MemberPlansService, PlanLimitsService],

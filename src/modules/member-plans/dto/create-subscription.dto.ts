@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsIn, IsDateString, IsInt, Min, Max } from "class-validator";
+import { IsString, IsOptional, IsIn, IsDateString, IsInt, IsNumber, Min, Max } from "class-validator";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 
@@ -45,4 +45,27 @@ export class CreateSubscriptionDto {
   @IsOptional()
   @IsString()
   couponCode?: string;
+
+  @ApiPropertyOptional({ enum: ["unpaid", "partial", "paid"], description: "Payment status" })
+  @IsOptional()
+  @IsIn(["unpaid", "partial", "paid"])
+  paymentStatus?: "unpaid" | "partial" | "paid";
+
+  @ApiPropertyOptional({ description: "Amount paid upfront", minimum: 0 })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Type(() => Number)
+  paidAmount?: number;
+
+  @ApiPropertyOptional({ enum: ["cash", "upi", "netbanking"], description: "Payment mode" })
+  @IsOptional()
+  @IsIn(["cash", "upi", "netbanking"])
+  paymentMode?: "cash" | "upi" | "netbanking";
+
+  @ApiPropertyOptional({ description: "Optional payment note" })
+  @IsOptional()
+  @IsString()
+  paymentNotes?: string;
 }
+

@@ -70,6 +70,12 @@ export class PlanSubscription {
   @Column("numeric", { precision: 10, scale: 2, default: 0 })
   discountAmount: number;
 
+  @Column({ default: "unpaid" })
+  paymentStatus: string;
+
+  @Column("numeric", { precision: 10, scale: 2, default: 0 })
+  paidAmount: number;
+
   @Column({ default: false })
   isDeleted: boolean;
 

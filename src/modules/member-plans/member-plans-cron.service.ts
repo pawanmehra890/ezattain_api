@@ -18,7 +18,7 @@ export class MemberPlansCronService {
     private readonly emailService: EmailService,
   ) { }
 
-  @Cron(CronExpression.EVERY_5_SECONDS)
+  @Cron(CronExpression.EVERY_DAY_AT_1AM)
   async handlePlanExpiryNotifications() {
     this.logger.log("Running daily plan expiry check...");
     try {

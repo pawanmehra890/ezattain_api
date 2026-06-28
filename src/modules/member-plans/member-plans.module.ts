@@ -13,6 +13,8 @@ import { MemberPlansService } from "./member-plans.service";
 import { PlanLimitsService } from "./plan-limits.service";
 import { MemberPlansController } from "./member-plans.controller";
 import { CouponsModule } from "../coupons/coupons.module";
+import { EmailModule } from "../email/email.module";
+import { MemberPlansCronService } from "./member-plans-cron.service";
 
 @Module({
   imports: [
@@ -28,9 +30,10 @@ import { CouponsModule } from "../coupons/coupons.module";
       SubscriptionPayment,
     ]),
     CouponsModule,
+    EmailModule,
   ],
   controllers: [MemberPlansController],
-  providers: [MemberPlansService, PlanLimitsService],
+  providers: [MemberPlansService, PlanLimitsService, MemberPlansCronService],
   exports: [MemberPlansService, PlanLimitsService],
 })
 export class MemberPlansModule {}

@@ -17,6 +17,7 @@ import {
   WorkOrderEmailData,
   AccountCredentialsData,
   EmployeeUpdateData,
+  planExpiryHtml,
 } from "./email.template";
 
 @Injectable()
@@ -547,5 +548,32 @@ export class EmailService {
         ? "Email sent successfully"
         : "Failed to send email",
     };
+  }
+
+  // ─── 14. Plan Expiry Notification ──────────────────────────────────────────
+  async sendPlanExpiryEmail(
+    to: string,
+    companyName: string,
+    planName: string,
+    daysLeft: number,
+    endDate: string,
+    renewalLink: string,
+  ): Promise<{ success: boolean; messageId?: string; error?: string }> {
+    if (!this.hasCredentials) {
+      this.logger.log(
+        `📧 DEMO MODE — Plan expiry notification to ${to}: ${planName} expires in ${daysLeft} days`,
+      );
+      return { success: true };
+    }
+    const isExpired = daysLeft <= 0;
+    const subject = isExpired 
+      ? `Action Required: Your EZAttain Plan Has Expired` 
+      : `Reminder: Your EZAttain Plan Expires in ${daysLeft} Day(s)`;
+    return this._send({
+      to,
+      subject,
+      html: planExpiryHtml(companyName, planName, daysLeft, endDate, renewalLink),
+      text: `Hello ${companyName}, your EZAttain plan '${planName}' ${isExpired ? 'has expired' : `will expire in ${daysLeft} days`}.`,
+    });
   }
 }

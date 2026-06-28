@@ -767,3 +767,62 @@ export function clientEmailVerificationHtml(
     "Verify your EZAttain client email",
   );
 }
+
+// ─── 14. Plan Expiry Notification ───────────────────────────────────────────
+export function planExpiryHtml(
+  companyName: string,
+  planName: string,
+  daysLeft: number,
+  endDate: string,
+  renewalLink: string,
+): string {
+  const isExpired = daysLeft <= 0;
+  const title = isExpired ? "Your Subscription Has Expired" : "Your Subscription is Expiring Soon";
+  const subheading = isExpired 
+    ? "Your EZAttain plan has expired. Please renew to avoid service interruption."
+    : `Your EZAttain plan will expire in ${daysLeft} day(s).`;
+  
+  const badgeStyle = isExpired
+    ? "background:#FEE2E2;color:#991B1B;"
+    : "background:#FEF3C7;color:#92400E;";
+  
+  const badgeText = isExpired ? "&#10060; Expired" : "&#9888;&#65039; Expiring Soon";
+  const badge = `<span class="badge" style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;${badgeStyle}">${badgeText}</span>`;
+
+  const rows = closeInfoBlock(
+    [
+      infoRow("Company", companyName),
+      infoRow("Plan", planName),
+      infoRow("Expiration Date", endDate, true),
+    ].join(""),
+  );
+
+  return emailLayout(
+    `
+    <div class="email-body" style="padding:36px 40px;">
+      <div style="margin-bottom:16px;">${badge}</div>
+      <h2 class="section-title" style="font-size:20px;font-weight:700;color:#120B1E;margin-bottom:6px;">${title}</h2>
+      <p class="section-sub" style="font-size:14px;color:#6b7280;margin-bottom:24px;">${subheading}</p>
+      <p class="greeting" style="font-size:15px;color:#374151;margin-bottom:16px;">Hello <strong>${companyName}</strong>,</p>
+      <p class="greeting" style="font-size:15px;color:#374151;margin-bottom:16px;">
+        ${isExpired 
+          ? "This is a notification that your subscription plan has expired. Certain services may now be restricted until you renew your plan." 
+          : "This is a reminder that your subscription plan is approaching its expiration date."}
+      </p>
+      
+      ${infoBlock(rows)}
+      
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+        <tr>
+          <td align="center" style="padding:24px 0;">
+            <a href="${renewalLink}" class="btn-primary" style="display:inline-block;background:linear-gradient(135deg,#E8184A,#9B1DCA);color:#ffffff !important;font-size:14px;font-weight:600;padding:12px 28px;border-radius:8px;text-align:center;text-decoration:none;">Renew Plan Now</a>
+          </td>
+        </tr>
+      </table>
+      
+      ${noticeBlock(isExpired ? "danger" : "warning", "&#9888;&#65039;", isExpired ? "Please renew immediately to restore full access." : "Please renew before the expiration date to ensure uninterrupted service.")}
+    </div>
+  `,
+    title,
+  );
+}

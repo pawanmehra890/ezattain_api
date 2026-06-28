@@ -17,6 +17,7 @@ import { Department } from "../departments/entities/department.entity";
 import { SmsModule } from "../sms/sms.module";
 import { EmailModule } from "../email/email.module";
 import { UsersClientVerificationService } from "./users-client-verification.service";
+import { MemberPlansModule } from "../member-plans/member-plans.module";
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { UsersClientVerificationService } from "./users-client-verification.serv
     HttpModule.register({ timeout: 5000, maxRedirects: 5 }),
     SmsModule,
     EmailModule,
+    MemberPlansModule,
   ],
   controllers: [UsersController],
   providers: [

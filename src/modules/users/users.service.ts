@@ -37,6 +37,7 @@ import {
   withCompanyId,
 } from "../../common/utils/company-scope.utils";
 import { UsersClientVerificationService } from "./users-client-verification.service";
+import { PlanLimitsService } from "../member-plans/plan-limits.service";
 
 @Injectable()
 export class UsersService {
@@ -60,6 +61,7 @@ export class UsersService {
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
     private readonly clientVerification: UsersClientVerificationService,
+    private readonly planLimitsService: PlanLimitsService,
   ) {}
 
   private normalizeEmail(email?: string): string {
@@ -966,6 +968,11 @@ export class UsersService {
 
     const { shelter, resolvedCompanyId, normalizedCaresId } =
       await this.resolveAddUserContext(addUserDto, shelterId, user, companyId);
+
+    // Enforce plan client count limit for company/staff users
+    if (resolvedCompanyId) {
+      await this.planLimitsService.assertCanAdd(resolvedCompanyId, "clients");
+    }
 
     const { baseUrl, apiToken, customerId } =
       this.getShelterCredentials(shelter);

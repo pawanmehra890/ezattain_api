@@ -37,6 +37,7 @@ import { NightRostersModule } from "./modules/night-rosters/night-rosters.module
 import { DepartmentMasterModule } from "./modules/department-master/department-master.module";
 import { AdminNotificationsModule } from "./modules/admin-notifications/admin-notifications.module";
 import { CouponsModule } from "./modules/coupons/coupons.module";
+import { MenusModule } from "./modules/menus/menus.module";
 
 
 @Module({
@@ -95,6 +96,7 @@ import { CouponsModule } from "./modules/coupons/coupons.module";
     DepartmentMasterModule,
     AdminNotificationsModule,
     CouponsModule,
+    MenusModule,
   ],
 
   controllers: [AppController],

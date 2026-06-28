@@ -5,7 +5,7 @@ import {
   ForbiddenException,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { DataSource, In, Repository } from "typeorm";
+import { DataSource, In, MoreThan, IsNull, Repository } from "typeorm";
 import { MemberPlan } from "./entities/member-plan.entity";
 import { PlanSubscription } from "./entities/plan-subscription.entity";
 import { PlanFeature } from "./entities/plan-feature.entity";
@@ -126,8 +126,12 @@ export class MemberPlansService {
 
   async findCompanySubscriptionRecord(userId: string) {
     const liveStatuses = In(["active", "trial"]);
+    const todayStr = new Date().toISOString().split("T")[0];
     let sub = await this.subRepo.findOne({
-      where: { companyId: userId, isDeleted: false, status: liveStatuses },
+      where: [
+        { companyId: userId, isDeleted: false, status: liveStatuses, endDate: MoreThan(todayStr) },
+        { companyId: userId, isDeleted: false, status: liveStatuses, endDate: IsNull() }
+      ],
       order: { createdAt: "DESC" },
     });
 
@@ -203,15 +207,30 @@ export class MemberPlansService {
       included: f.included ?? false,
     }));
 
+    let status = sub.status;
+    let hasPlan = user.hasPlan;
+
+    if (sub.endDate) {
+      const end = new Date(sub.endDate);
+      const today = new Date();
+      end.setHours(0, 0, 0, 0);
+      today.setHours(0, 0, 0, 0);
+      if (end < today) {
+        status = "expired";
+        hasPlan = false;
+      }
+    }
+
     return {
-      hasPlan: user.hasPlan,
+      hasPlan,
       planId: sub.planId,
       planName: sub.plan?.name ?? plan?.name ?? null,
-      status: sub.status,
+      status,
       startDate: sub.startDate ?? null,
+      endDate: sub.endDate ?? null,
       billingInterval: sub.billingInterval ?? null,
       clientCount: sub.clientCount ?? null,
-      features,
+      features: hasPlan ? features : [],
     };
   }
 
@@ -318,12 +337,16 @@ export class MemberPlansService {
     }
 
     if (user.hasPlan) {
-      const existing = await this.findCompanySubscriptionRecord(userId);
+      const existing = await this.subRepo.findOne({
+        where: { companyId: userId, isDeleted: false, status: In(["active", "trial"]) },
+        order: { createdAt: "DESC" },
+      });
       if (existing) {
         if (
           existing.planId === plan.id &&
           existing.billingInterval === dto.billingInterval &&
-          existing.clientCount === clientCount
+          existing.clientCount === clientCount &&
+          (!existing.endDate || new Date(existing.endDate) >= new Date(new Date().setHours(0,0,0,0)))
         ) {
           return {
             message: "Plan already selected",

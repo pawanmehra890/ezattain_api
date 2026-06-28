@@ -4,6 +4,7 @@ import { ConfigModule, ConfigService } from "@nestjs/config";
 import { APP_GUARD } from "@nestjs/core";
 import { AppController } from "./app.controller";
 import { AppService } from "./app.service";
+import { ScheduleModule } from "@nestjs/schedule";
 // import { getDatabaseConfig } from './config/database.config';
 import { AuthModule } from "./modules/auth/auth.module";
 import { RoomsModule } from "./modules/rooms/rooms.module";
@@ -47,6 +48,7 @@ import { CouponsModule } from "./modules/coupons/coupons.module";
     // MongooseModule.forRootAsync({
     //   useFactory: getDatabaseConfig,
     // }),
+    ScheduleModule.forRoot(),
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       useFactory: (config: ConfigService) => ({

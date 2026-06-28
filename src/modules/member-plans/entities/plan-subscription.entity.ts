@@ -79,6 +79,15 @@ export class PlanSubscription {
   @Column({ default: false })
   isDeleted: boolean;
 
+  @Column({ default: false })
+  notified7DaysBefore: boolean;
+
+  @Column({ default: false })
+  notified3DaysBefore: boolean;
+
+  @Column({ default: false })
+  notified0Days: boolean;
+
   @CreateDateColumn()
   createdAt: Date;
 

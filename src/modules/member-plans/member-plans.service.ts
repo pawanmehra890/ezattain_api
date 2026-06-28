@@ -124,7 +124,7 @@ export class MemberPlansService {
     });
   }
 
-  private async findCompanySubscriptionRecord(userId: string) {
+  async findCompanySubscriptionRecord(userId: string) {
     const liveStatuses = In(["active", "trial"]);
     let sub = await this.subRepo.findOne({
       where: { companyId: userId, isDeleted: false, status: liveStatuses },
@@ -154,16 +154,31 @@ export class MemberPlansService {
     return sub;
   }
 
-  async getCompanySubscription(userId: string) {
+  async getCompanySubscription(userId: string, role?: string, shelterId?: string) {
+    let resolvedCompanyId = userId;
+
+    // For staff: resolve the company from their assigned shelter
+    if (role === "staff" && shelterId) {
+      const shelter = await this.shelterRepo.findOne({
+        where: { id: shelterId, isDeleted: false },
+      });
+      if (shelter?.companyId) {
+        resolvedCompanyId = shelter.companyId;
+      }
+    }
+
     const user = await this.userRepo.findOne({
-      where: { id: userId, role: "company", isActive: true },
+      where: [
+        { id: resolvedCompanyId, role: "company", isActive: true },
+        { id: resolvedCompanyId, role: "staff", isActive: true },
+      ],
     });
     if (!user)
       throw new ForbiddenException(
-        "Only active company accounts can view subscription",
+        "Only active company/staff accounts can view subscription",
       );
 
-    const sub = await this.findCompanySubscriptionRecord(userId);
+    const sub = await this.findCompanySubscriptionRecord(resolvedCompanyId);
     if (!sub) {
       return {
         hasPlan: user.hasPlan,
@@ -172,16 +187,31 @@ export class MemberPlansService {
         status: null,
         startDate: null,
         billingInterval: null,
+        features: [],
       };
     }
+
+    // Load the plan with its features jsonb column
+    const plan = sub.plan
+      ? sub.plan
+      : await this.planRepo.findOne({ where: { id: sub.planId, isDeleted: false } });
+
+    const features = (plan?.features ?? []).map((f: any) => ({
+      featureId: f.featureId ?? f.id ?? "",
+      label: f.label ?? "",
+      value: f.value ?? "",
+      included: f.included ?? false,
+    }));
 
     return {
       hasPlan: user.hasPlan,
       planId: sub.planId,
-      planName: sub.plan?.name ?? null,
+      planName: sub.plan?.name ?? plan?.name ?? null,
       status: sub.status,
       startDate: sub.startDate ?? null,
       billingInterval: sub.billingInterval ?? null,
+      clientCount: sub.clientCount ?? null,
+      features,
     };
   }
 

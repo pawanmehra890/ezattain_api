@@ -83,11 +83,13 @@ export class MemberPlansController {
 
   @Get("company/subscription")
   @UseGuards(RolesGuard)
-  @Roles("company")
-  @ApiOperation({ summary: "Get current company subscription plan" })
+  @Roles("company", "staff")
+  @ApiOperation({ summary: "Get current company subscription plan (company or staff)" })
   getCompanySubscription(@Request() req: any) {
+    const role = req.user?.role;
     const userId = req.user?.userId;
-    return this.svc.getCompanySubscription(userId);
+    const shelterId = req.user?.shelterId;
+    return this.svc.getCompanySubscription(userId, role, shelterId);
   }
 
   @Post("company/subscribe")

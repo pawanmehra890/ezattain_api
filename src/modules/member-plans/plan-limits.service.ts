@@ -40,6 +40,12 @@ export class PlanLimitsService {
   ): Promise<CompanyPlanLimitsResponse> {
     const plan = await this.getCompanyPlan(companyId);
     const limits = parsePlanResourceLimits(plan?.features as any[]);
+
+    const sub = await this.memberPlansService.findCompanySubscriptionRecord(companyId);
+    if (sub?.clientCount != null) {
+      limits['clients'] = sub.clientCount;
+    }
+
     const usage = await this.getUsage(companyId);
 
     const remaining = (Object.keys(limits) as PlanResourceKey[]).reduce(
@@ -104,6 +110,12 @@ export class PlanLimitsService {
     if (!plan) return;
 
     const limits = parsePlanResourceLimits(plan.features as any[]);
+    
+    const sub = await this.memberPlansService.findCompanySubscriptionRecord(companyId);
+    if (sub?.clientCount != null) {
+      limits['clients'] = sub.clientCount;
+    }
+
     const limit = limits[resource];
     if (limit == null) return;
 

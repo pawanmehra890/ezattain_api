@@ -9,11 +9,6 @@ import {
 } from "typeorm";
 import { PlanFeature } from "../../member-plans/entities/plan-feature.entity";
 
-export enum AccessType {
-  PUBLIC = "Public",
-  PRIVATE = "Private",
-  ADMIN = "Admin",
-}
 
 @Entity("menus")
 export class Menu {
@@ -37,10 +32,10 @@ export class Menu {
   menuIcon: string;
 
   @Column({
-    type: 'varchar',
-    default: AccessType.ADMIN,
+    type: 'text',
+    default: '',
   })
-  accessType: AccessType;
+  accessType: string;
 
   @Index()
   @Column({ default: "0" })

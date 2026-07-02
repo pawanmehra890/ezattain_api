@@ -60,6 +60,25 @@ export class MenusService {
     return this.menuRepository.save(menu);
   }
 
+  async findAllPrivate(): Promise<Menu[]> {
+    return this.menuRepository
+      .createQueryBuilder('menu')
+      .leftJoinAndSelect('menu.planFeature', 'planFeature')
+      .where('menu.isActive = true')
+      .orderBy('menu.order', 'ASC')
+      .getMany();
+  }
+
+  /** Returns all active menus (Private + Admin) for the admin navigation */
+  async findAllNavigation(): Promise<Menu[]> {
+    return this.menuRepository
+      .createQueryBuilder('menu')
+      .leftJoinAndSelect('menu.planFeature', 'planFeature')
+      .where('menu.isActive = true')
+      .orderBy('menu.order', 'ASC')
+      .getMany();
+  }
+
   async findAll(status?: string): Promise<Menu[]> {
     const query = this.menuRepository
       .createQueryBuilder('menu')

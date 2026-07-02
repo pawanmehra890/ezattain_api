@@ -1,5 +1,4 @@
-import { IsString, IsNotEmpty, IsOptional, IsEnum, IsBoolean } from 'class-validator';
-import { AccessType } from '../entities/menu.entity';
+import { IsString, IsNotEmpty, IsOptional, IsBoolean } from 'class-validator';
 
 export class CreateMenuDto {
   @IsString()
@@ -18,9 +17,9 @@ export class CreateMenuDto {
   @IsOptional()
   menuIcon?: string;
 
-  @IsEnum(AccessType)
+  @IsString()
   @IsOptional()
-  accessType?: AccessType;
+  accessType?: string;
 
   @IsString()
   @IsOptional()

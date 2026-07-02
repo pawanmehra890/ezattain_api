@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards, Query } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards, Query, HttpCode, HttpStatus } from '@nestjs/common';
 import { MenusService } from './menus.service';
 import { CreateMenuDto } from './dto/create-menu.dto';
 import { UpdateMenuDto } from './dto/update-menu.dto';
@@ -20,6 +20,16 @@ export class MenusController {
   @Roles('admin')
   findAll(@Query('status') status?: string) {
     return this.menusService.findAll(status);
+  }
+
+  @Get('private')
+  findAllPrivate() {
+    return this.menusService.findAllPrivate();
+  }
+
+  @Get('navigation')
+  findAllNavigation() {
+    return this.menusService.findAllNavigation();
   }
 
   @Get(':id')

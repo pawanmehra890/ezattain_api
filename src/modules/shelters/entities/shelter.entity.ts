@@ -5,19 +5,26 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   Index,
-} from 'typeorm';
+  ManyToOne,
+  JoinColumn,
+} from "typeorm";
+import { AuthUser } from "../../auth/entities/auth-user.entity";
 
-@Entity('shelters')
+@Entity("shelters")
+@Index("idx_shelters_company_code", ["companyId", "code"], {
+  unique: true,
+  where: '"code" IS NOT NULL',
+})
 export class Shelter {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Column()
   name: string;
 
-  @Index({ unique: true })
-  @Column({ unique: true })
-  code: string;
+  /** Assigned when admin sets token + customerId (sequential across all facilities). */
+  @Column({ nullable: true })
+  code?: string;
 
   @Column({ nullable: true })
   address?: string;
@@ -27,6 +34,9 @@ export class Shelter {
 
   @Column({ nullable: true })
   phone?: string;
+
+  @Column({ nullable: true, name: "country_code", default: "+1" })
+  countryCode?: string;
 
   @Column({ nullable: true })
   state?: string;
@@ -40,14 +50,13 @@ export class Shelter {
   @Column({ nullable: true })
   customerId?: string;
 
-  @Index({ unique: true })
-  @Column({ unique: true, nullable: true })
+  @Column({ nullable: true })
   email?: string;
 
   @Column({ nullable: true })
   password?: string;
 
-  @Column({ default: 'shelter' })
+  @Column({ default: "shelter" })
   role: string;
 
   @Column({ default: true })
@@ -90,8 +99,29 @@ export class Shelter {
   @Column({ nullable: true })
   mobileNumber?: string;
 
-  @Column({ nullable: true, default: 'America/New_York' })
+  @Column({ nullable: true, name: "mobile_country_code", default: "+1" })
+  mobileCountryCode?: string;
+
+  @Column({ nullable: true, default: "America/New_York" })
   timezone?: string;
+
+  @Column({
+    nullable: true,
+    name: "attendance_timezone",
+    default: "America/New_York",
+  })
+  attendanceTimezone?: string;
+
+  @Column({ nullable: true, name: "company_id" })
+  companyId?: string;
+
+  @ManyToOne(() => AuthUser, {
+    nullable: true,
+    onDelete: "SET NULL",
+    eager: false,
+  })
+  @JoinColumn({ name: "company_id" })
+  company?: AuthUser;
 
   @CreateDateColumn()
   createdAt: Date;

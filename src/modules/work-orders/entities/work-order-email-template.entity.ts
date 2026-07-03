@@ -4,11 +4,11 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-} from 'typeorm';
+} from "typeorm";
 
-@Entity('work_order_emails')
+@Entity("work_order_emails")
 export class WorkOrderEmail {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Column()
@@ -31,4 +31,7 @@ export class WorkOrderEmail {
 
   @UpdateDateColumn()
   updatedAt: Date;
+
+  @Column({ nullable: true, name: "company_id" })
+  companyId?: string;
 }

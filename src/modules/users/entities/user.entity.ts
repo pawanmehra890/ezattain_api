@@ -4,18 +4,14 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-  Index,
-} from 'typeorm';
+} from "typeorm";
 
-@Entity('staff_users')
-@Index(['email', 'shelterId'], { unique: true })
-@Index(['phone', 'shelterId'], { unique: true })
-@Index(['icCard'], { unique: true })
+@Entity("staff_users")
 export class StaffUser {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
-  @Column({ type: 'int' })
+  @Column({ type: "int" })
   staffUserId: number; // original 'id' field from YUNATT
 
   @Column({ nullable: true })
@@ -39,7 +35,7 @@ export class StaffUser {
   @Column({ nullable: true })
   punchPwd?: string;
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   departmentId?: number;
 
   @Column({ nullable: true })
@@ -54,7 +50,7 @@ export class StaffUser {
   @Column({ nullable: true })
   staffDateStr?: string;
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   staffStatus?: number;
 
   @Column({ nullable: true })
@@ -78,8 +74,41 @@ export class StaffUser {
   @Column({ nullable: true })
   email?: string;
 
+  @Column({ name: "is_email_verified", type: "boolean", default: false })
+  isEmailVerified: boolean;
+
+  @Column({
+    name: "email_verification_token",
+    type: "varchar",
+    length: 255,
+    nullable: true,
+  })
+  emailVerificationToken?: string | null;
+
+  @Column({
+    name: "email_verification_expires_at",
+    type: "timestamptz",
+    nullable: true,
+  })
+  emailVerificationExpiresAt?: Date | null;
+
   @Column({ nullable: true })
   phone?: string;
+
+  @Column({ nullable: true, name: "country_code", default: "+1" })
+  countryCode?: string;
+
+  @Column({ name: "is_phone_verified", type: "boolean", default: false })
+  isPhoneVerified: boolean;
+
+  @Column({ nullable: true, name: "whatsapp_number" })
+  whatsappNumber?: string;
+
+  @Column({ nullable: true, name: "whatsapp_country_code", default: "+1" })
+  whatsappCountryCode?: string;
+
+  @Column({ name: "is_whatsapp_verified", type: "boolean", default: false })
+  isWhatsappVerified: boolean;
 
   @Column({ nullable: true })
   appLogin?: boolean;
@@ -114,10 +143,10 @@ export class StaffUser {
   @Column({ nullable: true })
   leaveReason?: string;
 
-  @Column({ nullable: true, type: 'text' })
+  @Column({ nullable: true, type: "text" })
   photo?: string;
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   customerId?: number;
 
   @Column({ nullable: true })
@@ -125,6 +154,12 @@ export class StaffUser {
 
   @Column({ nullable: true })
   shelterId?: string;
+
+  @Column({ nullable: true, name: "company_id" })
+  companyId?: string;
+
+  @Column({ name: "is_active", type: "boolean", default: true })
+  isActive: boolean;
 
   @Column({ nullable: true })
   createdByEmployeeId?: string;

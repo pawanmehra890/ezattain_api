@@ -4,24 +4,33 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-} from 'typeorm';
+} from "typeorm";
 
-@Entity('announcements')
+@Entity("announcements")
 export class Announcement {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Column()
   subject: string;
 
-  @Column({ type: 'text' })
+  @Column({ type: "text" })
   message: string;
 
-  @Column({ type: 'jsonb', default: [] })
+  @Column({ type: "jsonb", default: [] })
   emails: string[];
+
+  @Column({ type: "jsonb", default: [] })
+  phones: string[];
+
+  @Column({ type: "jsonb", default: [], name: "whatsapp_numbers" })
+  whatsappNumbers: string[];
 
   @Column({ nullable: true })
   shelterId?: string;
+
+  @Column({ nullable: true, name: "company_id" })
+  companyId?: string;
 
   @Column({ nullable: true })
   createdBy?: string;

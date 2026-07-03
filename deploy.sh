@@ -18,7 +18,7 @@ echo "--- Building ---"
 
 echo "--- Reloading PM2 (zero downtime) ---"
 if pm2 describe $APP_NAME > /dev/null 2>&1; then
-  pm2 reload ecosystem.config.js --env production --update-env
+  pm2 reload ecosystem.config.js --env production --update-env || (pm2 delete $APP_NAME && pm2 start ecosystem.config.js --env production)
 else
   pm2 start ecosystem.config.js --env production
 fi

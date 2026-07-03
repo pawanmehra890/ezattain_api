@@ -4,7 +4,7 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-} from 'typeorm';
+} from "typeorm";
 
 // Bed is now a plain sub-object stored as JSONB in the Room entity
 export class Bed {
@@ -14,24 +14,27 @@ export class Bed {
   assignedClientName?: string;
 }
 
-@Entity('rooms')
+@Entity("rooms")
 export class Room {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Column()
   roomNumber: string;
 
-  @Column({ type: 'int' })
+  @Column({ type: "int" })
   floor: number;
 
-  @Column({ type: 'jsonb', default: [] })
+  @Column({ type: "jsonb", default: [] })
   beds: Bed[];
 
-  @Column()
+  @Column({ nullable: true })
   shelterId: string;
 
-  @Column({ nullable: true, type: 'timestamptz' })
+  @Column({ nullable: true, name: "company_id" })
+  companyId?: string;
+
+  @Column({ nullable: true, type: "timestamptz" })
   deletedAt?: Date;
 
   @CreateDateColumn()

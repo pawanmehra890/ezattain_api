@@ -4,27 +4,27 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
-} from 'typeorm';
+} from "typeorm";
 
-@Entity('client_passes')
+@Entity("client_passes")
 export class ClientPass {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Column({ nullable: true })
   clientId?: string;
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   enrollId?: number;
 
   @Column()
   shelterId: string;
 
   // Full UTC datetime (date + time combined, converted from shelter timezone at creation)
-  @Column({ type: 'timestamptz' })
+  @Column({ type: "timestamptz" })
   startDate: Date;
 
-  @Column({ type: 'timestamptz' })
+  @Column({ type: "timestamptz" })
   endDate: Date;
 
   // Legacy columns — nullable, kept for zero-downtime migration of old rows

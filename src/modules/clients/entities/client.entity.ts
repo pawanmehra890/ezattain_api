@@ -5,13 +5,13 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   Index,
-} from 'typeorm';
+} from "typeorm";
 
-@Entity('clients')
-@Index(['email', 'shelterId'], { unique: true })
-@Index(['phone', 'shelterId'], { unique: true })
+@Entity("clients")
+@Index(["email", "shelterId"], { unique: true })
+@Index(["phone", "countryCode", "shelterId"], { unique: true })
 export class Client {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Column()
@@ -23,10 +23,13 @@ export class Client {
   @Column()
   phone: string;
 
+  @Column({ nullable: true, name: "country_code", default: "+1" })
+  countryCode?: string;
+
   @Column({ nullable: true })
   address?: string;
 
-  @Column({ nullable: true, type: 'int' })
+  @Column({ nullable: true, type: "int" })
   sex?: number;
 
   @Column({ nullable: true })
@@ -35,7 +38,7 @@ export class Client {
   @Column({ nullable: true })
   idNumber?: string;
 
-  @Column({ nullable: true, type: 'date' })
+  @Column({ nullable: true, type: "date" })
   dateOfBirth?: Date;
 
   @Column({ nullable: true })
@@ -44,7 +47,7 @@ export class Client {
   @Column({ nullable: true })
   emergencyPhone?: string;
 
-  @Column({ nullable: true, type: 'text' })
+  @Column({ nullable: true, type: "text" })
   notes?: string;
 
   @Column({ nullable: true })
@@ -56,7 +59,10 @@ export class Client {
   @Column({ nullable: true })
   createdByEmployeeId?: string;
 
-  @Column({ default: 'active' })
+  @Column({ nullable: true, name: "company_id" })
+  companyId?: string;
+
+  @Column({ default: "active" })
   status: string;
 
   @Column({ default: true })

@@ -5,12 +5,12 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   OneToMany,
-} from 'typeorm';
-import { State } from './state.entity';
+} from "typeorm";
+import { State } from "./state.entity";
 
-@Entity('countries')
+@Entity("countries")
 export class Country {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
   @Column({ unique: true })

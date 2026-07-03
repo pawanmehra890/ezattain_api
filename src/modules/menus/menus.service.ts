@@ -13,11 +13,11 @@ export class MenusService {
     private readonly menuRepository: Repository<Menu>,
     @InjectRepository(PlanFeature)
     private readonly planFeatureRepo: Repository<PlanFeature>,
-  ) {}
+  ) { }
 
   private async calculateAndShiftOrder(parentId: string, afterMenuId?: string): Promise<number> {
     let newOrder = 0;
-    
+
     if (afterMenuId) {
       const targetMenu = await this.menuRepository.findOne({ where: { id: afterMenuId } });
       if (targetMenu) {
@@ -41,7 +41,7 @@ export class MenusService {
     const existingMenu = await this.menuRepository.findOne({
       where: { menuCode: createMenuDto.menuCode },
     });
-    
+
     if (existingMenu) {
       throw new ConflictException(`Menu with code '${createMenuDto.menuCode}' already exists.`);
     }
@@ -50,13 +50,13 @@ export class MenusService {
     const newOrder = await this.calculateAndShiftOrder(parentId, createMenuDto.afterMenuId);
 
     const { afterMenuId, ...menuData } = createMenuDto;
-    
+
     const menu = this.menuRepository.create({
       ...menuData,
       parentId,
       order: newOrder,
     });
-    
+
     return this.menuRepository.save(menu);
   }
 
@@ -113,20 +113,28 @@ export class MenusService {
     }
 
     const parentId = updateMenuDto.parentId !== undefined ? updateMenuDto.parentId : menu.parentId;
-    
+
     let newOrder = menu.order;
     // Only recalculate order if afterMenuId is explicitly provided in the payload
     if ('afterMenuId' in updateMenuDto) {
-        newOrder = await this.calculateAndShiftOrder(parentId, updateMenuDto.afterMenuId);
+      newOrder = await this.calculateAndShiftOrder(parentId, updateMenuDto.afterMenuId);
     } else if (updateMenuDto.parentId !== undefined && updateMenuDto.parentId !== menu.parentId) {
-        // If parent changed but no afterMenuId, put it at the top of new parent
-        newOrder = await this.calculateAndShiftOrder(parentId, undefined);
+      // If parent changed but no afterMenuId, put it at the top of new parent
+      newOrder = await this.calculateAndShiftOrder(parentId, undefined);
     }
 
     const { afterMenuId, ...menuData } = updateMenuDto;
 
     Object.assign(menu, { ...menuData, order: newOrder });
     return this.menuRepository.save(menu);
+  }
+
+  async reorder(items: { id: string; order: number }[]): Promise<void> {
+    await Promise.all(
+      items.map(({ id, order }) =>
+        this.menuRepository.update(id, { order }),
+      ),
+    );
   }
 
   async remove(id: string): Promise<void> {
@@ -136,15 +144,13 @@ export class MenusService {
 
   async upsertFeature(menuId: string, name: string, description?: string): Promise<PlanFeature> {
     const menu = await this.findOne(menuId);
-    if (menu.accessType !== 'Private') {
-      throw new ConflictException('Can only add features to Private menus.');
-    }
+
 
     let feature = await this.planFeatureRepo.findOne({ where: { menuId } });
     if (!feature) {
       feature = this.planFeatureRepo.create({ menuId });
     }
-    
+
     // Check for unique name conflict if changing name
     if (feature.name !== name) {
       const existing = await this.planFeatureRepo.findOne({ where: { name } });

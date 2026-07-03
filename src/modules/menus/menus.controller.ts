@@ -2,13 +2,14 @@ import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards, Query, Ht
 import { MenusService } from './menus.service';
 import { CreateMenuDto } from './dto/create-menu.dto';
 import { UpdateMenuDto } from './dto/update-menu.dto';
+import { ReorderMenusDto } from './dto/reorder-menus.dto';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 
 @Controller('menus')
 @UseGuards(RolesGuard)
 export class MenusController {
-  constructor(private readonly menusService: MenusService) {}
+  constructor(private readonly menusService: MenusService) { }
 
   @Post()
   @Roles('admin')
@@ -36,6 +37,13 @@ export class MenusController {
   @Roles('admin')
   findOne(@Param('id') id: string) {
     return this.menusService.findOne(id);
+  }
+
+  @Patch('reorder')
+  @Roles('admin')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  reorder(@Body() dto: ReorderMenusDto) {
+    return this.menusService.reorder(dto.items);
   }
 
   @Patch(':id')

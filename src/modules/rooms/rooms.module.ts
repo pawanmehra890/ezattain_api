@@ -26,4 +26,4 @@ import { StaffFacilityScopeModule } from "../../common/staff-facility-scope.modu
   providers: [RoomsService],
   exports: [RoomsService],
 })
-export class RoomsModule {}
+export class RoomsModule { }

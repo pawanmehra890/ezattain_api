@@ -62,7 +62,7 @@ export class UsersService {
     private readonly configService: ConfigService,
     private readonly clientVerification: UsersClientVerificationService,
     private readonly planLimitsService: PlanLimitsService,
-  ) {}
+  ) { }
 
   private normalizeEmail(email?: string): string {
     return (email || "").trim().toLowerCase();
@@ -526,8 +526,8 @@ export class UsersService {
     const existing =
       createUserDto.id != null
         ? await this.userRepo.findOne({
-            where: { staffUserId: Number(createUserDto.id) },
-          })
+          where: { staffUserId: Number(createUserDto.id) },
+        })
         : null;
     if (existing) {
       Object.assign(existing, payload);
@@ -979,11 +979,11 @@ export class UsersService {
     const existing =
       addUserDto.enrollId != null
         ? await this.userRepo.findOne({
-            where: {
-              staffUserId: Number(addUserDto.enrollId),
-              companyId: resolvedCompanyId || undefined,
-            },
-          })
+          where: {
+            staffUserId: Number(addUserDto.enrollId),
+            companyId: resolvedCompanyId || undefined,
+          },
+        })
         : null;
 
     // Phone is optional. Only require/verify OTP when a phone number was provided.
@@ -1148,8 +1148,8 @@ export class UsersService {
 
     const shelter = firstUser?.shelterId
       ? await this.shelterRepo.findOne({
-          where: { id: firstUser.shelterId },
-        })
+        where: { id: firstUser.shelterId },
+      })
       : null;
 
     const { baseUrl, apiToken, customerId } =
@@ -1266,7 +1266,7 @@ export class UsersService {
   async updateUser(updateUserDto: UpdateUserDto) {
     if (!updateUserDto.enrollId)
       throw new BadRequestException("enrollId is required");
-    await this.checkRateLimit("CLIENTS");
+
 
     const existingUser = await this.userRepo
       .createQueryBuilder("u")
@@ -1944,11 +1944,11 @@ export class UsersService {
       },
       client: client
         ? {
-            id: client.id,
-            fullName: client.fullName,
-            email: client.email,
-            phone: client.phone,
-          }
+          id: client.id,
+          fullName: client.fullName,
+          email: client.email,
+          phone: client.phone,
+        }
         : null,
       currentBed,
       bedHistory,

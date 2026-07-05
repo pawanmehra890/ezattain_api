@@ -38,6 +38,7 @@ import { DepartmentMasterModule } from "./modules/department-master/department-m
 import { AdminNotificationsModule } from "./modules/admin-notifications/admin-notifications.module";
 import { CouponsModule } from "./modules/coupons/coupons.module";
 import { MenusModule } from "./modules/menus/menus.module";
+import { AuditLogsModule } from "./modules/audit-logs/audit-logs.module";
 
 
 @Module({
@@ -97,6 +98,7 @@ import { MenusModule } from "./modules/menus/menus.module";
     AdminNotificationsModule,
     CouponsModule,
     MenusModule,
+    AuditLogsModule,
   ],
 
   controllers: [AppController],
@@ -108,4 +110,4 @@ import { MenusModule } from "./modules/menus/menus.module";
     },
   ],
 })
-export class AppModule {}
+export class AppModule { }

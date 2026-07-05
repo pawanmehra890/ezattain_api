@@ -6,6 +6,7 @@ import {
   IsEmail,
 } from "class-validator";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { Transform } from "class-transformer";
 
 export class UpdateUserDto {
   @ApiProperty({
@@ -46,8 +47,10 @@ export class UpdateUserDto {
     example: "jane@example.com",
     description: "Updated email address",
   })
-  @IsEmail()
+
+  @Transform(({ value }) => value === '' ? undefined : value)
   @IsOptional()
+  @IsEmail()
   email?: string;
 
   @ApiPropertyOptional({

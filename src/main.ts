@@ -3,7 +3,10 @@ import { ValidationPipe } from "@nestjs/common";
 import { AppModule } from "./app.module";
 import { HttpExceptionFilter } from "./common/filters/http-exception.filter";
 import { TransformInterceptor } from "./common/interceptors/transform.interceptor";
+import { AuditLogInterceptor } from "./common/interceptors/audit-log.interceptor";
+import { AuditLogsService } from "./modules/audit-logs/audit-logs.service";
 import { DataSource } from "typeorm";
+import { Reflector } from "@nestjs/core";
 import * as express from "express";
 import * as path from "path";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
@@ -63,6 +66,12 @@ async function bootstrap() {
 
     app.useGlobalFilters(new HttpExceptionFilter());
     app.useGlobalInterceptors(new TransformInterceptor());
+
+    // Register AuditLogInterceptor globally
+    const auditLogsService = app.get(AuditLogsService);
+    const reflector = app.get(Reflector);
+    const dataSource = app.get(DataSource);
+    app.useGlobalInterceptors(new AuditLogInterceptor(auditLogsService, reflector, dataSource));
 
     // Check PostgreSQL connection
     try {

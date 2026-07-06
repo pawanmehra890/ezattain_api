@@ -6,7 +6,7 @@ import { NightRosterDailyRoster } from "./entities/night-roster-daily-roster.ent
 import { Room } from "../rooms/entities/room.entity";
 import { BedAssignmentHistory } from "../rooms/entities/bed-assignment-history.entity";
 import { Shelter } from "../shelters/entities/shelter.entity";
-import { StaffUser } from "../users/entities/user.entity";
+import { Client } from "../users/entities/client.entity";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { UploadNightRosterDto } from "./dto/upload-night-roster.dto";
 
@@ -37,8 +37,8 @@ export class NightRostersService {
     private readonly historyRepo: Repository<BedAssignmentHistory>,
     @InjectRepository(Shelter)
     private readonly shelterRepo: Repository<Shelter>,
-    @InjectRepository(StaffUser)
-    private readonly staffUserRepo: Repository<StaffUser>,
+    @InjectRepository(Client)
+    private readonly staffUserRepo: Repository<Client>,
     @InjectRepository(NightRosterEmployeeSelection)
     private readonly selectionRepo: Repository<NightRosterEmployeeSelection>,
     @InjectRepository(Employee)
@@ -291,7 +291,7 @@ export class NightRostersService {
       ),
     ];
 
-    const userMap = new Map<string, StaffUser>();
+    const userMap = new Map<string, Client>();
     if (enrollIds.length > 0) {
       const users = await this.staffUserRepo.find({
         where: { enrollId: In(enrollIds) },

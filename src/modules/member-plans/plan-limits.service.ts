@@ -1,9 +1,9 @@
+import { Client } from "../users/entities/client.entity";
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Repository } from "typeorm";
 import { Shelter } from "../shelters/entities/shelter.entity";
 import { Device } from "../devices/entities/device.entity";
-import { Client } from "../clients/entities/client.entity";
 import { Room } from "../rooms/entities/room.entity";
 import { MemberPlansService } from "./member-plans.service";
 import {

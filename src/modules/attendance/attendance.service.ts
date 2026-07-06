@@ -10,7 +10,7 @@ import { Shelter } from "../shelters/entities/shelter.entity";
 import { Employee } from "../employees/entities/employee.entity";
 import { EmployeeFacility } from "../employees/entities/employee-facility.entity";
 import { ClientPass } from "../passes/entities/client-pass.entity";
-import { StaffUser } from "../users/entities/user.entity";
+import { Client } from "../users/entities/client.entity";
 import {
   CompanyListScope,
   JwtUserLike,
@@ -34,7 +34,7 @@ export class AttendanceService {
     private employeeFacilityRepo: Repository<EmployeeFacility>,
     @InjectRepository(ClientPass)
     private clientPassRepo: Repository<ClientPass>,
-    @InjectRepository(StaffUser) private staffUserRepo: Repository<StaffUser>,
+    @InjectRepository(Client) private staffUserRepo: Repository<Client>,
   ) {}
 
   /**
@@ -215,7 +215,7 @@ export class AttendanceService {
     });
 
     // ── Client-only filter ───────────────────────────────────────────────────
-    // Only save attendance for enrollIds that exist as a StaffUser (client) in
+    // Only save attendance for enrollIds that exist as a Client (client) in
     // our system, scoped to the same shelterId. Records from Yunatt whose
     // enrollId has no matching client are silently dropped.
     const uniqueEnrollIds = [

@@ -6,7 +6,7 @@ import { NightRosterDailyRoster } from "./entities/night-roster-daily-roster.ent
 import { Room } from "../rooms/entities/room.entity";
 import { BedAssignmentHistory } from "../rooms/entities/bed-assignment-history.entity";
 import { Shelter } from "../shelters/entities/shelter.entity";
-import { StaffUser } from "../users/entities/user.entity";
+import { Client } from "../users/entities/client.entity";
 
 import { AuthUser } from "../auth/entities/auth-user.entity";
 import { Employee } from "../employees/entities/employee.entity";
@@ -21,7 +21,7 @@ import { NightRosterEmployeeSelection } from "./entities/night-roster-employee-s
       Room,
       BedAssignmentHistory,
       Shelter,
-      StaffUser,
+      Client,
       AuthUser,
       Employee,
       EmployeeFacility,

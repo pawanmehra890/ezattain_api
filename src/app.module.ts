@@ -19,7 +19,6 @@ import { SheltersModule } from "./modules/shelters/shelters.module";
 import { EmployeesModule } from "./modules/employees/employees.module";
 import { EmployeeInvitationsModule } from "./modules/employee-invitations/employee-invitations.module";
 import { CheckInCheckOutModule } from "./modules/check-in-check-out/check-in-check-out.module";
-import { ClientsModule } from "./modules/clients/clients.module";
 import { DashboardModule } from "./modules/dashboard/dashboard.module";
 import { LogoModule } from "./modules/logo/logo.module";
 import { WorkOrdersModule } from "./modules/work-orders/work-orders.module";
@@ -82,7 +81,6 @@ import { AuditLogsModule } from "./modules/audit-logs/audit-logs.module";
     EmployeesModule,
     EmployeeInvitationsModule,
     CheckInCheckOutModule,
-    ClientsModule,
     DashboardModule,
     LogoModule,
     WorkOrdersModule,

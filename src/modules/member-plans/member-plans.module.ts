@@ -1,3 +1,4 @@
+import { Client } from "../users/entities/client.entity";
 import { Module } from "@nestjs/common";
 import { TypeOrmModule } from "@nestjs/typeorm";
 import { MemberPlan } from "./entities/member-plan.entity";
@@ -6,7 +7,6 @@ import { PlanFeature } from "./entities/plan-feature.entity";
 import { AuthUser } from "../auth/entities/auth-user.entity";
 import { Shelter } from "../shelters/entities/shelter.entity";
 import { Device } from "../devices/entities/device.entity";
-import { Client } from "../clients/entities/client.entity";
 import { Room } from "../rooms/entities/room.entity";
 import { SubscriptionPayment } from "./entities/subscription-payment.entity";
 import { MemberPlansService } from "./member-plans.service";

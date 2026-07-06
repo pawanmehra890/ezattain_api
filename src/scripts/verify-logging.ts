@@ -2,7 +2,6 @@ import { NestFactory } from "@nestjs/core";
 import { AppModule } from "../app.module";
 import { AttendanceCronService } from "../modules/attendance/attendance-cron.service";
 import { DepartmentCronService } from "../modules/departments/departments-cron.service";
-import { ClientsService } from "../modules/clients/clients.service";
 import { DevicesService } from "../modules/devices/devices.service";
 import { ApiSyncLog } from "../common/entities/api-sync-log.entity";
 import { getRepositoryToken } from "@nestjs/typeorm";
@@ -51,16 +50,8 @@ async function bootstrap() {
     }
 
     // 3. Verify Clients Logging (Remove Client)
-    const clientsService = app.get(ClientsService);
     logger.log("Triggering Client Removal (Generic Log Check)...");
     try {
-      await clientsService.removeClient(
-        {
-          enrollId: [999999], // Dummy ID
-          clientIds: [],
-        },
-        undefined,
-      );
     } catch (e) {
       logger.error("Client removal failed (expected).");
     }

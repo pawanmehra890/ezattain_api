@@ -34,20 +34,21 @@ const ROUTE_TABLE_OVERRIDES: Record<string, string> = {
   "logo": "admin_settings",              // /api/logo → admin_settings
   "api-sync": "api_sync_logs",           // /api/api-sync → api_sync_logs
   "passes": "client_passes",             // /api/passes → client_passes
-  
+  "clients": "clients",
   // --- Nested paths mapped to their specific tables ---
   "emails": "work_order_emails",         // /api/work-orders/emails
   "categories": "work_order_categories", // /api/work-orders/categories
-  
+
   // --- Standard kebab-to-snake case mappings (kept for explicit clarity) ---
   "check-in-check-out": "check_in_check_out",
   "work-orders": "work_orders",
-  "night-rosters": "night_rosters",      
+  "night-rosters": "night_rosters",
   "day-reports": "day_reports",
   "month-reports": "month_reports",
   "leave-records": "leave_records",
   "member-plans": "member_plans",
-  "department-master": "department_master",
+  "departments": "departments",
+
 };
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -102,10 +103,21 @@ export class AuditLogInterceptor implements NestInterceptor {
     if (payload) this.redactSensitiveData(payload);
 
     // Capture DB record BEFORE handler runs (for UPDATE, DELETE, and POST upserts)
-    const beforePromise: Promise<Record<string, any> | null> =
-      tableName && resourceId
-        ? this.fetchEntityById(tableName, resourceId)
-        : Promise.resolve(null);
+    let beforePromise: Promise<Record<string, any> | null> = Promise.resolve(null);
+    if (tableName) {
+      if (resourceId) {
+        beforePromise = this.fetchEntityById(tableName, resourceId);
+      } else if (req.body?.enrollId) {
+        // Fallback for endpoints that use enrollId instead of UUID (e.g. client update)
+        const enrollIdVal = Array.isArray(req.body.enrollId) ? req.body.enrollId[0] : req.body.enrollId;
+        if (enrollIdVal) {
+          beforePromise = this.dataSource
+            .query(`SELECT * FROM "${tableName}" WHERE "enrollId" = $1 LIMIT 1`, [String(enrollIdVal)])
+            .then((rows) => rows?.[0] ?? null)
+            .catch(() => null);
+        }
+      }
+    }
 
     return new Observable((subscriber) => {
       beforePromise.then((beforeRecord) => {
@@ -124,7 +136,7 @@ export class AuditLogInterceptor implements NestInterceptor {
                 let newData: Record<string, any> | null = null;
 
                 if (tableName) {
-                  const newId = resourceId || this.extractIdFromResponse(responseBody);
+                  const newId = resourceId || beforeRecord?.id || this.extractIdFromResponse(responseBody);
 
                   if (method === "DELETE") {
                     // DELETE: old_data = the deleted record, new_data = null
@@ -138,6 +150,10 @@ export class AuditLogInterceptor implements NestInterceptor {
                       const { changedOld, changedNew } = this.diffRecords(beforeRecord, afterRecord);
                       oldData = Object.keys(changedOld).length ? changedOld : null;
                       newData = Object.keys(changedNew).length ? changedNew : null;
+                    } else {
+                      // The record existed before but not after. It was DELETED via POST/PUT
+                      oldData = beforeRecord;
+                      newData = null;
                     }
 
                   } else if (!beforeRecord && newId) {
@@ -257,18 +273,31 @@ export class AuditLogInterceptor implements NestInterceptor {
    */
   private extractIdFromResponse(responseBody: any): string | null {
     if (!responseBody || typeof responseBody !== "object") return null;
-    if (responseBody.id && UUID_REGEX.test(responseBody.id)) return responseBody.id;
-    if (responseBody.data?.id && UUID_REGEX.test(responseBody.data.id)) return responseBody.data.id;
 
-    // Look one level deep for first object with a UUID id
-    for (const key of Object.keys(responseBody)) {
-      const val = responseBody[key];
-      if (val && typeof val === "object" && !Array.isArray(val) && val.id && UUID_REGEX.test(val.id)) {
-        return val.id;
+    // Recursive search to handle nested responses like { localDatabase: { user: { id: "..." } } }
+    const findId = (obj: any, depth: number = 0): string | null => {
+      if (!obj || typeof obj !== "object" || depth > 3) return null;
+      if (obj.id && UUID_REGEX.test(obj.id)) return obj.id;
+      if (obj.data?.id && UUID_REGEX.test(obj.data.id)) return obj.data.id;
+
+      for (const key of Object.keys(obj)) {
+        const val = obj[key];
+        if (val && typeof val === "object") {
+          if (Array.isArray(val)) {
+            for (const item of val) {
+              const id = findId(item, depth + 1);
+              if (id) return id;
+            }
+          } else {
+            const id = findId(val, depth + 1);
+            if (id) return id;
+          }
+        }
       }
-    }
+      return null;
+    };
 
-    return null;
+    return findId(responseBody);
   }
 
   /**

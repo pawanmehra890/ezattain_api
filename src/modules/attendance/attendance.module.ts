@@ -11,12 +11,11 @@ import { BedAssignmentHistory } from "../rooms/entities/bed-assignment-history.e
 import { Shelter } from "../shelters/entities/shelter.entity";
 import { Employee } from "../employees/entities/employee.entity";
 import { EmployeeFacility } from "../employees/entities/employee-facility.entity";
-import { StaffUser } from "../users/entities/user.entity";
+import { Client } from "../users/entities/client.entity";
 import { RoomsModule } from "../rooms/rooms.module";
 import { ApiSyncModule } from "../api-sync/api-sync.module";
 import { ApiSyncLog } from "../../common/entities/api-sync-log.entity";
 import { ClientPass } from "../passes/entities/client-pass.entity";
-import { Client } from "../clients/entities/client.entity";
 import { YunattLoggerService } from "../../common/services/yunatt-logger.service";
 
 @Module({
@@ -27,7 +26,7 @@ import { YunattLoggerService } from "../../common/services/yunatt-logger.service
       Device,
       Room,
       BedAssignmentHistory,
-      StaffUser,
+      Client,
       Shelter,
       Employee,
       EmployeeFacility,

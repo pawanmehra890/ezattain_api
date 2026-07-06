@@ -5,7 +5,7 @@ import { AnnouncementsService } from "./announcements.service";
 import { Announcement } from "./entities/announcement.entity";
 import { AnnouncementHistory } from "./entities/announcement-history.entity";
 import { Shelter } from "../shelters/entities/shelter.entity";
-import { StaffUser } from "../users/entities/user.entity";
+import { Client } from "../users/entities/client.entity";
 import { AuthUser } from "../auth/entities/auth-user.entity";
 import { EmailModule } from "../email/email.module";
 import { SmsModule } from "../sms/sms.module";
@@ -16,7 +16,7 @@ import { SmsModule } from "../sms/sms.module";
       Announcement,
       AnnouncementHistory,
       Shelter,
-      StaffUser,
+      Client,
       AuthUser,
     ]),
     EmailModule,

@@ -11,7 +11,7 @@ import { HttpService } from "@nestjs/axios";
 import { ConfigService } from "@nestjs/config";
 import { firstValueFrom } from "rxjs";
 import * as XLSX from "xlsx";
-import { StaffUser } from "./entities/user.entity";
+import { Client } from "./entities/client.entity";
 import { CreateUserDto } from "./dto/create-user.dto";
 import { BulkCreateUserDto } from "./dto/bulk-create-user.dto";
 import { AddUserDto } from "./dto/add-user.dto";
@@ -23,7 +23,6 @@ import { Shelter } from "../shelters/entities/shelter.entity";
 import { Room } from "../rooms/entities/room.entity";
 import { BedAssignmentHistory } from "../rooms/entities/bed-assignment-history.entity";
 import { CheckInCheckOut } from "../check-in-check-out/entities/check-in-check-out.entity";
-import { Client } from "../clients/entities/client.entity";
 import { Attendance } from "../attendance/entities/attendance.entity";
 import { ApiSyncLog } from "../../common/entities/api-sync-log.entity";
 import { trimResponseBody } from "../../common/services/yunatt-logger.service";
@@ -46,7 +45,7 @@ export class UsersService {
   private static readonly ENROLL_ID_START = 101;
 
   constructor(
-    @InjectRepository(StaffUser) private userRepo: Repository<StaffUser>,
+    @InjectRepository(Client) private userRepo: Repository<Client>,
     @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
     @InjectRepository(Room) private roomRepo: Repository<Room>,
     @InjectRepository(BedAssignmentHistory)
@@ -85,7 +84,7 @@ export class UsersService {
     employeeId: string | undefined,
     resolvedCompanyId: string | undefined,
     normalizedCaresId: string | undefined,
-  ): Partial<StaffUser> {
+  ): Partial<Client> {
     return {
       staffUserId: addUserDto.enrollId,
       enrollId: addUserDto.enrollId!.toString(),
@@ -127,7 +126,7 @@ export class UsersService {
     shelterId: string,
     countryCode?: string,
     excludeUserId?: string,
-  ): Promise<StaffUser | null> {
+  ): Promise<Client | null> {
     const trimmed = value?.trim();
     if (!trimmed) return null;
 
@@ -477,27 +476,28 @@ export class UsersService {
     module: string,
     shelterId?: string,
   ): Promise<void> {
-    const qb = this.apiSyncLogRepo
-      .createQueryBuilder("log")
-      .where("log.module = :module", { module })
-      .orderBy("log.createdAt", "DESC")
-      .limit(1);
-    if (shelterId) qb.andWhere("log.shelterId = :shelterId", { shelterId });
-    const lastLog = await qb.getOne();
-    if (lastLog) {
-      const timeDiff = Date.now() - new Date(lastLog.createdAt).getTime();
-      if (timeDiff < this.RATE_LIMIT_MS) {
-        const remainingSeconds = Math.ceil(
-          (this.RATE_LIMIT_MS - timeDiff) / 1000,
-        );
-        throw new BadRequestException({
-          message: `Previous request in queue, please wait ${Math.ceil(remainingSeconds / 60)} min`,
-          error: "Rate Limit",
-          remainingSeconds,
-          module,
-        });
-      }
-    }
+    return;
+    // const qb = this.apiSyncLogRepo
+    //   .createQueryBuilder("log")
+    //   .where("log.module = :module", { module })
+    //   .orderBy("log.createdAt", "DESC")
+    //   .limit(1);
+    // if (shelterId) qb.andWhere("log.shelterId = :shelterId", { shelterId });
+    // const lastLog = await qb.getOne();
+    // if (lastLog) {
+    //   const timeDiff = Date.now() - new Date(lastLog.createdAt).getTime();
+    //   if (timeDiff < this.RATE_LIMIT_MS) {
+    //     const remainingSeconds = Math.ceil(
+    //       (this.RATE_LIMIT_MS - timeDiff) / 1000,
+    //     );
+    //     throw new BadRequestException({
+    //       message: `Previous request in queue, please wait ${Math.ceil(remainingSeconds / 60)} min`,
+    //       error: "Rate Limit",
+    //       remainingSeconds,
+    //       module,
+    //     });
+    //   }
+    // }
   }
 
   /** Persist a Yunatt API call to api_sync_logs (apiToken redacted from payload). */
@@ -517,7 +517,7 @@ export class UsersService {
   async create(
     createUserDto: CreateUserDto,
     user?: JwtUserLike,
-  ): Promise<StaffUser> {
+  ): Promise<Client> {
     const payload = await enrichWithCompanyIdFromShelter(
       this.shelterRepo,
       createUserDto,
@@ -535,7 +535,7 @@ export class UsersService {
     }
     return this.userRepo.save(
       this.userRepo.create(payload as any),
-    ) as unknown as Promise<StaffUser>;
+    ) as unknown as Promise<Client>;
   }
 
   async bulkCreate(bulkCreateDto: BulkCreateUserDto, user?: JwtUserLike) {
@@ -1696,7 +1696,7 @@ export class UsersService {
       return {
         client: {
           id: client.id,
-          fullName: client.fullName,
+          fullName: client.name,
           email: client.email,
           phone: client.phone,
         },

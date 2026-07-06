@@ -6,8 +6,8 @@ import {
   UpdateDateColumn,
 } from "typeorm";
 
-@Entity("staff_users")
-export class StaffUser {
+@Entity("clients")
+export class Client {
   @PrimaryGeneratedColumn("uuid")
   id: string;
 

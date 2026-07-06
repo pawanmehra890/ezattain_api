@@ -9,7 +9,7 @@ import { Device } from "../devices/entities/device.entity";
 import { Room } from "../rooms/entities/room.entity";
 import { Attendance } from "../attendance/entities/attendance.entity";
 import { CheckInCheckOut } from "../check-in-check-out/entities/check-in-check-out.entity";
-import { StaffUser } from "../users/entities/user.entity";
+import { Client } from "../users/entities/client.entity";
 import { Department } from "../departments/entities/department.entity";
 import { LeaveRecord } from "../leave-records/entities/leave-record.entity";
 import { DayReport } from "../day-reports/entities/day-report.entity";
@@ -27,7 +27,7 @@ export class DashboardService {
     private attendanceRepo: Repository<Attendance>,
     @InjectRepository(CheckInCheckOut)
     private checkInCheckOutRepo: Repository<CheckInCheckOut>,
-    @InjectRepository(StaffUser) private staffUserRepo: Repository<StaffUser>,
+    @InjectRepository(Client) private staffUserRepo: Repository<Client>,
     @InjectRepository(Department)
     private departmentRepo: Repository<Department>,
     @InjectRepository(LeaveRecord)

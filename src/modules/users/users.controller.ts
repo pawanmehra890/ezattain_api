@@ -42,7 +42,7 @@ import { InactivateUserDto } from "./dto/inactivate-user.dto";
 
 @ApiTags("Clients (Users)")
 @ApiBearerAuth()
-@Controller("users")
+@Controller("clients")
 export class UsersController {
   constructor(
     private readonly usersService: UsersService,

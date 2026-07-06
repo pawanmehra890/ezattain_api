@@ -14,7 +14,7 @@ import { AddBedToRoomDto } from "./dto/add-bed-to-room.dto";
 import { UpdateBedStatusDto } from "./dto/update-bed-status.dto";
 import { RoomsUploadExcelDto } from "./dto/upload-excel.dto";
 import { AssignUserToBedDto } from "./dto/assign-user-to-bed.dto";
-import { StaffUser } from "../users/entities/user.entity";
+import { Client } from "../users/entities/client.entity";
 import { BedAssignmentHistory } from "./entities/bed-assignment-history.entity";
 import { Shelter } from "../shelters/entities/shelter.entity";
 import {
@@ -33,7 +33,7 @@ export class RoomsService {
 
   constructor(
     @InjectRepository(Room) private roomRepo: Repository<Room>,
-    @InjectRepository(StaffUser) private userRepo: Repository<StaffUser>,
+    @InjectRepository(Client) private userRepo: Repository<Client>,
     @InjectRepository(BedAssignmentHistory)
     private historyRepo: Repository<BedAssignmentHistory>,
     @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
@@ -276,7 +276,7 @@ export class RoomsService {
         ),
       ),
     ];
-    const userMap = new Map<string, StaffUser>();
+    const userMap = new Map<string, Client>();
     if (enrollIds.length > 0) {
       const users = await this.userRepo.find({
         where: { enrollId: In(enrollIds) },
@@ -1083,7 +1083,7 @@ export class RoomsService {
         ),
       ),
     ];
-    const userMap = new Map<string, StaffUser>();
+    const userMap = new Map<string, Client>();
     if (enrollIds.length > 0) {
       const users = await this.userRepo.find({
         where: { enrollId: In(enrollIds) },

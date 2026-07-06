@@ -1,8 +1,8 @@
+import { Client } from "../users/entities/client.entity";
 import { Injectable, BadRequestException } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Repository } from "typeorm";
 import { ClientPass } from "./entities/client-pass.entity";
-import { Client } from "../clients/entities/client.entity";
 import { Attendance } from "../attendance/entities/attendance.entity";
 import { Shelter } from "../shelters/entities/shelter.entity";
 import { CreateClientPassDto } from "./dto/create-client-pass.dto";
@@ -178,7 +178,7 @@ export class PassesService {
     });
     if (!client)
       client = await this.clientRepo.findOne({
-        where: { caresId: clientIdStr, shelterId },
+        where: { icCard: clientIdStr, shelterId },
       });
     const clientExists = !!client;
     if (client && !client.isActive)
@@ -203,7 +203,7 @@ export class PassesService {
     if (client) {
       const attendanceStatus = await this.getAttendanceStatusForPass(
         saved,
-        client.fullName,
+        client.name,
         shelterId,
       );
       if (attendanceStatus) result.attendanceStatus = attendanceStatus;
@@ -227,7 +227,7 @@ export class PassesService {
         : null;
       const attendanceStatus = await this.getAttendanceStatusForPass(
         p,
-        client?.fullName,
+        client?.name,
         shelterId,
       );
       if (attendanceStatus) p.attendanceStatus = attendanceStatus;
@@ -289,7 +289,7 @@ export class PassesService {
         : null;
       const attendanceStatus = await this.getAttendanceStatusForPass(
         p,
-        client?.fullName,
+        client?.name,
         shelterId,
       );
       if (attendanceStatus) p.attendanceStatus = attendanceStatus;

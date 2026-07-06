@@ -3,7 +3,7 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { Repository } from "typeorm";
 import { ApiSyncLog } from "../../common/entities/api-sync-log.entity";
 import { Shelter } from "../shelters/entities/shelter.entity";
-import { StaffUser } from "../users/entities/user.entity";
+import { Client } from "../users/entities/client.entity";
 import { RedisLockService } from "../redis/redis-lock.service";
 
 @Injectable()
@@ -15,7 +15,7 @@ export class ApiSyncService {
     @InjectRepository(ApiSyncLog)
     private apiSyncLogRepo: Repository<ApiSyncLog>,
     @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
-    @InjectRepository(StaffUser) private userRepo: Repository<StaffUser>,
+    @InjectRepository(Client) private userRepo: Repository<Client>,
     private readonly redisLock: RedisLockService,
   ) {}
 

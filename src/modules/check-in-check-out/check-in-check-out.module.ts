@@ -5,7 +5,7 @@ import { CheckInCheckOutService } from "./check-in-check-out.service";
 import { CheckInCheckOut } from "./entities/check-in-check-out.entity";
 import { Attendance } from "../attendance/entities/attendance.entity";
 import { Room } from "../rooms/entities/room.entity";
-import { StaffUser } from "../users/entities/user.entity";
+import { Client } from "../users/entities/client.entity";
 import { Employee } from "../employees/entities/employee.entity";
 import { Shelter } from "../shelters/entities/shelter.entity";
 import { ClientPass } from "../passes/entities/client-pass.entity";
@@ -16,7 +16,7 @@ import { ClientPass } from "../passes/entities/client-pass.entity";
       CheckInCheckOut,
       Attendance,
       Room,
-      StaffUser,
+      Client,
       Employee,
       Shelter,
       ClientPass,

@@ -11,7 +11,7 @@ import { Attendance } from "../attendance/entities/attendance.entity";
 import { CheckInDto } from "./dto/check-in.dto";
 import { CheckOutDto } from "./dto/check-out.dto";
 import { Room } from "../rooms/entities/room.entity";
-import { StaffUser } from "../users/entities/user.entity";
+import { Client } from "../users/entities/client.entity";
 import { Employee } from "../employees/entities/employee.entity";
 import { Shelter } from "../shelters/entities/shelter.entity";
 import { ClientPass } from "../passes/entities/client-pass.entity";
@@ -27,7 +27,7 @@ export class CheckInCheckOutService {
     @InjectRepository(Attendance)
     private attendanceRepo: Repository<Attendance>,
     @InjectRepository(Room) private roomRepo: Repository<Room>,
-    @InjectRepository(StaffUser) private userRepo: Repository<StaffUser>,
+    @InjectRepository(Client) private userRepo: Repository<Client>,
     @InjectRepository(Employee) private employeeRepo: Repository<Employee>,
     @InjectRepository(Shelter) private shelterRepo: Repository<Shelter>,
     @InjectRepository(ClientPass)

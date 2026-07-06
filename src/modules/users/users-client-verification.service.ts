@@ -10,7 +10,7 @@ import { ConfigService } from "@nestjs/config";
 import { randomBytes } from "crypto";
 import { SmsService } from "../sms/sms.service";
 import { EmailService } from "../email/email.service";
-import { StaffUser } from "./entities/user.entity";
+import { Client } from "./entities/client.entity";
 
 interface ClientPhoneOtpEntry {
   otp: string;
@@ -36,8 +36,8 @@ export class UsersClientVerificationService {
     private readonly smsService: SmsService,
     private readonly emailService: EmailService,
     private readonly configService: ConfigService,
-    @InjectRepository(StaffUser)
-    private readonly userRepo: Repository<StaffUser>,
+    @InjectRepository(Client)
+    private readonly userRepo: Repository<Client>,
   ) {}
 
   private normalizeCountryCode(countryCode?: string): string {
@@ -272,7 +272,7 @@ export class UsersClientVerificationService {
 
   private async findClientByEnrollId(
     enrollId: string | number,
-  ): Promise<StaffUser> {
+  ): Promise<Client> {
     const enrollIdStr = String(enrollId);
     const user = await this.userRepo
       .createQueryBuilder("u")
@@ -312,7 +312,7 @@ export class UsersClientVerificationService {
     };
   }
 
-  async sendClientEmailVerification(user: StaffUser) {
+  async sendClientEmailVerification(user: Client) {
     const email = (user.email || "").trim();
     if (!email) return;
 

@@ -3,7 +3,9 @@ import {
   NotFoundException,
   ConflictException,
   ForbiddenException,
+  BadRequestException,
 } from "@nestjs/common";
+import Stripe from "stripe";
 import { InjectRepository } from "@nestjs/typeorm";
 import { DataSource, In, MoreThan, IsNull, Repository } from "typeorm";
 import { MemberPlan } from "./entities/member-plan.entity";
@@ -296,15 +298,7 @@ export class MemberPlansService {
     }));
   }
 
-  async subscribeCompany(userId: string, dto: CompanySubscribeDto) {
-    const user = await this.userRepo.findOne({
-      where: { id: userId, role: "company", isActive: true },
-    });
-    if (!user)
-      throw new ForbiddenException(
-        "Only active company accounts can subscribe to a plan",
-      );
-
+  async calculateSubscriptionCost(userId: string, dto: CompanySubscribeDto) {
     const plan = await this.planRepo.findOne({
       where: { id: dto.planId, isDeleted: false, isActive: true },
     });
@@ -336,6 +330,102 @@ export class MemberPlansService {
       totalAmount = validateResult.payableAmount;
     }
 
+    return {
+      plan,
+      unitPrice,
+      totalAmount,
+      discountAmount,
+      clientCount,
+      yearCount,
+      monthCount,
+    };
+  }
+
+  async createPaymentIntent(userId: string, dto: CompanySubscribeDto) {
+    const user = await this.userRepo.findOne({
+      where: { id: userId, role: "company", isActive: true },
+    });
+    if (!user) {
+      throw new ForbiddenException(
+        "Only active company accounts can subscribe to a plan",
+      );
+    }
+
+    const cost = await this.calculateSubscriptionCost(userId, dto);
+
+    if (cost.totalAmount <= 0) {
+      return {
+        clientSecret: null,
+        totalAmount: 0,
+        discountAmount: cost.discountAmount,
+        payableAmount: 0,
+      };
+    }
+
+    const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", {
+      apiVersion: "2026-06-24.dahlia" as any,
+    });
+
+    const paymentIntent = await stripe.paymentIntents.create({
+      amount: Math.round(cost.totalAmount * 100),
+      currency: "usd",
+      payment_method_types: ["card"],
+      metadata: {
+        userId,
+        planId: dto.planId,
+        billingInterval: dto.billingInterval,
+        clientCount: String(cost.clientCount),
+        yearCount: String(cost.yearCount),
+        monthCount: String(cost.monthCount),
+        couponCode: dto.couponCode || "",
+      },
+    });
+
+    return {
+      clientSecret: paymentIntent.client_secret,
+      totalAmount: cost.totalAmount,
+      discountAmount: cost.discountAmount,
+      payableAmount: cost.totalAmount,
+    };
+  }
+
+  async subscribeCompany(userId: string, dto: CompanySubscribeDto) {
+    const user = await this.userRepo.findOne({
+      where: { id: userId, role: "company", isActive: true },
+    });
+    if (!user)
+      throw new ForbiddenException(
+        "Only active company accounts can subscribe to a plan",
+      );
+
+    const cost = await this.calculateSubscriptionCost(userId, dto);
+    const { plan, unitPrice, totalAmount, discountAmount, clientCount, yearCount, monthCount } = cost;
+
+    // Verify payment with Stripe if amount > 0
+    if (totalAmount > 0) {
+      if (!dto.paymentIntentId) {
+        throw new BadRequestException("Payment intent ID is required for paid plan");
+      }
+
+      const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", {
+        apiVersion: "2026-06-24.dahlia" as any,
+      });
+
+      try {
+        const paymentIntent = await stripe.paymentIntents.retrieve(dto.paymentIntentId);
+        if (paymentIntent.status !== "succeeded") {
+          throw new BadRequestException(`Payment status is ${paymentIntent.status}, expected succeeded`);
+        }
+        const stripeAmount = paymentIntent.amount; // in cents
+        const expectedAmountCents = Math.round(totalAmount * 100);
+        if (Math.abs(stripeAmount - expectedAmountCents) > 1) { // allow 1 cent rounding diff
+          throw new BadRequestException("Payment amount mismatch with Stripe");
+        }
+      } catch (err) {
+        throw new BadRequestException(`Payment verification failed: ${err.message}`);
+      }
+    }
+
     if (user.hasPlan) {
       const existing = await this.subRepo.findOne({
         where: { companyId: userId, isDeleted: false, status: In(["active", "trial"]) },
@@ -346,7 +436,7 @@ export class MemberPlansService {
           existing.planId === plan.id &&
           existing.billingInterval === dto.billingInterval &&
           existing.clientCount === clientCount &&
-          (!existing.endDate || new Date(existing.endDate) >= new Date(new Date().setHours(0,0,0,0)))
+          (!existing.endDate || new Date(existing.endDate) >= new Date(new Date().setHours(0, 0, 0, 0)))
         ) {
           return {
             message: "Plan already selected",
@@ -402,8 +492,22 @@ export class MemberPlansService {
         monthCount: dto.billingInterval === "monthly" ? monthCount : null,
         couponCode: dto.couponCode || undefined,
         discountAmount: discountAmount,
+        paymentStatus: totalAmount > 0 ? "paid" : "free",
+        paidAmount: totalAmount,
       }),
     );
+
+    if (totalAmount > 0) {
+      await this.paymentRepo.save(
+        this.paymentRepo.create({
+          subscriptionId: subscription.id,
+          amount: totalAmount,
+          paymentMode: dto.paymentIntentId ? "stripe" : "free",
+          notes: dto.paymentIntentId ? `Stripe Payment Intent ID: ${dto.paymentIntentId}` : "Free Plan",
+          paymentDate: new Date(),
+        })
+      );
+    }
 
     if (dto.couponCode) {
       await this.couponsService.useCoupon(

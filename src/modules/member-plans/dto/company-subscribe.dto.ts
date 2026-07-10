@@ -37,4 +37,9 @@ export class CompanySubscribeDto {
   @IsOptional()
   @IsString()
   couponCode?: string;
+
+  @ApiPropertyOptional({ description: "Stripe Payment Intent ID" })
+  @IsOptional()
+  @IsString()
+  paymentIntentId?: string;
 }

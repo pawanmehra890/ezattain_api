@@ -29,7 +29,7 @@ export class MemberPlansController {
   constructor(
     private readonly svc: MemberPlansService,
     private readonly planLimitsService: PlanLimitsService,
-  ) {}
+  ) { }
 
   // Stats
   @Get("stats")
@@ -90,6 +90,15 @@ export class MemberPlansController {
     const userId = req.user?.userId;
     const shelterId = req.user?.shelterId;
     return this.svc.getCompanySubscription(userId, role, shelterId);
+  }
+
+  @Post("company/create-payment-intent")
+  @UseGuards(RolesGuard)
+  @Roles("company")
+  @ApiOperation({ summary: "Create a Stripe payment intent for subscription" })
+  createPaymentIntent(@Body() dto: CompanySubscribeDto, @Request() req: any) {
+    const userId = req.user?.userId;
+    return this.svc.createPaymentIntent(userId, dto);
   }
 
   @Post("company/subscribe")

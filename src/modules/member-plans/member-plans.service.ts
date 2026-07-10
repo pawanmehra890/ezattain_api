@@ -341,7 +341,7 @@ export class MemberPlansService {
     };
   }
 
-  async createPaymentIntent(userId: string, dto: CompanySubscribeDto) {
+  async createCheckoutSession(userId: string, dto: CompanySubscribeDto, origin: string) {
     const user = await this.userRepo.findOne({
       where: { id: userId, role: "company", isActive: true },
     });
@@ -355,7 +355,7 @@ export class MemberPlansService {
 
     if (cost.totalAmount <= 0) {
       return {
-        clientSecret: null,
+        checkoutUrl: null,
         totalAmount: 0,
         discountAmount: cost.discountAmount,
         payableAmount: 0,
@@ -366,23 +366,41 @@ export class MemberPlansService {
       apiVersion: "2026-06-24.dahlia" as any,
     });
 
-    const paymentIntent = await stripe.paymentIntents.create({
-      amount: Math.round(cost.totalAmount * 100),
-      currency: "usd",
+    const session = await stripe.checkout.sessions.create({
+      mode: "payment",
       payment_method_types: ["card"],
+      line_items: [
+        {
+          price_data: {
+            currency: "usd",
+            product_data: {
+              name: `${cost.plan.name} Subscription`,
+              description: `${cost.clientCount} client(s) – ${
+                dto.billingInterval === "yearly"
+                  ? `${dto.yearCount ?? 1} year(s)`
+                  : `${dto.monthCount ?? 1} month(s)`
+              }`,
+            },
+            unit_amount: Math.round(cost.totalAmount * 100),
+          },
+          quantity: 1,
+        },
+      ],
       metadata: {
         userId,
-        planId: dto.planId,
+        planId: dto.planId!,
         billingInterval: dto.billingInterval,
         clientCount: String(cost.clientCount),
-        yearCount: String(cost.yearCount),
-        monthCount: String(cost.monthCount),
+        yearCount: String(cost.yearCount ?? ""),
+        monthCount: String(cost.monthCount ?? ""),
         couponCode: dto.couponCode || "",
       },
+      success_url: `${origin}/company/select-plan?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${origin}/company/select-plan?payment_cancelled=1`,
     });
 
     return {
-      clientSecret: paymentIntent.client_secret,
+      checkoutUrl: session.url,
       totalAmount: cost.totalAmount,
       discountAmount: cost.discountAmount,
       payableAmount: cost.totalAmount,
@@ -398,13 +416,45 @@ export class MemberPlansService {
         "Only active company accounts can subscribe to a plan",
       );
 
-    const cost = await this.calculateSubscriptionCost(userId, dto);
+    // If only sessionId provided, pre-fill DTO from Stripe session metadata
+    if (dto.sessionId && !dto.planId) {
+      const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", {
+        apiVersion: "2026-06-24.dahlia" as any,
+      });
+      try {
+        const session = await stripe.checkout.sessions.retrieve(dto.sessionId);
+        if (session.metadata) {
+          dto.planId = dto.planId || session.metadata.planId;
+          dto.billingInterval = dto.billingInterval || (session.metadata.billingInterval as any);
+          if (!dto.clientCount && session.metadata.clientCount) {
+            dto.clientCount = Number(session.metadata.clientCount);
+          }
+          if (!dto.yearCount && session.metadata.yearCount) {
+            dto.yearCount = Number(session.metadata.yearCount);
+          }
+          if (!dto.monthCount && session.metadata.monthCount) {
+            dto.monthCount = Number(session.metadata.monthCount);
+          }
+          if (!dto.couponCode && session.metadata.couponCode) {
+            dto.couponCode = session.metadata.couponCode;
+          }
+        }
+      } catch (err) {
+        throw new BadRequestException(`Failed to retrieve session metadata: ${err.message}`);
+      }
+    }
+
+    if (!dto.planId) {
+      throw new BadRequestException("planId is required");
+    }
+
+    const cost = await this.calculateSubscriptionCost(userId, dto as any);
     const { plan, unitPrice, totalAmount, discountAmount, clientCount, yearCount, monthCount } = cost;
 
     // Verify payment with Stripe if amount > 0
     if (totalAmount > 0) {
-      if (!dto.paymentIntentId) {
-        throw new BadRequestException("Payment intent ID is required for paid plan");
+      if (!dto.sessionId && !dto.paymentIntentId) {
+        throw new BadRequestException("Stripe Session ID or Payment Intent ID is required for paid plan");
       }
 
       const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "", {
@@ -412,14 +462,26 @@ export class MemberPlansService {
       });
 
       try {
-        const paymentIntent = await stripe.paymentIntents.retrieve(dto.paymentIntentId);
-        if (paymentIntent.status !== "succeeded") {
-          throw new BadRequestException(`Payment status is ${paymentIntent.status}, expected succeeded`);
-        }
-        const stripeAmount = paymentIntent.amount; // in cents
-        const expectedAmountCents = Math.round(totalAmount * 100);
-        if (Math.abs(stripeAmount - expectedAmountCents) > 1) { // allow 1 cent rounding diff
-          throw new BadRequestException("Payment amount mismatch with Stripe");
+        if (dto.sessionId) {
+          const session = await stripe.checkout.sessions.retrieve(dto.sessionId);
+          if (session.payment_status !== "paid") {
+            throw new BadRequestException(`Payment not completed. Status: ${session.payment_status}`);
+          }
+          const stripeAmount = session.amount_total ?? 0;
+          const expectedAmountCents = Math.round(totalAmount * 100);
+          if (Math.abs(stripeAmount - expectedAmountCents) > 1) {
+            throw new BadRequestException("Payment amount mismatch with Stripe Session");
+          }
+        } else {
+          const paymentIntent = await stripe.paymentIntents.retrieve(dto.paymentIntentId!);
+          if (paymentIntent.status !== "succeeded") {
+            throw new BadRequestException(`Payment status is ${paymentIntent.status}, expected succeeded`);
+          }
+          const stripeAmount = paymentIntent.amount;
+          const expectedAmountCents = Math.round(totalAmount * 100);
+          if (Math.abs(stripeAmount - expectedAmountCents) > 1) {
+            throw new BadRequestException("Payment amount mismatch with Stripe");
+          }
         }
       } catch (err) {
         throw new BadRequestException(`Payment verification failed: ${err.message}`);
@@ -502,8 +564,12 @@ export class MemberPlansService {
         this.paymentRepo.create({
           subscriptionId: subscription.id,
           amount: totalAmount,
-          paymentMode: dto.paymentIntentId ? "stripe" : "free",
-          notes: dto.paymentIntentId ? `Stripe Payment Intent ID: ${dto.paymentIntentId}` : "Free Plan",
+          paymentMode: (dto.sessionId || dto.paymentIntentId) ? "stripe" : "free",
+          notes: dto.sessionId
+            ? `Stripe Checkout Session ID: ${dto.sessionId}`
+            : dto.paymentIntentId
+              ? `Stripe Payment Intent ID: ${dto.paymentIntentId}`
+              : "Free Plan",
           paymentDate: new Date(),
         })
       );

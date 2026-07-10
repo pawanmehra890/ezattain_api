@@ -1,12 +1,15 @@
 import { IsString, IsUUID, IsIn, IsInt, Min, IsOptional, Max } from "class-validator";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { Type } from "class-transformer";
+import { Type, Transform } from "class-transformer";
 
 export class CompanySubscribeDto {
-  @ApiProperty({ description: "Member plan UUID to subscribe to" })
+  @ApiPropertyOptional({ description: "Member plan UUID to subscribe to" })
+  @IsOptional()
   @IsString()
   @IsUUID()
-  planId: string;
+  // Convert empty string "" to undefined so @IsOptional() skips validation
+  @Transform(({ value }) => (value === "" ? undefined : value))
+  planId?: string;
 
   @ApiProperty({ enum: ["monthly", "yearly"] })
   @IsIn(["monthly", "yearly"])
@@ -38,8 +41,14 @@ export class CompanySubscribeDto {
   @IsString()
   couponCode?: string;
 
-  @ApiPropertyOptional({ description: "Stripe Payment Intent ID" })
+  @ApiPropertyOptional({ description: "Stripe Payment Intent ID (legacy)" })
   @IsOptional()
   @IsString()
   paymentIntentId?: string;
+
+  @ApiPropertyOptional({ description: "Stripe Checkout Session ID (hosted redirect flow)" })
+  @IsOptional()
+  @IsString()
+  sessionId?: string;
 }
+

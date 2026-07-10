@@ -8,6 +8,7 @@ import {
   Body,
   UseGuards,
   Request,
+  Headers,
 } from "@nestjs/common";
 import { ApiTags, ApiBearerAuth, ApiOperation } from "@nestjs/swagger";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
@@ -92,13 +93,20 @@ export class MemberPlansController {
     return this.svc.getCompanySubscription(userId, role, shelterId);
   }
 
-  @Post("company/create-payment-intent")
+  @Post("company/create-checkout-session")
   @UseGuards(RolesGuard)
   @Roles("company")
-  @ApiOperation({ summary: "Create a Stripe payment intent for subscription" })
-  createPaymentIntent(@Body() dto: CompanySubscribeDto, @Request() req: any) {
+  @ApiOperation({ summary: "Create a Stripe hosted Checkout Session for subscription" })
+  createCheckoutSession(
+    @Body() dto: CompanySubscribeDto,
+    @Request() req: any,
+    @Headers("origin") origin: string,
+    @Headers("referer") referer: string,
+  ) {
     const userId = req.user?.userId;
-    return this.svc.createPaymentIntent(userId, dto);
+    // Derive origin from request if header is missing (local dev scenarios)
+    const resolvedOrigin = origin || (referer ? new URL(referer).origin : "http://localhost:3000");
+    return this.svc.createCheckoutSession(userId, dto, resolvedOrigin);
   }
 
   @Post("company/subscribe")
